@@ -21,7 +21,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Visits: every few minutes when idle it flies over to rest beside the cursor (following it if it moves), says hello with a hop or spin, then returns home. It leaves early if the cursor moves away.
 - CPU glow: a soft yellow halo behind the cube whose strength follows overall CPU load (5 s average); invisible below about 30%, full past about 90%, fading between levels.
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.
-- Quotes: pick a folder of notes (right-click → 選擇筆記資料夾…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
+- Quotes: pick a folder of notes (right-click → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
 - Right-click menu: shatter / say something / quote frequency (off, about every 30 or 10 minutes) / notes folder / open settings file / exit.
 
 ## Settings
@@ -42,13 +42,20 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 
 To see what a folder would yield: `DeskShardling.exe --dump-quotes <folder> <out.txt>`.
 
-## Build / run
+## Run
+
+Unzip `DeskShardling-win-x64.zip` anywhere and run `DeskShardling.exe`; nothing to install.
+Windows 10 (2004) or later, 64-bit. Right-click the cube for the menu; Exit is there too.
+To start it with Windows, put a shortcut to the exe in `shell:startup`.
+
+## Build
 
 ```
-dotnet run
+dotnet run                    # debug run
+dotnet publish -c Release     # one self-contained exe in bin\Release\net8.0-windows\win-x64\publish
 ```
 
-Requires .NET 8 SDK, Windows 10 or later. Drawing uses Direct2D and DirectComposition through
+Requires the .NET 8 SDK. Drawing uses Direct2D and DirectComposition through
 [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (NuGet).
 
 Resident and purely decorative, so it is built to stay light: no WPF, no layered-window copy-back,

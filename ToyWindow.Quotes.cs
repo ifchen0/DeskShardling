@@ -102,9 +102,9 @@ internal sealed partial class ToyWindow
     private void SayNow(double t)
     {
         var q = _quotes.Next() ?? new Quote(
-            _settings.NotesFolder == null ? "還沒有語錄：右鍵選單 →「選擇筆記資料夾…」"
-            : _quotes.Scanning ? "還在讀取筆記…"
-            : "這個資料夾裡找不到適合的句子（支援 .md、.txt）",
+            _settings.NotesFolder == null ? "Nothing to say yet: right-click → Notes folder…"
+            : _quotes.Scanning ? "Still reading your notes…"
+            : "Found nothing to quote in that folder (.md and .txt files).",
             "DeskShardling");
         ShowQuote(q, t);
     }
@@ -216,20 +216,20 @@ internal sealed partial class ToyWindow
 
     private void AddQuoteMenu(IntPtr menu)
     {
-        AppendMenu(menu, MF_STRING, MenuSay, "說一句");
+        AppendMenu(menu, MF_STRING, MenuSay, "Say something");
         var freq = CreatePopupMenu();
         (QuoteFrequency f, string label)[] options =
         {
-            (QuoteFrequency.Off, "關閉"),
-            (QuoteFrequency.Rare, "偶爾（約 30 分鐘）"),
-            (QuoteFrequency.Often, "經常（約 10 分鐘）"),
+            (QuoteFrequency.Off, "Off"),
+            (QuoteFrequency.Rare, "Now and then (~30 min)"),
+            (QuoteFrequency.Often, "Often (~10 min)"),
         };
         foreach (var (f, label) in options)
             AppendMenu(freq, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
-        AppendMenu(menu, MF_POPUP, freq, "語錄頻率");
-        string folder = _settings.NotesFolder is { } d ? $"（目前：{Path.GetFileName(d.TrimEnd('\\', '/'))}）" : "";
-        AppendMenu(menu, MF_STRING, MenuFolder, "選擇筆記資料夾…" + folder);
-        AppendMenu(menu, MF_STRING, MenuSettings, "開啟設定檔");
+        AppendMenu(menu, MF_POPUP, freq, "Quotes");
+        string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
+        AppendMenu(menu, MF_STRING, MenuFolder, "Notes folder…" + folder);
+        AppendMenu(menu, MF_STRING, MenuSettings, "Open settings file");
     }
 
     /// <summary>Handle a quote menu command; false if it isn't one.</summary>
@@ -242,7 +242,7 @@ internal sealed partial class ToyWindow
                 SayNow(t);
                 return true;
             case MenuFolder:
-                if (FolderPicker.Pick(_hwnd, "選擇要讓方塊引用的筆記資料夾", _settings.NotesFolder) is { } path)
+                if (FolderPicker.Pick(_hwnd, "Choose a folder of notes to quote from", _settings.NotesFolder) is { } path)
                 {
                     _settings.NotesFolder = path;
                     SaveSettings();

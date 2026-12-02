@@ -335,11 +335,11 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        AppendMenu(menu, MF_STRING, MenuShatter, "打碎");
+        AppendMenu(menu, MF_STRING, MenuShatter, "Shatter");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddQuoteMenu(menu);
         AppendMenu(menu, MF_SEPARATOR, 0, null);
-        AppendMenu(menu, MF_STRING, MenuExit, "結束");
+        AppendMenu(menu, MF_STRING, MenuExit, "Exit");
         GetCursorPos(out var pt);
         SetForegroundWindow(_hwnd); // lets the menu close when clicking elsewhere
         int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, _hwnd, IntPtr.Zero);
