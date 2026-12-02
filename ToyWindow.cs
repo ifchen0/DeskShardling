@@ -437,8 +437,6 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        AppendMenu(menu, MF_STRING, MenuShatter, "Shatter");
-        AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddQuoteMenu(menu);
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddUpdateMenu(menu);
@@ -450,8 +448,7 @@ internal sealed partial class ToyWindow : IDisposable
         PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
         DestroyMenu(menu); // also destroys the submenus
 
-        if (cmd == MenuShatter) { _scene.Shatter(Vector2.Zero, 700); _wasActive = true; }
-        else if (cmd == MenuExit) DestroyWindow(_hwnd);
+        if (cmd == MenuExit) DestroyWindow(_hwnd);
         else if (cmd == MenuHelp) ShowHelp();
         else if (OnUpdateMenu(cmd)) { }
         else OnQuoteMenu(cmd);

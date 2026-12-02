@@ -214,7 +214,7 @@ internal sealed partial class ToyWindow
 
     // ------------------------------------------------------------ menu
 
-    private const int MenuShatter = 1, MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuFrequency = 10;
+    private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuFrequency = 10;
 
     private void AddQuoteMenu(IntPtr menu)
     {

@@ -25,7 +25,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Load glow: a soft yellow halo behind the cube whose strength follows how hard the machine is working: the larger of the CPU (whole-machine load, or the busiest core's load x 0.75, 5 s average) and the GPU (busiest engine, read every 10 s since its counters are costly). Invisible below about 30%, full past about 90%, fading between levels.
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.
 - Quotes: pick a folder of notes (right-click → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
-- Right-click menu: shatter / say something / quote frequency (off, about every 30 or 10 minutes) / notes folder / open settings file / exit.
+- Right-click menu: say something / quote frequency (off, about every 30 or 10 minutes) / notes folder / open settings file / update / check for updates / help / exit.
 
 ## Settings
 
