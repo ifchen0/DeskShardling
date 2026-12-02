@@ -1298,6 +1298,54 @@ public sealed class ToyScene
         Vel *= 0.3f;
     }
 
+    /// <summary>
+    /// The instant reaction to a click, before the knock that follows it (which waits to rule out a
+    /// double-click): squashed along the push, without moving yet.
+    /// </summary>
+    public void Flinch(Vector2 at)
+    {
+        var off = P - at;
+        Squash(off.LengthSquared() > 1 ? off : new Vector2(0, -1), 2.5f);
+    }
+
+    /// <summary>
+    /// A click: glide off to another plain spot 150 to 600 DIPs away on this monitor, preferring the
+    /// side away from the cursor; if none, just away from the cursor a little. It settles there.
+    /// </summary>
+    /// <param name="layout">Window rects, remembered for the settle (see <see cref="PlanRoam"/>).</param>
+    /// <param name="busyness">Same probe as <see cref="PlanRoam"/>, but answering from a single capture.</param>
+    public void MoveAwayFrom(Vector2 cursor, IReadOnlyList<Rect> layout, Func<Vector2, float, float> busyness)
+    {
+        const float Near = 150, Far = 600, Speed = 400;
+        if (Field == null) return;
+        Interrupt();
+        Vel = Vector2.Zero;
+        W = Vector3.Zero;
+        var away = P - cursor;
+        away = away.LengthSquared() > 1 ? Vector2.Normalize(away) : new Vector2(0, -1);
+        float m = BodyRadius + 6, pad = BodyRadius + 4;
+        var a = Field.Areas[Field.AreaFor(P)];
+
+        var options = new List<(Vector2 c, bool ahead)>();
+        for (float y = (float)a.Top + m; y <= (float)a.Bottom - m; y += RoamStep)
+            for (float x = (float)a.Left + m; x <= (float)a.Right - m; x += RoamStep)
+            {
+                var c = new Vector2(x, y);
+                float d = Vector2.Distance(c, P);
+                if (d >= Near && d <= Far) options.Add((c, Vector2.Dot(c - P, away) > 0));
+            }
+        foreach (var (c, _) in options.OrderBy(o => o.ahead ? 0 : 1).ThenBy(_ => _rng.Next()))
+        {
+            float busy = busyness(c, pad);
+            if (float.IsNaN(busy) || busy > QuietLevel || !SetRoamTarget(c, Speed)) continue;
+            _settleRectsOnArrival = layout.ToList();
+            _wanderAt = double.PositiveInfinity;        // a new stay starts there
+            return;
+        }
+        // Nothing plain in reach: just step away from the cursor.
+        if (!SetRoamTarget(Field.Confine(P + away * Near, BodyRadius).p, Speed)) StartAct(IdleAct.Hop);
+    }
+
     /// <summary>A click: knock the shape away from the click point.</summary>
     public void Poke(Vector2 at)
     {

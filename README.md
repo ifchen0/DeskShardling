@@ -5,7 +5,7 @@
 A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 (3D triangles, rotated and projected each frame, rendered as vector polygons; no bitmaps).
 
-- Click: knock it away from the click point; it bounces around the screen edges.
+- Click: it winds up (a quick squash), then glides off to another plain spot 150 to 600 DIPs away, on the side away from the cursor (or just steps away if there is none). It waits 0.2 s first, so a double-click can still catch it.
 - Multi-monitor: it moves freely across monitors that touch; outer edges and gaps are walls.
 - Drag and release: throw it, with spin following the drag direction.
 - Double-click or a very hard wall hit: it shatters into triangular shards. Usually they reassemble on the spot a second later; sometimes (about 40%) they fade away instead, and 3 to 12 seconds later it assembles again somewhere random (roaming then moves it off any clutter). Nothing is drawn while it is gone; shaking the mouse calls it back at once.

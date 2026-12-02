@@ -199,6 +199,7 @@ internal sealed partial class ToyWindow : IDisposable
         _scene.Cursor = cursor;
         UpdateClickThrough(cursor);
 
+        FirePendingPoke(t);
         if (_scene.ReadyToRoam && t - _lastRoamCheck > RoamCheckInterval)
         {
             _lastRoamCheck = t;
@@ -289,7 +290,8 @@ internal sealed partial class ToyWindow : IDisposable
 
     private void UpdateClickThrough(Vector2? cursor)
     {
-        bool over = _pressed || cursor is { } c && (_scene.HitTest(c) || BubbleHit(c));
+        // Also while a click waits for a possible second one, so the second can't fall through.
+        bool over = _pressed || _pendingPoke != null || cursor is { } c && (_scene.HitTest(c) || BubbleHit(c));
         if (over == !_clickThrough) return;
         _clickThrough = !over;
         long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
@@ -349,6 +351,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (doubleClick)
         {
             _pressed = false;
+            _pendingPoke = null;                        // the first click's knock never happens
             _scene.Shatter((_scene.P - p) * 8, 700);
             return;
         }
@@ -394,10 +397,32 @@ internal sealed partial class ToyWindow : IDisposable
             _scene.Vel = Vector2.Clamp(v, new(-6000), new(6000));
             _scene.Dragging = false;
         }
+        else if (_scene.State == ToyState.Intact)
+        {
+            // A click sends the cube off to another plain spot, but not yet: if it left now, the second
+            // click of a double-click would miss it. Flinch at once (the wind-up), go once the wait is up.
+            _scene.Flinch(p);
+            // Capped well below Windows' usual 0.5 s, which feels sluggish; a slower second click
+            // then just finds the cube gone, as two single clicks would.
+            double wait = Math.Min(GetDoubleClickTime() / 1000.0, MaxClickWait);
+            _pendingPoke = (p, _clock.Elapsed.TotalSeconds + wait);
+        }
         else
         {
-            _scene.Poke(p);
+            _scene.Poke(p);                             // broken: pull the pieces back right away
         }
+        _wasActive = true;
+    }
+
+    private (Vector2 at, double due)? _pendingPoke;     // a single click waiting to see if a second follows
+    private const double MaxClickWait = 0.2;            // seconds a click waits for a second one
+
+    private void FirePendingPoke(double t)
+    {
+        if (_pendingPoke is not { } pp || t < pp.due) return;
+        _pendingPoke = null;
+        if (_scene.State == ToyState.Intact && !_scene.Dragging)
+            _scene.MoveAwayFrom(pp.at, CollectObstacles(), MakeBusynessProbe(t, single: true));
         _wasActive = true;
     }
 
@@ -431,7 +456,7 @@ internal sealed partial class ToyWindow : IDisposable
 
     private const string HelpText =
         "Play with it\n" +
-        "  \u2022 Click: knock it away.  Drag and let go: throw it.\n" +
+        "  \u2022 Click: it hops off to another empty spot.  Drag and let go: throw it.\n" +
         "  \u2022 Double-click: shatter it.\n" +
         "  \u2022 Swipe the cursor fast past it: spin it.\n" +
         "  \u2022 Mouse wheel over it: bigger or smaller.\n" +
@@ -588,7 +613,7 @@ internal sealed partial class ToyWindow : IDisposable
     // plain if it is plain in this capture and the previous one and did not change in between,
     // so scrolling or animated content is avoided. Without a recent previous capture the probe
     // returns NaN ("ask again next check"). The toy itself is left out of the capture.
-    private Func<Vector2, float, float> MakeBusynessProbe(double now)
+    private Func<Vector2, float, float> MakeBusynessProbe(double now, bool single = false)
     {
         ScreenCapture? shot = null, earlier = null;
         bool tried = false;
@@ -610,10 +635,13 @@ internal sealed partial class ToyWindow : IDisposable
                 }
             }
             if (shot == null) return 1;
-            if (earlier == null) return float.NaN;
-
             var p = ToPx(c.X, c.Y);
             double h = half * _scale, r = 0;
+            if (earlier == null)
+                // single: an answer is needed now (a click), so judge this capture alone; moving
+                // content may slip through, and the next routine check will move it off that.
+                return single ? shot.Busyness(p.X, p.Y, h, r) : float.NaN;
+
             return Math.Max(Math.Max(shot.Busyness(p.X, p.Y, h, r), earlier.Busyness(p.X, p.Y, h, r)),
                             shot.Changed(earlier, p.X, p.Y, h, r));
         };
@@ -952,6 +980,7 @@ internal static class Win32
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr h, IntPtr rect);
     [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
     public const uint MB_OK = 0, MB_ICONINFORMATION = 0x40, MB_SETFOREGROUND = 0x10000;
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
