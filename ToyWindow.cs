@@ -1,0 +1,644 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using SharpGen.Runtime;
+using Vortice.Direct2D1;
+using Vortice.Direct3D11;
+using Vortice.DirectComposition;
+using Vortice.DXGI;
+using Vortice.Mathematics;
+using static DeskShardling.Win32;
+
+namespace DeskShardling;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        // Asset generation: render the icon and exit without showing the toy.
+        if (args.Length >= 1 && args[0] == "--export-icon")
+        {
+            IconExport.Run(args.Length >= 2 ? args[1] : "assets");
+            return 0;
+        }
+        using var w = new ToyWindow();
+        return w.Run();
+    }
+}
+
+/// <summary>
+/// The toy's window and frame loop. A topmost, click-through window covers every monitor but has no
+/// redirection bitmap: its content is a DirectComposition visual, so Windows composes it straight from
+/// the GPU (no per-frame copy back to memory as with layered windows). While whole, the shape is drawn
+/// into a small swap chain moved by the visual's offset; while pieces fly, into one covering the screen.
+/// The window catches the mouse only while the cursor is over the shape.
+/// Scene coordinates are DIPs from the virtual screen's top-left (the app is system-DPI aware).
+/// </summary>
+internal sealed class ToyWindow : IDisposable
+{
+    private const double DragThreshold = 5;
+    private const double RoamCheckInterval = 2;         // seconds between window-coverage checks
+    private const double MaxShotGap = 5;                // max age (s) of the capture used for comparison
+    private const double SlowFrame = 1.0 / 30;          // repaint interval for in-place idle changes
+    private const uint IdlePollMs = 50;                 // cursor / input polling while nothing moves
+    private const double AwayDay = 300;                 // seconds without input before it dozes off
+    private const double AwayNight = 60;                // ... between midnight and 6 am
+    private const float SmallMargin = 6;                // DIPs around the drawn extent in the small surface
+    private const double WideRelease = 3;               // seconds unused before the screen-sized surface is freed
+
+    private readonly ToyScene _scene = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Queue<(double t, Vector2 p)> _trail = new();
+    private readonly CpuLoad _cpu = new();
+    private readonly WndProc _wndProc;                  // kept alive: native code calls it
+    private IntPtr _hwnd;
+    private Graphics? _gfx;
+
+    private float _scale = 1;                           // device pixels per DIP
+    private Int32Rect _virtual;                         // virtual screen, device pixels
+    private bool _clickThrough = true, _quit;
+
+    private double _lastT, _lastRoamCheck, _lastCpuSample = double.NegativeInfinity, _lastPaint = double.NegativeInfinity;
+    private ScreenCapture? _prevShot;                   // last capture, compared against to spot moving content
+    private ScreenCapture? _spareShot;                  // the one before: its buffer takes the next capture
+    private double _prevShotT = double.NegativeInfinity;
+    private bool _wasActive = true, _dirty = true;
+
+    private uint _lastInputTick;
+    private Vector2? _lastCursor;
+    private bool _buttonWasDown;
+    private HashSet<IntPtr>? _knownWindows;
+
+    private bool _pressed;
+    private Vector2 _downPos, _grabOffset;
+
+    public ToyWindow()
+    {
+        _wndProc = WindowProc;
+        _scale = GetDpiForSystem() / 96f;
+        _virtual = VirtualScreen();
+
+        var wc = new WNDCLASSEX
+        {
+            cbSize = Marshal.SizeOf<WNDCLASSEX>(),
+            style = CS_DBLCLKS,
+            lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+            hInstance = GetModuleHandle(null),
+            hCursor = LoadCursor(IntPtr.Zero, IDC_ARROW),
+            lpszClassName = "DeskShardling",
+        };
+        RegisterClassEx(ref wc);
+        var (x, y, w, h) = WindowBounds();
+        _hwnd = CreateWindowEx(
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+            "DeskShardling", "DeskShardling", WS_POPUP, x, y, w, h, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        // Layered + transparent is what lets clicks fall through to other apps; alpha stays opaque.
+        SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
+        _gfx = new Graphics(_hwnd, _scale);
+    }
+
+    /// <summary>
+    /// The window covers the virtual screen, inset by 1 px: a topmost window exactly covering a monitor
+    /// counts as a full-screen app, and Windows then switches on Do Not Disturb.
+    /// </summary>
+    private (int x, int y, int w, int h) WindowBounds() =>
+        (_virtual.X + 1, _virtual.Y + 1, _virtual.Width - 2, _virtual.Height - 2);
+
+    private static Int32Rect VirtualScreen() =>
+        new(GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+
+    // Fixed mapping between device pixels and scene DIPs.
+    private Vector2 FromPx(double x, double y) => new((float)((x - _virtual.X) / _scale), (float)((y - _virtual.Y) / _scale));
+    private Vector2 ToPx(double x, double y) => new((float)(_virtual.X + x * _scale), (float)(_virtual.Y + y * _scale));
+    private Rect FromPx(Int32Rect r)
+    {
+        var a = FromPx(r.X, r.Y);
+        return new Rect(a.X, a.Y, r.Width / _scale, r.Height / _scale);
+    }
+    private Rect SceneBounds => new(0, 0, _virtual.Width / _scale, _virtual.Height / _scale);
+
+    /// <summary>Client-area mouse coordinates (lParam) to scene DIPs.</summary>
+    private Vector2 FromClient(IntPtr lParam)
+    {
+        int x = (short)(lParam.ToInt64() & 0xFFFF), y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+        var (wx, wy, _, _) = WindowBounds();
+        return FromPx(wx + x, wy + y);
+    }
+
+    public int Run()
+    {
+        BuildField();
+        ResetPosition();
+        ShowWindow(_hwnd, SW_SHOWNA);
+
+        while (!_quit)
+        {
+            while (PeekMessage(out var msg, IntPtr.Zero, 0, 0, PM_REMOVE))
+            {
+                if (msg.message == WM_QUIT) { _quit = true; break; }
+                TranslateMessage(ref msg);
+                DispatchMessage(ref msg);
+            }
+            if (_quit) break;
+
+            double t = _clock.Elapsed.TotalSeconds;
+            Update(t, Math.Min(t - _lastT, 0.25)); // a long stall (sleep, suspend) doesn't replay as motion
+            _lastT = t;
+
+            // Repaint only when something changed; in-place idle changes at a lower rate.
+            bool active = _scene.IsActive;
+            _dirty |= active || _wasActive;
+            _wasActive = active;
+            bool full = _scene.FullRate;
+            bool painted = false;
+            if (_dirty && (full || t - _lastPaint >= SlowFrame))
+            {
+                painted = Paint(t);
+                _dirty = !painted;
+                if (painted) _lastPaint = t;
+            }
+
+            if (painted && full) DwmFlush();     // one frame per composition
+            else if (_dirty || active)
+                MsgWaitForMultipleObjects(0, IntPtr.Zero, false, (uint)Math.Max(1, (SlowFrame - (t - _lastPaint)) * 1000), QS_ALLINPUT);
+            else
+                MsgWaitForMultipleObjects(0, IntPtr.Zero, false, IdlePollMs, QS_ALLINPUT);
+        }
+        return 0;
+    }
+
+    private void Update(double t, double dt)
+    {
+        if (_scene.Field == null) return;
+
+        var cursor = ReadCursor();
+        TrackInput(cursor);
+        _scene.Cursor = cursor;
+        UpdateClickThrough(cursor);
+
+        if (_scene.ReadyToRoam && t - _lastRoamCheck > RoamCheckInterval)
+        {
+            _lastRoamCheck = t;
+            _scene.PlanRoam(CollectObstacles(), MakeBusynessProbe(t));
+        }
+
+        // Fixed-size substeps keep the physics stable when polling slowly while idle.
+        for (double left = dt; left > 1e-6; left -= 1.0 / 30)
+            _scene.Step(Math.Min(left, 1.0 / 30));
+
+        if (t - _lastCpuSample >= 1)
+        {
+            _lastCpuSample = t;
+            _cpu.Sample();
+            if (_cpu.Average is { } load) _scene.SetCpuLoad(load);
+            if (MemoryLoad.Read() is { } mem) _scene.SetMemoryLoad(mem);
+            NoticeNewWindows();
+        }
+    }
+
+    private bool Paint(double t)
+    {
+        if (_gfx == null) return false;
+        try
+        {
+            _gfx.Paint(_scene, _virtual, t);
+            return true;
+        }
+        catch (SharpGenException)
+        {
+            // Device lost (driver update, GPU reset, display change): start graphics over.
+            _gfx.Dispose();
+            _gfx = new Graphics(_hwnd, _scale);
+            return false;
+        }
+    }
+
+    /// <summary>Catch the mouse only over the shape (or while holding it); elsewhere clicks fall through.</summary>
+    private void UpdateClickThrough(Vector2? cursor)
+    {
+        bool over = _pressed || cursor is { } c && _scene.HitTest(c);
+        if (over == !_clickThrough) return;
+        _clickThrough = !over;
+        long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
+        ex = over ? ex & ~WS_EX_TRANSPARENT : ex | WS_EX_TRANSPARENT;
+        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex));
+    }
+
+    private IntPtr WindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        switch (msg)
+        {
+            case WM_MOUSEACTIVATE: return new IntPtr(MA_NOACTIVATE); // never steal focus from the app in use
+            case WM_LBUTTONDOWN: OnDown(FromClient(lParam), doubleClick: false); return IntPtr.Zero;
+            case WM_LBUTTONDBLCLK: OnDown(FromClient(lParam), doubleClick: true); return IntPtr.Zero;
+            case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
+            case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
+            case WM_RBUTTONUP: ShowMenu(); return IntPtr.Zero;
+            case WM_DISPLAYCHANGE: OnDisplaysChanged(); return IntPtr.Zero;
+            case WM_SETTINGCHANGE:
+                if (wParam.ToInt64() == SPI_SETWORKAREA) OnDisplaysChanged(); // taskbar moved or resized
+                break;
+            case WM_DESTROY: PostQuitMessage(0); return IntPtr.Zero;
+        }
+        return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    private void OnDown(Vector2 p, bool doubleClick)
+    {
+        _scene.Interrupt();
+        _scene.Played();
+        _wasActive = true;
+        if (doubleClick)
+        {
+            _pressed = false;
+            _scene.Shatter((_scene.P - p) * 8, 700);
+            return;
+        }
+        _pressed = true;
+        _downPos = p;
+        _grabOffset = _scene.P - p;
+        _trail.Clear();
+        _trail.Enqueue((_clock.Elapsed.TotalSeconds, p));
+        SetCapture(_hwnd);
+    }
+
+    private void OnMove(Vector2 p)
+    {
+        if (!_pressed) return;
+        double t = _clock.Elapsed.TotalSeconds;
+
+        if (!_scene.Dragging && Vector2.Distance(p, _downPos) > DragThreshold && _scene.State == ToyState.Intact)
+        {
+            _scene.Dragging = true;
+            _scene.Vel = Vector2.Zero;
+        }
+        if (!_scene.Dragging) return;
+
+        _scene.P = p + _grabOffset;
+        _trail.Enqueue((t, p));
+        while (_trail.Count > 2 && t - _trail.Peek().t > 0.08) _trail.Dequeue();
+
+        // Dragging rolls the shape in the direction of motion.
+        var v = TrailVelocity(t, p);
+        var target = new Vector3(v.Y, -v.X, 0) * 0.006f;
+        _scene.W = Vector3.Lerp(_scene.W, target, 0.3f);
+    }
+
+    private void OnUp(Vector2 p)
+    {
+        if (!_pressed) return;
+        _pressed = false;
+        ReleaseCapture();
+
+        if (_scene.Dragging)
+        {
+            var v = TrailVelocity(_clock.Elapsed.TotalSeconds, p);
+            _scene.Vel = Vector2.Clamp(v, new(-6000), new(6000));
+            _scene.Dragging = false;
+        }
+        else
+        {
+            _scene.Poke(p);
+        }
+        _wasActive = true;
+    }
+
+    private Vector2 TrailVelocity(double now, Vector2 p)
+    {
+        var (t0, p0) = _trail.Peek();
+        double dt = now - t0;
+        return dt > 0.005 ? (p - p0) / (float)dt : Vector2.Zero;
+    }
+
+    private void ShowMenu()
+    {
+        const int Shatter = 1, Exit = 2;
+        var menu = CreatePopupMenu();
+        AppendMenu(menu, MF_STRING, Shatter, "打碎");
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, MF_STRING, Exit, "結束");
+        GetCursorPos(out var pt);
+        SetForegroundWindow(_hwnd); // lets the menu close when clicking elsewhere
+        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, _hwnd, IntPtr.Zero);
+        PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+        DestroyMenu(menu);
+
+        if (cmd == Shatter) { _scene.Shatter(Vector2.Zero, 700); _wasActive = true; }
+        else if (cmd == Exit) DestroyWindow(_hwnd);
+    }
+
+    /// <summary>Monitors added, removed or rearranged: re-cover them and keep the toy inside.</summary>
+    private void OnDisplaysChanged()
+    {
+        _virtual = VirtualScreen();
+        var (x, y, w, h) = WindowBounds();
+        SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        BuildField();
+        if (_scene.Field != null) _scene.P = _scene.Field.Confine(_scene.P, ToyScene.Edge).p;
+        _gfx?.ReleaseWide();                    // its size no longer matches
+        _wasActive = _dirty = true;
+    }
+
+    // Monitor work areas in scene DIPs.
+    private void BuildField()
+    {
+        var areas = Monitors.WorkAreas().Select(FromPx).ToList();
+        if (areas.Count > 0) _scene.Field = new Playfield(areas);
+    }
+
+    private void ResetPosition()
+    {
+        if (_scene.Field == null) return;
+        var home = _scene.Field.Primary;
+        _scene.P = new Vector2((float)(home.Left + home.Width / 2), (float)(home.Top + home.Height / 3));
+        _scene.Intro(); // assemble from scattered shards at the new spot
+        _wasActive = true;
+    }
+
+    // The window only gets mouse events over the drawn shape, so poll the global cursor.
+    private Vector2? ReadCursor() => GetCursorPos(out var pt) ? FromPx(pt.X, pt.Y) : null;
+
+    /// <summary>
+    /// Away / typing detection from input timing only. Input with the cursor still and no mouse
+    /// button held (this frame or the last) is taken as a keystroke.
+    /// </summary>
+    private void TrackInput(Vector2? cursor)
+    {
+        if (UserInput.LastInputTick() is not { } tick) return;
+        bool button = UserInput.MouseButtonDown();
+        if (_lastInputTick != 0 && tick != _lastInputTick && cursor == _lastCursor && !button && !_buttonWasDown)
+            _scene.KeyPressed();
+        _lastInputTick = tick;
+        _lastCursor = cursor;
+        _buttonWasDown = button;
+
+        // Late at night it dozes off sooner.
+        double away = DateTime.Now.Hour < 6 ? AwayNight : AwayDay;
+        _scene.SetUserAway(UserInput.SecondsSince(tick) > away);
+    }
+
+    /// <summary>Glance at the largest window that appeared since the last check.</summary>
+    private void NoticeNewWindows()
+    {
+        var windows = WindowObstacles.CollectWithHandles(_hwnd);
+        var known = _knownWindows;
+        _knownWindows = windows.Select(w => w.Hwnd).ToHashSet();
+        if (known == null) return; // first look: everything is "new"
+
+        Rect? best = null;
+        foreach (var (hwnd, r) in windows)
+        {
+            if (known.Contains(hwnd)) continue;
+            var rect = FromPx(r);
+            // Skip menus, tooltips and other small popups, and anything off-screen.
+            if (rect.Width < 150 || rect.Height < 100 || !rect.IntersectsWith(SceneBounds)) continue;
+            if (best == null || rect.Width * rect.Height > best.Value.Width * best.Value.Height) best = rect;
+        }
+        if (best is { } b)
+            _scene.NoticeWindow(new Vector2((float)(b.X + b.Width / 2), (float)(b.Y + b.Height / 2)));
+    }
+
+    // Window rects in scene DIPs; a change in them tells the scene the screen may look different.
+    private List<Rect> CollectObstacles() =>
+        WindowObstacles.Collect(_hwnd).Select(FromPx).Where(r => r.IntersectsWith(SceneBounds)).ToList();
+
+    // Busyness probe in scene DIPs. The screen is captured lazily, at most once per call to
+    // PlanRoam, and only if the scene actually needs to look at pixels. A spot only counts as
+    // plain if it is plain in this capture and the previous one and did not change in between,
+    // so scrolling or animated content is avoided. Without a recent previous capture the probe
+    // returns NaN ("ask again next check"). The toy itself is left out of the capture.
+    private Func<Vector2, float, float> MakeBusynessProbe(double now)
+    {
+        ScreenCapture? shot = null, earlier = null;
+        bool tried = false;
+        return (c, half) =>
+        {
+            if (!tried)
+            {
+                tried = true;
+                // Two captures alternate between two buffers: the new one overwrites the older.
+                if (now - _prevShotT <= MaxShotGap) earlier = _prevShot;
+                bool hidden = SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
+                shot = ScreenCapture.Grab(_virtual, _spareShot);
+                if (hidden) SetWindowDisplayAffinity(_hwnd, WDA_NONE);
+                if (shot != null)
+                {
+                    _spareShot = _prevShot;
+                    _prevShot = shot;
+                    _prevShotT = now;
+                }
+            }
+            if (shot == null) return 1;
+            if (earlier == null) return float.NaN;
+
+            var p = ToPx(c.X, c.Y);
+            double h = half * _scale, r = 0;
+            return Math.Max(Math.Max(shot.Busyness(p.X, p.Y, h, r), earlier.Busyness(p.X, p.Y, h, r)),
+                            shot.Changed(earlier, p.X, p.Y, h, r));
+        };
+    }
+
+    public void Dispose()
+    {
+        _gfx?.Dispose();
+        if (_hwnd != IntPtr.Zero && IsWindow(_hwnd)) DestroyWindow(_hwnd);
+    }
+
+    /// <summary>
+    /// Direct3D / Direct2D / DirectComposition objects. Two swap chains: a small one following the whole
+    /// shape (moved by the visual's offset, so position and content change together), and one covering
+    /// the window, created only while pieces fly and freed a few seconds after.
+    /// </summary>
+    private sealed class Graphics : IDisposable
+    {
+        private readonly IntPtr _hwnd;
+        private readonly float _scale;
+        private readonly ID3D11Device _d3d;
+        private readonly IDXGIDevice _dxgi;
+        private readonly IDXGIFactory2 _factory;
+        private readonly ID2D1Factory1 _d2dFactory;
+        private readonly ID2D1Device _d2d;
+        private readonly ID2D1DeviceContext _dc;
+        private readonly Renderer _renderer;
+        private readonly IDCompositionDevice _comp;
+        private readonly IDCompositionTarget _target;
+        private readonly IDCompositionVisual _visual;
+        private Surface? _small, _wide, _shown;
+        private double _wideLastUsed;
+
+        private sealed class Surface : IDisposable
+        {
+            public required IDXGISwapChain1 Swap;
+            public required ID2D1Bitmap1 Bitmap;
+            public int Width, Height;
+            public void Dispose() { Bitmap.Dispose(); Swap.Dispose(); }
+        }
+
+        public Graphics(IntPtr hwnd, float scale)
+        {
+            _hwnd = hwnd;
+            _scale = scale;
+            D3D11.D3D11CreateDevice(null, Vortice.Direct3D.DriverType.Hardware, DeviceCreationFlags.BgraSupport,
+                new[] { Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_0 },
+                out ID3D11Device? d3d).CheckError();
+            _d3d = d3d!;
+            _dxgi = _d3d.QueryInterface<IDXGIDevice>();
+            _factory = DXGI.CreateDXGIFactory2<IDXGIFactory2>(false);
+            _d2dFactory = D2D1.D2D1CreateFactory<ID2D1Factory1>();
+            _d2d = _d2dFactory.CreateDevice(_dxgi);
+            _dc = _d2d.CreateDeviceContext(DeviceContextOptions.None);
+            _dc.SetDpi(96 * scale, 96 * scale);         // draw in DIPs
+            _renderer = new Renderer(_d2dFactory, _dc);
+
+            _comp = DComp.DCompositionCreateDevice<IDCompositionDevice>(_dxgi);
+            _comp.CreateTargetForHwnd(hwnd, true, out _target).CheckError();
+            _comp.CreateVisual(out _visual).CheckError();
+            _target.SetRoot(_visual);
+        }
+
+        private Surface CreateSurface(int w, int h)
+        {
+            var swap = _factory.CreateSwapChainForComposition(_d3d, new SwapChainDescription1
+            {
+                Width = (uint)w, Height = (uint)h, Format = Format.B8G8R8A8_UNorm, BufferCount = 2,
+                BufferUsage = Usage.RenderTargetOutput, SwapEffect = SwapEffect.FlipSequential,
+                AlphaMode = Vortice.DXGI.AlphaMode.Premultiplied, SampleDescription = new SampleDescription(1, 0),
+                Scaling = Scaling.Stretch,
+            });
+            using var buffer = swap.GetBuffer<IDXGISurface>(0);
+            var bitmap = _dc.CreateBitmapFromDxgiSurface(buffer, new BitmapProperties1(
+                new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied),
+                96 * _scale, 96 * _scale, BitmapOptions.Target | BitmapOptions.CannotDraw));
+            return new Surface { Swap = swap, Bitmap = bitmap, Width = w, Height = h };
+        }
+
+        public void Paint(ToyScene scene, Int32Rect virt, double t)
+        {
+            Surface s;
+            Vector2 offset;                            // surface top-left, window client pixels
+            if (scene.NeedsWideView)
+            {
+                _wide ??= CreateSurface(virt.Width - 2, virt.Height - 2);
+                _wideLastUsed = t;
+                s = _wide;
+                offset = Vector2.Zero;
+            }
+            else
+            {
+                if (_small == null)
+                {
+                    int size = (int)MathF.Ceiling(2 * (ToyScene.ViewRadius + SmallMargin) * _scale);
+                    _small = CreateSurface(size, size);
+                }
+                s = _small;
+                // Whole pixels, so the surface maps 1:1 onto the screen; the shape keeps its sub-pixel position.
+                var c = scene.ViewCenter * _scale;
+                offset = new Vector2(MathF.Round(c.X - 1 - s.Width / 2f), MathF.Round(c.Y - 1 - s.Height / 2f));
+                if (_wide != null && t - _wideLastUsed > WideRelease) ReleaseWide();
+            }
+
+            // Scene DIPs -> surface DIPs: the window sits 1 px in from the virtual screen's corner.
+            _dc.Target = s.Bitmap;
+            _dc.BeginDraw();
+            _dc.Clear(new Color4(0, 0, 0, 0));
+            _dc.Transform = Matrix3x2.CreateTranslation(-(offset.X + 1) / _scale, -(offset.Y + 1) / _scale);
+            scene.Draw(_renderer);
+            _dc.EndDraw().CheckError();
+            _dc.Target = null;
+            s.Swap.Present(1, PresentFlags.None).CheckError();
+
+            if (_shown != s) { _visual.SetContent(s.Swap); _shown = s; }
+            _visual.SetOffsetX(offset.X);
+            _visual.SetOffsetY(offset.Y);
+            _comp.Commit().CheckError();
+        }
+
+        /// <summary>Free the screen-sized surface (memory) once the pieces are back together.</summary>
+        public void ReleaseWide()
+        {
+            if (_wide == null) return;
+            if (_shown == _wide) { _visual.SetContent(null); _shown = null; _comp.Commit(); }
+            _wide.Dispose();
+            _wide = null;
+        }
+
+        public void Dispose()
+        {
+            _small?.Dispose();
+            _wide?.Dispose();
+            _visual.Dispose();
+            _target.Dispose();
+            _comp.Dispose();
+            _renderer.Dispose();
+            _dc.Dispose();
+            _d2d.Dispose();
+            _d2dFactory.Dispose();
+            _factory.Dispose();
+            _dxgi.Dispose();
+            _d3d.Dispose();
+        }
+    }
+}
+
+internal static class Win32
+{
+    public const int WS_POPUP = unchecked((int)0x80000000);
+    public const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000;
+    public const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000, WS_EX_NOACTIVATE = 0x08000000;
+    public const int CS_DBLCLKS = 0x8, IDC_ARROW = 32512;
+    public const int GWL_EXSTYLE = -20, SW_SHOWNA = 8, LWA_ALPHA = 2, MA_NOACTIVATE = 3;
+    public const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+    public const uint PM_REMOVE = 1, QS_ALLINPUT = 0x4FF;
+    public const uint WM_NULL = 0, WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_QUIT = 0x12, WM_MOUSEACTIVATE = 0x21;
+    public const uint WM_DISPLAYCHANGE = 0x7E, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
+    public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205;
+    public const long SPI_SETWORKAREA = 0x2F;
+    public const uint MF_STRING = 0, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
+    public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+    public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
+
+    public delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WNDCLASSEX
+    {
+        public int cbSize, style; public IntPtr lpfnWndProc; public int cbClsExtra, cbWndExtra;
+        public IntPtr hInstance, hIcon, hCursor, hbrBackground; public string? lpszMenuName, lpszClassName; public IntPtr hIconSm;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr CreateWindowEx(int ex, string cls, string name, int style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")] public static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern void PostQuitMessage(int code);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG m, IntPtr h, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] public static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32.dll")] public static extern IntPtr DispatchMessage(ref MSG m);
+    [DllImport("user32.dll")] public static extern uint MsgWaitForMultipleObjects(uint n, IntPtr handles, bool all, uint ms, uint mask);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern IntPtr LoadCursor(IntPtr inst, int id);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, int flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32.dll")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenu(IntPtr menu, uint flags, int id, string? text);
+    [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr h, IntPtr rect);
+    [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+}

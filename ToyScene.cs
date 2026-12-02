@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Windows;
-using System.Windows.Media;
 
 namespace DeskShardling;
 
@@ -62,13 +60,13 @@ public sealed class ToyScene
     private double _flash;
     private int _hueIndex;
 
-    private static readonly Color[] Tints =
+    private static readonly Rgb[] Tints =
     {
-        Color.FromRgb(150, 220, 255),
-        Color.FromRgb(160, 255, 200),
-        Color.FromRgb(255, 175, 225),
-        Color.FromRgb(255, 225, 150),
-        Color.FromRgb(200, 175, 255),
+        new(150, 220, 255),
+        new(160, 255, 200),
+        new(255, 175, 225),
+        new(255, 225, 150),
+        new(200, 175, 255),
     };
 
     // Idle behaviour: occasional small acts plus leaning toward a nearby cursor.
@@ -118,7 +116,8 @@ public sealed class ToyScene
 
     // CPU glow: a soft yellow halo whose strength follows whole-machine CPU load.
     private const float GlowRadius = Radius * 1.6f;
-    private static readonly Brush GlowBrush = MakeGlowBrush(Color.FromRgb(255, 225, 90), 150);
+    private static readonly Rgb GlowColor = new(255, 225, 90);
+    private const float GlowAlpha = 150 / 255f;          // center opacity at full strength
     private float _glow, _glowTarget;                   // current / target strength, 0..1
 
     // Memory liquid: the cube is filled to the memory load. The surface stays level under
@@ -129,7 +128,7 @@ public sealed class ToyScene
     private const float SloshKick = 0.003f;             // tilt rate per DIP/s of velocity change
     private const float SloshDrag = 6f;                 // tilt force per rad/s of spin
     private const float MaxTilt = 0.9f;
-    private static readonly Color LiquidColor = Color.FromRgb(60, 150, 255);
+    private static readonly Rgb LiquidColor = new(60, 150, 255);
     private float _level, _levelTarget;                 // current / target fill fraction, 0..1
     private Vector2 _tilt, _tiltVel;                    // surface tilt: X toward +x, Y toward +z (viewer)
     private Vector2 _prevP, _prevV;
@@ -182,21 +181,6 @@ public sealed class ToyScene
 
     public ToyScene() => _shards = BuildCube(Edge / 2);
 
-    private static Brush MakeGlowBrush(Color c, byte alpha)
-    {
-        var brush = new RadialGradientBrush
-        {
-            GradientStops =
-            {
-                new GradientStop(Color.FromArgb(alpha, c.R, c.G, c.B), 0),
-                new GradientStop(Color.FromArgb((byte)(alpha * 0.55f), c.R, c.G, c.B), 0.5),
-                new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1),
-            },
-        };
-        brush.Freeze();
-        return brush;
-    }
-
     /// <summary>
     /// Set the glow from CPU load (0..1): invisible below ~30%, full past ~90%.
     /// The glow fades toward the new strength over about half a second.
@@ -225,6 +209,15 @@ public sealed class ToyScene
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0;
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
+
+    /// <summary>Where the whole shape is drawn (scene DIPs); while whole, everything stays within <see cref="ViewRadius"/> of it.</summary>
+    public Vector2 ViewCenter => DisplayP;
+
+    /// <summary>Drawing extent around <see cref="ViewCenter"/> while whole: the CPU glow is the widest part.</summary>
+    public const float ViewRadius = GlowRadius;
+
+    /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything.</summary>
+    public bool NeedsWideView => State != ToyState.Intact || _drops.Count > 0;
 
     /// <summary>
     /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
@@ -1062,22 +1055,27 @@ public sealed class ToyScene
 
     // ---------------------------------------------------------------- rendering
 
-    public void Draw(DrawingContext dc)
+    /// <summary>Whether a point (scene DIPs) is on the shape or one of its pieces: where clicks are caught.</summary>
+    public bool HitTest(Vector2 p)
+    {
+        if (State == ToyState.Intact) return Vector2.Distance(p, DisplayP) < Radius;
+        const float r = Edge * 0.3f;
+        foreach (var s in _shards)
+            if (Vector2.DistanceSquared(p, new Vector2(s.Pos.X, s.Pos.Y)) < r * r) return true;
+        return false;
+    }
+
+    public void Draw(Renderer r)
     {
         var tint = Tints[_hueIndex];
         float flash = (float)_flash;
 
-        // Asleep: dimmed (still above zero alpha, so it keeps catching clicks).
-        dc.PushOpacity(1 - 0.45 * _sleep);
+        // Asleep: dimmed.
+        r.Opacity = 1 - 0.45f * _sleep;
 
         // CPU glow behind the shape (not while the pieces are scattered).
         if (_glow > 0.005f && State != ToyState.Shattered)
-        {
-            var c = DisplayP;
-            dc.PushOpacity(_glow);
-            dc.DrawEllipse(GlowBrush, null, new Point(c.X, c.Y), GlowRadius, GlowRadius);
-            dc.Pop();
-        }
+            r.Glow(DisplayP, GlowRadius, GlowColor, GlowAlpha * _glow);
 
         var polys = _shards.Select(s =>
         {
@@ -1101,7 +1099,7 @@ public sealed class ToyScene
             bool front = n.Z > 0;
             if (front && !liquidDrawn)
             {
-                DrawLiquid(dc, liquid);
+                DrawLiquid(r, liquid);
                 liquidDrawn = true;
             }
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
@@ -1114,49 +1112,36 @@ public sealed class ToyScene
             }
 
             float fillA = (front ? 0.12f + 0.28f * diffuse : 0.07f) + flash * 0.25f;
-            var fill = Shade(tint, 0.15f + 0.6f * diffuse + spec, fillA);
+            r.FillPolygon(w, Shade(tint, 0.15f + 0.6f * diffuse + spec), fillA);
 
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                g.BeginFigure(Pt(w[0]), true, true);
-                g.LineTo(Pt(w[1]), false, false);
-                g.LineTo(Pt(w[2]), false, false);
-            }
-            geo.Freeze();
-            dc.DrawGeometry(fill, null, geo);
-
+            // Edges one segment at a time: joined outlines would spike at thin angles.
             float edgeA = (front ? 0.85f : 0.3f) + flash * 0.15f;
-            var pen = new Pen(Brush(Colors.White, edgeA), front ? 1.2 : 0.8);
-            pen.Freeze();
             for (int i = 0; i < 3; i++)
-                if (s.Edge[i] || broken)
-                    dc.DrawLine(s.Edge[i] ? pen : ThinPen(edgeA * 0.4f), Pt(w[i]), Pt(w[(i + 1) % 3]));
+            {
+                if (s.Edge[i]) r.Line(w[i], w[(i + 1) % 3], White, edgeA, front ? 1.2f : 0.8f);
+                else if (broken) r.Line(w[i], w[(i + 1) % 3], White, edgeA * 0.4f, 0.6f);
+            }
         }
-        if (!liquidDrawn) DrawLiquid(dc, liquid);
-        DrawDrops(dc);
-        dc.Pop();
+        if (!liquidDrawn) DrawLiquid(r, liquid);
+        DrawDrops(r);
+        r.Opacity = 1;
     }
 
+    private static readonly Rgb White = new(255, 255, 255);
+
     /// <summary>Each drop is a short round-capped streak along its motion, fading at the end of its life.</summary>
-    private void DrawDrops(DrawingContext dc)
+    private void DrawDrops(Renderer r)
     {
         foreach (var d in _drops)
         {
             float fade = Math.Clamp((d.Life - d.Age) / 0.4f, 0, 1);
-            // Match the liquid's front faces inside the cube, not a highlight.
-            var pen = new Pen(Shade(LiquidColor, 0.7f, 0.45f * fade), d.R * 2)
-            {
-                StartLineCap = PenLineCap.Round,
-                EndLineCap = PenLineCap.Round,
-            };
-            pen.Freeze();
             var tail = d.Pos - d.Vel * 0.012f;
-            dc.DrawLine(pen, new Point(d.Pos.X, d.Pos.Y), new Point(tail.X, tail.Y));
+            // Match the liquid's front faces inside the cube, not a highlight.
+            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(LiquidColor, 0.7f), 0.45f * fade, d.R * 2, roundCaps: true);
         }
     }
 
-    private static void DrawLiquid(DrawingContext dc, List<(Vector3[] Pts, Vector3 N, bool Cap)> liquid)
+    private static void DrawLiquid(Renderer r, List<(Vector3[] Pts, Vector3 N, bool Cap)> liquid)
     {
         // Convex solid: back faces first, then front faces.
         foreach (var (pts, n, cap) in liquid.OrderBy(l => l.N.Z > 0))
@@ -1165,16 +1150,8 @@ public sealed class ToyScene
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 16) : 0;
             float alpha = cap ? 0.5f + 0.3f * spec : front ? 0.35f + 0.15f * diffuse : 0.2f;
-            var fill = Shade(LiquidColor, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec, alpha);
-
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                g.BeginFigure(Pt(pts[0]), true, true);
-                for (int i = 1; i < pts.Length; i++) g.LineTo(Pt(pts[i]), false, false);
-            }
-            geo.Freeze();
-            dc.DrawGeometry(fill, cap ? ThinPen(0.55f) : null, geo);
+            r.FillPolygon(pts, Shade(LiquidColor, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec), alpha);
+            if (cap) r.OutlinePolygon(pts, White, 0.55f, 0.6f);
         }
     }
 
@@ -1279,35 +1256,11 @@ public sealed class ToyScene
         return uniq.OrderBy(p => MathF.Atan2(Vector3.Dot(p - m, e2), Vector3.Dot(p - m, e1))).ToArray();
     }
 
-    private static Point Pt(Vector3 v) => new(v.X, v.Y);
-
-    private static Brush Shade(Color c, float light, float alpha)
+    /// <summary>Lit colour: scaled by <paramref name="light"/>, washing toward white above 1.</summary>
+    private static Rgb Shade(Rgb c, float light)
     {
         light = Math.Clamp(light, 0, 1.6f);
         byte L(byte ch) => (byte)Math.Clamp(ch * light + 255 * MathF.Max(0, light - 1), 0, 255);
-        return Brush(Color.FromRgb(L(c.R), L(c.G), L(c.B)), alpha);
+        return new Rgb(L(c.R), L(c.G), L(c.B));
     }
-
-    private static Brush Brush(Color c, float alpha)
-    {
-        // Alpha must stay > 0 so the shape keeps receiving mouse input on a layered window.
-        c.A = (byte)Math.Clamp(alpha * 255, 4, 255);
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
-
-    private static Pen ThinPen(float alpha)
-    {
-        var p = new Pen(Brush(Colors.White, alpha), 0.6);
-        p.Freeze();
-        return p;
-    }
-}
-
-/// <summary>Element that renders the scene with vector drawing calls.</summary>
-public sealed class ToyCanvas : FrameworkElement
-{
-    public ToyScene? Scene { get; set; }
-    protected override void OnRender(DrawingContext dc) => Scene?.Draw(dc);
 }

@@ -1,23 +1,26 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Windows;
 
 namespace DeskShardling;
 
 /// <summary>
-/// One-shot copy of a screen region (physical pixels, BGRA) used to judge how visually
-/// busy a spot is, i.e. whether there is text, icons or other UI drawn there.
+/// Copy of a screen region used to judge how visually busy a spot is, i.e. whether there is
+/// text, icons or other UI drawn there. Stored at half resolution (each pixel the average of a
+/// 2x2 block: thin text still shows), and the pixel buffer is reused between captures, since a
+/// full virtual screen is tens of megabytes. Coordinates in the API stay in screen pixels.
 /// </summary>
 internal sealed class ScreenCapture
 {
-    private readonly int[] _px;
-    public Int32Rect Area { get; }
+    private const int Step = 2;                         // screen pixels per stored pixel, each axis
+    private int[] _px = Array.Empty<int>();
+    private int _w;                                     // stored width
+    public Int32Rect Area { get; private set; }
 
-    private ScreenCapture(Int32Rect area, int[] px) { Area = area; _px = px; }
-
-    public static ScreenCapture? Grab(Int32Rect area)
+    /// <summary>Capture <paramref name="area"/>, reusing <paramref name="reuse"/>'s buffer when given.</summary>
+    public static ScreenCapture? Grab(Int32Rect area, ScreenCapture? reuse = null)
     {
         if (area.Width <= 0 || area.Height <= 0) return null;
+        int w = (area.Width + Step - 1) / Step, h = (area.Height + Step - 1) / Step;
 
         IntPtr screen = GetDC(IntPtr.Zero), mem = IntPtr.Zero, bmp = IntPtr.Zero, old = IntPtr.Zero;
         try
@@ -26,19 +29,24 @@ internal sealed class ScreenCapture
             var bmi = new BITMAPINFOHEADER
             {
                 biSize = Marshal.SizeOf<BITMAPINFOHEADER>(),
-                biWidth = area.Width,
-                biHeight = -area.Height, // top-down rows
+                biWidth = w,
+                biHeight = -h, // top-down rows
                 biPlanes = 1,
                 biBitCount = 32,
             };
             bmp = CreateDIBSection(mem, ref bmi, 0, out IntPtr bits, IntPtr.Zero, 0);
             if (bmp == IntPtr.Zero) return null;
             old = SelectObject(mem, bmp);
-            if (!BitBlt(mem, 0, 0, area.Width, area.Height, screen, area.X, area.Y, SRCCOPY)) return null;
+            SetStretchBltMode(mem, HALFTONE);           // average the source pixels, don't drop them
+            SetBrushOrgEx(mem, 0, 0, IntPtr.Zero);
+            if (!StretchBlt(mem, 0, 0, w, h, screen, area.X, area.Y, w * Step, h * Step, SRCCOPY)) return null;
 
-            var px = new int[area.Width * area.Height];
-            Marshal.Copy(bits, px, 0, px.Length);
-            return new ScreenCapture(area, px);
+            var cap = reuse ?? new ScreenCapture();
+            if (cap._px.Length != w * h) cap._px = new int[w * h];
+            Marshal.Copy(bits, cap._px, 0, w * h);
+            cap._w = w;
+            cap.Area = area;
+            return cap;
         }
         finally
         {
@@ -62,19 +70,19 @@ internal sealed class ScreenCapture
 
         long sr = 0, sg = 0, sb = 0;
         int n = 0;
-        for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++)
+        for (int y = Snap(y0, Area.Y); y < y1; y += Step)
+            for (int x = Snap(x0, Area.X); x < x1; x += Step)
                 if (Outside(x, y))
                 {
                     int c = Pixel(x, y);
                     sr += (c >> 16) & 0xFF; sg += (c >> 8) & 0xFF; sb += c & 0xFF; n++;
                 }
-        if (n < 50) return 1;
+        if (n < 12) return 1;
 
         // A pixel "stands out" when its colour (not just brightness) is far from the average.
         int mr = (int)(sr / n), mg = (int)(sg / n), mb = (int)(sb / n), odd = 0;
-        for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++)
+        for (int y = Snap(y0, Area.Y); y < y1; y += Step)
+            for (int x = Snap(x0, Area.X); x < x1; x += Step)
                 if (Outside(x, y))
                 {
                     int c = Pixel(x, y);
@@ -98,8 +106,8 @@ internal sealed class ScreenCapture
         double hole2 = hole * hole;
 
         int n = 0, odd = 0;
-        for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++)
+        for (int y = Snap(y0, Area.Y); y < y1; y += Step)
+            for (int x = Snap(x0, Area.X); x < x1; x += Step)
             {
                 if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= hole2) continue;
                 int a = Pixel(x, y), b = earlier.Pixel(x, y);
@@ -108,10 +116,13 @@ internal sealed class ScreenCapture
                 if (d > 30) odd++;
                 n++;
             }
-        return n < 50 ? 1 : (float)odd / n;
+        return n < 12 ? 1 : (float)odd / n;
     }
 
-    private int Pixel(int x, int y) => _px[(y - Area.Y) * Area.Width + (x - Area.X)];
+    private int Pixel(int x, int y) => _px[(y - Area.Y) / Step * _w + (x - Area.X) / Step];
+
+    /// <summary>First coordinate at or after <paramref name="v"/> that lands on a stored pixel.</summary>
+    private static int Snap(int v, int origin) => origin + (v - origin + Step - 1) / Step * Step;
 
     private const int SRCCOPY = 0x00CC0020;
 
@@ -132,6 +143,9 @@ internal sealed class ScreenCapture
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER bmi, uint usage,
                                                   out IntPtr bits, IntPtr section, uint offset);
+    private const int HALFTONE = 4;
+    [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr prev);
     [DllImport("gdi32.dll")]
-    private static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+    private static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, int rop);
 }

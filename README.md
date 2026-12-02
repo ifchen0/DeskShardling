@@ -29,7 +29,11 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 dotnet run
 ```
 
-Requires .NET 8 SDK (WPF, Windows only).
+Requires .NET 8 SDK, Windows 10 or later. Drawing uses Direct2D and DirectComposition through
+[Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (NuGet).
+
+Resident and purely decorative, so it is built to stay light: no WPF, no layered-window copy-back,
+nothing drawn while still, and in-place idle changes drawn at 30 fps.
 
 The app icon (`assets/DeskShardling.ico`) and `assets/icon.png` are rendered by the toy's own
 drawing code. After changing the look, regenerate them, then build again so the exe picks up the new icon:
@@ -40,13 +44,15 @@ dotnet run -- --export-icon assets
 
 ## Layout
 
-- `ToyScene.cs` — shape model (shards), physics, shatter/reform state machine, vector rendering.
-- `MainWindow.xaml.cs` — transparent overlay window covering every monitor, mouse input.
+- `ToyScene.cs` — shape model (shards), physics, shatter/reform state machine, behaviour, drawing.
+- `ToyWindow.cs` — entry point; click-through Win32 window over every monitor shown through DirectComposition (no redirection bitmap), frame loop, mouse input. While whole, the cube is drawn into a small swap chain moved by the visual's offset; while pieces fly, into a screen-sized one freed afterwards.
+- `Renderer.cs` — the few Direct2D drawing operations the scene uses.
+- `Geometry.cs` — small value types (rects, colours).
 - `Playfield.cs` — union of monitor work areas: wall collisions, open edges between monitors.
 - `Monitors.cs` — monitor work-area enumeration.
 - `UserInput.cs` — last-input time and mouse-button state (away and typing detection).
 - `MemoryLoad.cs` — physical memory load (GlobalMemoryStatusEx).
 - `CpuLoad.cs` — whole-machine CPU load (GetSystemTimes), averaged over recent samples.
 - `WindowObstacles.cs` — visible top-level window rects, used only to notice the screen layout changed.
-- `ScreenCapture.cs` — screen grab (toy excluded) + "is this spot plain / did it change" checks.
+- `ScreenCapture.cs` — half-resolution screen grab into reused buffers (toy excluded) + "is this spot plain / did it change" checks.
 - `IconExport.cs` — renders the cube to `icon.png` and a multi-size `.ico` (`--export-icon`).
