@@ -117,7 +117,7 @@ public sealed class ToyScene
     private double _settledTime, _time;
     private List<Rect>? _settleRectsOnArrival;
 
-    // CPU glow: a soft yellow halo whose strength follows whole-machine CPU load.
+    // Load glow: a soft yellow halo whose strength follows how busy the machine is (CPU or GPU).
     private const float GlowRadius = Radius * 1.6f;
     private static readonly Rgb GlowColor = new(255, 225, 90);
     private const float GlowAlpha = 150 / 255f;          // center opacity at full strength
@@ -185,10 +185,10 @@ public sealed class ToyScene
     public ToyScene() => _shards = BuildCube(Edge / 2);
 
     /// <summary>
-    /// Set the glow from CPU load (0..1): invisible below ~30%, full past ~90%.
+    /// Set the glow from machine load (0..1, the busier of CPU and GPU): invisible below ~30%, full past ~90%.
     /// The glow fades toward the new strength over about half a second.
     /// </summary>
-    public void SetCpuLoad(float load)
+    public void SetLoad(float load)
     {
         float s = Math.Clamp((load - 0.3f) / 0.6f, 0, 1);
         s = s * s * (3 - 2 * s);

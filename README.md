@@ -22,7 +22,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - New windows: when a sizeable window appears it glances toward it for a moment.
 - Roaming: at rest it drifts to a plain spot on screen (single colour, not changing between two captures): it keeps a plain spot, and from a busy one moves to the nearest plain spot, its current monitor first; if nothing is plain it stays put. After resting a few minutes (sooner when bored) it drifts to another plain spot on the same monitor, 120 to 600 DIPs away.
 - Visits: every few minutes when idle it flies over to rest beside the cursor (following it if it moves), says hello with a hop or spin, then returns home. It leaves early if the cursor moves away.
-- CPU glow: a soft yellow halo behind the cube whose strength follows overall CPU load (5 s average); invisible below about 30%, full past about 90%, fading between levels.
+- Load glow: a soft yellow halo behind the cube whose strength follows how hard the machine is working: the larger of the CPU (whole-machine load, or the busiest core's load x 0.75, 5 s average) and the GPU (busiest engine, read every 10 s since its counters are costly). Invisible below about 30%, full past about 90%, fading between levels.
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.
 - Quotes: pick a folder of notes (right-click → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
 - Right-click menu: shatter / say something / quote frequency (off, about every 30 or 10 minutes) / notes folder / open settings file / exit.
@@ -83,7 +83,8 @@ dotnet run -- --export-icon assets
 - `Monitors.cs` — monitor work-area enumeration.
 - `UserInput.cs` — last-input time and mouse-button state (away and typing detection).
 - `MemoryLoad.cs` — physical memory load (GlobalMemoryStatusEx).
-- `CpuLoad.cs` — whole-machine CPU load (GetSystemTimes), averaged over recent samples.
+- `CpuLoad.cs` — CPU load per core (NtQuerySystemInformation): max of machine load and busiest core x 0.75, averaged over recent samples.
+- `GpuLoad.cs` — GPU utilisation from the GPU Engine performance counters (busiest engine, as Task Manager shows it).
 - `WindowObstacles.cs` — visible top-level window rects, used only to notice the screen layout changed.
 - `ScreenCapture.cs` — half-resolution screen grab into reused buffers (toy excluded) + "is this spot plain / did it change" checks.
 - `NoteQuotes.cs` — scans a notes folder in the background and pulls out short quotable lines.
