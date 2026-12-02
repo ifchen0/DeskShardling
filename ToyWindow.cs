@@ -5,6 +5,7 @@ using SharpGen.Runtime;
 using Vortice.Direct2D1;
 using Vortice.Direct3D11;
 using Vortice.DirectComposition;
+using Vortice.DirectWrite;
 using Vortice.DXGI;
 using Vortice.Mathematics;
 using static DeskShardling.Win32;
@@ -22,6 +23,13 @@ internal static class Program
             IconExport.Run(args.Length >= 2 ? args[1] : "assets");
             return 0;
         }
+        // Check how a notes folder comes out: every quote it would yield, written to a text file.
+        if (args.Length >= 3 && args[0] == "--dump-quotes")
+        {
+            var quotes = NoteQuotes.ScanNow(args[1], Settings.Load().Exclude);
+            File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
+            return 0;
+        }
         using var w = new ToyWindow();
         return w.Run();
     }
@@ -35,7 +43,7 @@ internal static class Program
 /// The window catches the mouse only while the cursor is over the shape.
 /// Scene coordinates are DIPs from the virtual screen's top-left (the app is system-DPI aware).
 /// </summary>
-internal sealed class ToyWindow : IDisposable
+internal sealed partial class ToyWindow : IDisposable
 {
     private const double DragThreshold = 5;
     private const double RoamCheckInterval = 2;         // seconds between window-coverage checks
@@ -96,6 +104,7 @@ internal sealed class ToyWindow : IDisposable
         // Layered + transparent is what lets clicks fall through to other apps; alpha stays opaque.
         SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
         _gfx = new Graphics(_hwnd, _scale);
+        InitQuotes();
     }
 
     /// <summary>
@@ -147,6 +156,8 @@ internal sealed class ToyWindow : IDisposable
             Update(t, Math.Min(t - _lastT, 0.25)); // a long stall (sleep, suspend) doesn't replay as motion
             _lastT = t;
 
+            bool bubbleMoving = UpdateBubble(t);
+
             // Repaint only when something changed; in-place idle changes at a lower rate.
             bool active = _scene.IsActive;
             _dirty |= active || _wasActive;
@@ -160,7 +171,11 @@ internal sealed class ToyWindow : IDisposable
                 if (painted) _lastPaint = t;
             }
 
+            try { _gfx?.CommitIfNeeded(); } catch (SharpGenException) { }   // bubble moves without a repaint
+
             if (painted && full) DwmFlush();     // one frame per composition
+            else if (bubbleMoving)
+                MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 16, QS_ALLINPUT);
             else if (_dirty || active)
                 MsgWaitForMultipleObjects(0, IntPtr.Zero, false, (uint)Math.Max(1, (SlowFrame - (t - _lastPaint)) * 1000), QS_ALLINPUT);
             else
@@ -195,6 +210,7 @@ internal sealed class ToyWindow : IDisposable
             if (_cpu.Average is { } load) _scene.SetCpuLoad(load);
             if (MemoryLoad.Read() is { } mem) _scene.SetMemoryLoad(mem);
             NoticeNewWindows();
+            QuotesTick(t);
         }
     }
 
@@ -218,7 +234,7 @@ internal sealed class ToyWindow : IDisposable
     /// <summary>Catch the mouse only over the shape (or while holding it); elsewhere clicks fall through.</summary>
     private void UpdateClickThrough(Vector2? cursor)
     {
-        bool over = _pressed || cursor is { } c && _scene.HitTest(c);
+        bool over = _pressed || cursor is { } c && (_scene.HitTest(c) || BubbleHit(c));
         if (over == !_clickThrough) return;
         _clickThrough = !over;
         long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
@@ -231,7 +247,11 @@ internal sealed class ToyWindow : IDisposable
         switch (msg)
         {
             case WM_MOUSEACTIVATE: return new IntPtr(MA_NOACTIVATE); // never steal focus from the app in use
-            case WM_LBUTTONDOWN: OnDown(FromClient(lParam), doubleClick: false); return IntPtr.Zero;
+            case WM_LBUTTONDOWN:
+                var p = FromClient(lParam);
+                if (BubbleHit(p) && !_scene.HitTest(p)) DismissBubble(_clock.Elapsed.TotalSeconds); // click the bubble away
+                else OnDown(p, doubleClick: false);
+                return IntPtr.Zero;
             case WM_LBUTTONDBLCLK: OnDown(FromClient(lParam), doubleClick: true); return IntPtr.Zero;
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
             case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
@@ -314,19 +334,21 @@ internal sealed class ToyWindow : IDisposable
 
     private void ShowMenu()
     {
-        const int Shatter = 1, Exit = 2;
         var menu = CreatePopupMenu();
-        AppendMenu(menu, MF_STRING, Shatter, "打碎");
+        AppendMenu(menu, MF_STRING, MenuShatter, "打碎");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
-        AppendMenu(menu, MF_STRING, Exit, "結束");
+        AddQuoteMenu(menu);
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, MF_STRING, MenuExit, "結束");
         GetCursorPos(out var pt);
         SetForegroundWindow(_hwnd); // lets the menu close when clicking elsewhere
         int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, _hwnd, IntPtr.Zero);
         PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
-        DestroyMenu(menu);
+        DestroyMenu(menu); // also destroys the submenus
 
-        if (cmd == Shatter) { _scene.Shatter(Vector2.Zero, 700); _wasActive = true; }
-        else if (cmd == Exit) DestroyWindow(_hwnd);
+        if (cmd == MenuShatter) { _scene.Shatter(Vector2.Zero, 700); _wasActive = true; }
+        else if (cmd == MenuExit) DestroyWindow(_hwnd);
+        else OnQuoteMenu(cmd);
     }
 
     /// <summary>Monitors added, removed or rearranged: re-cover them and keep the toy inside.</summary>
@@ -369,7 +391,10 @@ internal sealed class ToyWindow : IDisposable
         if (UserInput.LastInputTick() is not { } tick) return;
         bool button = UserInput.MouseButtonDown();
         if (_lastInputTick != 0 && tick != _lastInputTick && cursor == _lastCursor && !button && !_buttonWasDown)
+        {
             _scene.KeyPressed();
+            _lastKeyAt = _clock.Elapsed.TotalSeconds;
+        }
         _lastInputTick = tick;
         _lastCursor = cursor;
         _buttonWasDown = button;
@@ -464,9 +489,12 @@ internal sealed class ToyWindow : IDisposable
         private readonly Renderer _renderer;
         private readonly IDCompositionDevice _comp;
         private readonly IDCompositionTarget _target;
-        private readonly IDCompositionVisual _visual;
-        private Surface? _small, _wide, _shown;
+        private readonly IDCompositionVisual _root, _visual, _bubbleVisual;
+        private readonly IDCompositionEffectGroup _bubbleFade;
+        private Surface? _small, _wide, _shown, _bubble;
         private double _wideLastUsed;
+        private IDWriteFactory? _dwrite;                // created on the first bubble
+        private bool _uncommitted;
 
         private sealed class Surface : IDisposable
         {
@@ -494,8 +522,16 @@ internal sealed class ToyWindow : IDisposable
 
             _comp = DComp.DCompositionCreateDevice<IDCompositionDevice>(_dxgi);
             _comp.CreateTargetForHwnd(hwnd, true, out _target).CheckError();
+            // Root holds the shape and, above it, the speech bubble.
+            _comp.CreateVisual(out _root).CheckError();
             _comp.CreateVisual(out _visual).CheckError();
-            _target.SetRoot(_visual);
+            _comp.CreateVisual(out _bubbleVisual).CheckError();
+            _comp.CreateEffectGroup(out _bubbleFade).CheckError();
+            _bubbleVisual.SetEffect(_bubbleFade);
+            _root.AddVisual(_visual, true, null);
+            _root.AddVisual(_bubbleVisual, true, _visual);
+            _target.SetRoot(_root);
+            _comp.Commit();
         }
 
         private Surface CreateSurface(int w, int h)
@@ -553,6 +589,120 @@ internal sealed class ToyWindow : IDisposable
             _visual.SetOffsetX(offset.X);
             _visual.SetOffsetY(offset.Y);
             _comp.Commit().CheckError();
+            _uncommitted = false;
+        }
+
+        /// <summary>Apply bubble moves / fades that no shape repaint has committed this frame.</summary>
+        public void CommitIfNeeded()
+        {
+            if (!_uncommitted) return;
+            _comp.Commit().CheckError();
+            _uncommitted = false;
+        }
+
+        public const float BubbleTail = 9;              // DIPs from the box to the tail's tip
+        private const float BubblePad = 11, BubbleGapText = 4, BubbleMaxText = 260;
+        private IDWriteTextLayout? _bodyLayout, _captionLayout;
+        private ID2D1SolidColorBrush? _textBrush, _hiddenBrush;
+        private Rgb _bubbleTint;
+        private Vector2 _bubbleBox;                     // DIPs, without the tail
+        private float _bodyHeight;
+        private (int chars, bool caption, float tailX, bool tailDown) _bubbleDrawn;
+
+        /// <summary>
+        /// Lay out a speech bubble for <paramref name="q"/> and make its surface; nothing shows until
+        /// <see cref="DrawBubble"/> and <see cref="PlaceBubble"/>. Returns the box size in DIPs (tail excluded).
+        /// </summary>
+        public Vector2 StartBubble(Quote q, Rgb tint)
+        {
+            HideBubble();
+            _dwrite ??= DWrite.DWriteCreateFactory<IDWriteFactory>(Vortice.DirectWrite.FactoryType.Shared);
+            // The UI language picks the fallback font for CJK and other scripts.
+            string locale = System.Globalization.CultureInfo.CurrentUICulture.Name;
+            using var bodyFormat = _dwrite.CreateTextFormat("Segoe UI", null, FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, 13.5f, locale);
+            using var captionFormat = _dwrite.CreateTextFormat("Segoe UI", null, FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, 10, locale);
+            bodyFormat.WordWrapping = WordWrapping.Wrap;
+            captionFormat.WordWrapping = WordWrapping.Wrap;
+
+            _bodyLayout = _dwrite.CreateTextLayout(q.Text, bodyFormat, BubbleMaxText, 1000);
+            int nl = q.Text.IndexOf('\n');
+            if (nl > 0) _bodyLayout.SetFontWeight(FontWeight.SemiBold, new TextRange(0, (uint)nl)); // a term over its meaning
+            // Typewriter: all text starts with an invisible brush; revealed ranges get the text brush.
+            _hiddenBrush = _renderer.NewBrush(new Rgb(0, 0, 0), 0);
+            _textBrush = _renderer.NewBrush(new Rgb(240, 243, 247), 1);
+            _bodyLayout.SetDrawingEffect(_hiddenBrush, new TextRange(0, (uint)q.Text.Length));
+            _captionLayout = _dwrite.CreateTextLayout(q.Source, captionFormat, BubbleMaxText, 100);
+
+            var bm = _bodyLayout.Metrics;
+            var cm = _captionLayout.Metrics;
+            _bodyHeight = bm.Height;
+            _bubbleBox = new Vector2(MathF.Ceiling(MathF.Max(bm.Width, cm.Width) + 2 * BubblePad),
+                                     MathF.Ceiling(bm.Height + BubbleGapText + cm.Height + 2 * BubblePad));
+            _bubbleTint = tint;
+            _bubble = CreateSurface((int)MathF.Ceiling(_bubbleBox.X * _scale), (int)MathF.Ceiling((_bubbleBox.Y + BubbleTail) * _scale));
+            _bubbleDrawn = (-1, false, float.NaN, false);
+
+            _bubbleFade.SetOpacity(0);
+            _bubbleVisual.SetContent(_bubble.Swap);
+            _uncommitted = true;
+            return _bubbleBox;
+        }
+
+        /// <summary>
+        /// Draw the bubble with the first <paramref name="chars"/> characters showing, the source line once
+        /// <paramref name="caption"/>, and the tail at <paramref name="tailX"/> (DIPs from the box's left)
+        /// pointing down to the shape, or up when the bubble sits below it. Skipped when nothing changed.
+        /// </summary>
+        public void DrawBubble(int chars, bool caption, float tailX, bool tailDown)
+        {
+            if (_bubble == null || _bodyLayout == null || _captionLayout == null) return;
+            if (_bubbleDrawn == (chars, caption, tailX, tailDown)) return;
+            if (chars > _bubbleDrawn.chars && chars > 0) _bodyLayout.SetDrawingEffect(_textBrush, new TextRange(0, (uint)chars));
+            _bubbleDrawn = (chars, caption, tailX, tailDown);
+
+            float top = tailDown ? 0 : BubbleTail;
+            _dc.Target = _bubble.Bitmap;
+            _dc.BeginDraw();
+            _dc.Clear(new Color4(0, 0, 0, 0));
+            _dc.Transform = Matrix3x2.Identity;
+            _renderer.Opacity = 1;
+            // Dark glass tinted like the cube, with a light rim: readable on any background.
+            _renderer.SpeechBubble(new Rect(0.5, top + 0.5, _bubbleBox.X - 1, _bubbleBox.Y - 1), 10, tailX, BubbleTail - 0.5f, tailDown,
+                                   new Rgb(20, 24, 30), 0.80f, _bubbleTint, 0.16f, new Rgb(255, 255, 255), 0.45f);
+            _renderer.Text(_bodyLayout, new Vector2(BubblePad, top + BubblePad), new Rgb(240, 243, 247), 1);
+            if (caption)
+                _renderer.Text(_captionLayout, new Vector2(BubblePad, top + BubblePad + _bodyHeight + BubbleGapText), new Rgb(175, 183, 195), 0.55f);
+            _dc.EndDraw().CheckError();
+            _dc.Target = null;
+            _bubble.Swap.Present(1, PresentFlags.None).CheckError();
+        }
+
+        /// <summary>
+        /// Position the bubble surface (top-left, window client pixels), its opacity, and a scale about
+        /// <paramref name="pivot"/> (surface pixels: the tail's tip, so it pops out of the shape).
+        /// </summary>
+        public void PlaceBubble(Vector2 offset, float opacity, float scale, Vector2 pivot)
+        {
+            if (_bubble == null) return;
+            _bubbleVisual.SetOffsetX(offset.X);
+            _bubbleVisual.SetOffsetY(offset.Y);
+            var m = Matrix3x2.CreateScale(scale, pivot);
+            _bubbleVisual.SetTransform(ref m);
+            _bubbleFade.SetOpacity(Math.Clamp(opacity, 0, 1));
+            _uncommitted = true;
+        }
+
+        public void HideBubble()
+        {
+            if (_bubble == null) return;
+            _bubbleVisual.SetContent(null);
+            _comp.Commit();
+            _bubble.Dispose();
+            _bubble = null;
+            _bodyLayout?.Dispose(); _bodyLayout = null;
+            _captionLayout?.Dispose(); _captionLayout = null;
+            _textBrush?.Dispose(); _textBrush = null;
+            _hiddenBrush?.Dispose(); _hiddenBrush = null;
         }
 
         /// <summary>Free the screen-sized surface (memory) once the pieces are back together.</summary>
@@ -568,7 +718,12 @@ internal sealed class ToyWindow : IDisposable
         {
             _small?.Dispose();
             _wide?.Dispose();
+            HideBubble();
+            _dwrite?.Dispose();
+            _bubbleFade.Dispose();
+            _bubbleVisual.Dispose();
             _visual.Dispose();
+            _root.Dispose();
             _target.Dispose();
             _comp.Dispose();
             _renderer.Dispose();
@@ -595,7 +750,8 @@ internal static class Win32
     public const uint WM_DISPLAYCHANGE = 0x7E, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
     public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205;
     public const long SPI_SETWORKAREA = 0x2F;
-    public const uint MF_STRING = 0, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
+    public const uint MF_STRING = 0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
+    public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
     public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
 
@@ -636,6 +792,8 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr CreatePopupMenu();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenu(IntPtr menu, uint flags, int id, string? text);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenu(IntPtr menu, uint flags, IntPtr submenu, string? text);
+    [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr h, IntPtr rect);
     [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);

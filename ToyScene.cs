@@ -216,6 +216,18 @@ public sealed class ToyScene
     /// <summary>Drawing extent around <see cref="ViewCenter"/> while whole: the CPU glow is the widest part.</summary>
     public const float ViewRadius = GlowRadius;
 
+    /// <summary>Asleep or dozing off.</summary>
+    public bool Dozing => _sleep > 0 || _sleepWanted;
+
+    /// <summary>The glass colour right now.</summary>
+    public Rgb Tint => Tints[_hueIndex];
+
+    /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
+    public void Speak()
+    {
+        if (Calm && _act == IdleAct.None && _roamTarget == null && !Dozing) StartAct(IdleAct.Hop);
+    }
+
     /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything.</summary>
     public bool NeedsWideView => State != ToyState.Intact || _drops.Count > 0;
 

@@ -1,0 +1,264 @@
+using System.Diagnostics;
+using System.IO;
+using System.Numerics;
+using SharpGen.Runtime;
+using static DeskShardling.Win32;
+
+namespace DeskShardling;
+
+/// <summary>
+/// Quotes from the user's notes, shown now and then in a speech bubble above the shape.
+/// Never while the user is typing, away, presenting or in Do Not Disturb, or while the shape is busy.
+/// </summary>
+internal sealed partial class ToyWindow
+{
+    private const double RareInterval = 30 * 60, OftenInterval = 10 * 60;   // seconds between quotes, on average
+    private const double RetryLater = 60;               // not a good moment: look again in a minute
+    private const double TypingPause = 5;               // seconds of no keystrokes before talking
+    private const double PopTime = 0.3, FadeOut = 0.35;    // bubble pops out of the shape, then fades and shrinks
+    private const double RevealRate = 28, MaxReveal = 2.5;  // typewriter: characters per second, longest reveal
+    private const float BubbleGap = ToyScene.Edge + 4;  // from the shape's center to the bubble's edge
+
+    private Settings _settings = Settings.Load();
+    private readonly NoteQuotes _quotes = new();
+    private DateTime _settingsStamp;
+    private double _lastSettingsCheck, _nextQuote = double.PositiveInfinity, _lastKeyAt = double.NegativeInfinity;
+
+    private Quote? _bubble;
+    private double _bubbleStart, _bubbleEnd;            // shown at / starts fading out at
+    private double _revealStart, _revealEnd;            // typewriter span
+    private int _bubbleLen;
+    private Vector2 _bubbleSize;                         // DIPs
+    private Rect _bubbleRect;                           // scene DIPs, while shown
+    private (Vector2 px, float a, float s) _bubblePlaced = (new(float.NaN), -1, -1);
+
+    private void InitQuotes()
+    {
+        _settingsStamp = SettingsStamp();
+        ApplySettings(_clock.Elapsed.TotalSeconds);
+    }
+
+    private static DateTime SettingsStamp() =>
+        File.Exists(Settings.FilePath) ? File.GetLastWriteTimeUtc(Settings.FilePath) : DateTime.MinValue;
+
+    private void ApplySettings(double t)
+    {
+        _quotes.SetSource(_settings.NotesFolder, _settings.Exclude);
+        ScheduleQuote(t, first: true);
+    }
+
+    private void SaveSettings()
+    {
+        _settings.Save();
+        _settingsStamp = SettingsStamp();
+    }
+
+    private void ScheduleQuote(double t, bool first = false)
+    {
+        double interval = _settings.Quotes switch
+        {
+            QuoteFrequency.Often => OftenInterval,
+            QuoteFrequency.Rare => RareInterval,
+            _ => double.PositiveInfinity,
+        };
+        // The first one comes a little sooner, so a new setting shows its effect.
+        double f = first ? 0.2 + 0.2 * Random.Shared.NextDouble() : 0.7 + 0.6 * Random.Shared.NextDouble();
+        _nextQuote = t + interval * f;
+    }
+
+    /// <summary>About once a second: pick up settings edits and notes changes, and talk when it's time.</summary>
+    private void QuotesTick(double t)
+    {
+        if (t - _lastSettingsCheck > 5)
+        {
+            _lastSettingsCheck = t;
+            var stamp = SettingsStamp();
+            if (stamp != _settingsStamp)
+            {
+                _settingsStamp = stamp;
+                _settings = Settings.Load();
+                ApplySettings(t);
+            }
+        }
+        _quotes.RescanIfStale();
+
+        if (_bubble != null || t < _nextQuote) return;
+        if (CanTalk(t) && _quotes.Next() is { } q)
+        {
+            ShowQuote(q, t);
+            ScheduleQuote(t);
+        }
+        else _nextQuote = t + RetryLater;
+    }
+
+    /// <summary>Only when it won't interrupt: the user is here but not typing, nothing full-screen or quiet-hours, the shape idle.</summary>
+    private bool CanTalk(double t) =>
+        _scene.State == ToyState.Intact && !_scene.Dragging && !_pressed && !_scene.Dozing &&
+        t - _lastKeyAt > TypingPause &&
+        _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
+        SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
+
+    /// <summary>"Say something" from the menu: a quote right away, or a hint about why there is none.</summary>
+    private void SayNow(double t)
+    {
+        var q = _quotes.Next() ?? new Quote(
+            _settings.NotesFolder == null ? "還沒有語錄：右鍵選單 →「選擇筆記資料夾…」"
+            : _quotes.Scanning ? "還在讀取筆記…"
+            : "這個資料夾裡找不到適合的句子（支援 .md、.txt）",
+            "DeskShardling");
+        ShowQuote(q, t);
+    }
+
+    private void ShowQuote(Quote q, double t)
+    {
+        if (_gfx == null) return;
+        try { _bubbleSize = _gfx.StartBubble(q, _scene.Tint); }
+        catch (SharpGenException) { return; }
+        _scene.Speak();                                 // a little hop as it starts talking
+        _bubble = q;
+        _bubbleLen = q.Text.Length;
+        _bubbleStart = t;
+        _revealStart = t + PopTime * 0.6;
+        _revealEnd = _revealStart + Math.Min(_bubbleLen / RevealRate, MaxReveal);
+        // Then long enough to read: longer lines stay longer.
+        _bubbleEnd = _revealEnd + Math.Clamp(3 + 0.1 * _bubbleLen, 4, 12);
+        _bubblePlaced = (new(float.NaN), -1, -1);
+    }
+
+    private void DismissBubble(double t)
+    {
+        if (_bubble != null) _bubbleEnd = Math.Min(_bubbleEnd, t);
+    }
+
+    private bool BubbleHit(Vector2 p) =>
+        _bubble != null && p.X >= _bubbleRect.Left && p.X <= _bubbleRect.Right && p.Y >= _bubbleRect.Top && p.Y <= _bubbleRect.Bottom;
+
+    /// <summary>Every frame while shown: follow the shape, fade in and out. True while it is still changing.</summary>
+    private bool UpdateBubble(double t)
+    {
+        if (_bubble == null || _gfx == null) return false;
+        if (_scene.State != ToyState.Intact || _scene.Dragging) DismissBubble(t);
+
+        float alpha, scale;
+        if (t < _bubbleEnd)
+        {
+            float p = (float)Math.Clamp((t - _bubbleStart) / PopTime, 0, 1);
+            alpha = MathF.Min(1, p * 1.5f);
+            scale = 0.25f + 0.75f * EaseOutBack(p);
+        }
+        else
+        {
+            float q = (float)((t - _bubbleEnd) / FadeOut);
+            if (q >= 1)
+            {
+                _gfx.HideBubble();
+                _bubble = null;
+                return false;
+            }
+            alpha = 1 - q;
+            scale = 1 - 0.35f * q * q;
+        }
+
+        var (rect, tailX, tailDown) = BubblePlacement();
+        _bubbleRect = rect;
+        int chars = t <= _revealStart ? 0
+            : t >= _revealEnd ? _bubbleLen
+            : (int)(_bubbleLen * (t - _revealStart) / (_revealEnd - _revealStart));
+        try { _gfx.DrawBubble(chars, t >= _revealEnd, tailX, tailDown); }
+        catch (SharpGenException) { }
+
+        // The surface holds the box plus the tail, above or below it; it scales about the tail's tip.
+        float tail = Graphics.BubbleTail;
+        var topLeft = new Vector2((float)rect.X, (float)rect.Y - (tailDown ? 0 : tail));
+        var px = new Vector2(MathF.Round(topLeft.X * _scale - 1), MathF.Round(topLeft.Y * _scale - 1));
+        var pivot = new Vector2(tailX, tailDown ? (float)rect.Height + tail : 0) * _scale;
+        if ((px, alpha, scale) != _bubblePlaced)
+        {
+            _gfx.PlaceBubble(px, alpha, scale, pivot);
+            _bubblePlaced = (px, alpha, scale);
+        }
+        return t < _revealEnd || alpha < 1 || scale != 1 || t >= _bubbleEnd;
+    }
+
+    /// <summary>Overshoot a little, then settle: 0 -> 1 with a springy pop.</summary>
+    private static float EaseOutBack(float p)
+    {
+        const float c1 = 1.70158f, c3 = c1 + 1;
+        float x = p - 1;
+        return 1 + c3 * x * x * x + c1 * x * x;
+    }
+
+    /// <summary>
+    /// The box (scene DIPs) above the shape with its tail pointing down at it, or below with the tail up
+    /// near a monitor's top edge; kept inside the shape's monitor. Tail x is from the box's left.
+    /// </summary>
+    private (Rect box, float tailX, bool tailDown) BubblePlacement()
+    {
+        var c = _scene.ViewCenter;
+        var area = _scene.Field!.Areas[_scene.Field.AreaFor(c)];
+        double w = _bubbleSize.X, h = _bubbleSize.Y, tail = Graphics.BubbleTail;
+        double x = Math.Max(area.Left + 4, Math.Min(c.X - w / 2, area.Right - 4 - w));
+        double y = c.Y - BubbleGap - tail - h;
+        bool down = true;
+        if (y < area.Top + 4)
+        {
+            y = c.Y + BubbleGap + tail;
+            down = false;
+        }
+        // Keep the tail clear of the rounded corners; half-DIP steps avoid redrawing for tiny moves.
+        float tailX = MathF.Round(Math.Clamp((float)(c.X - x), 17, (float)w - 17) * 2) / 2;
+        return (new Rect(x, y, w, h), tailX, down);
+    }
+
+    // ------------------------------------------------------------ menu
+
+    private const int MenuShatter = 1, MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuFrequency = 10;
+
+    private void AddQuoteMenu(IntPtr menu)
+    {
+        AppendMenu(menu, MF_STRING, MenuSay, "說一句");
+        var freq = CreatePopupMenu();
+        (QuoteFrequency f, string label)[] options =
+        {
+            (QuoteFrequency.Off, "關閉"),
+            (QuoteFrequency.Rare, "偶爾（約 30 分鐘）"),
+            (QuoteFrequency.Often, "經常（約 10 分鐘）"),
+        };
+        foreach (var (f, label) in options)
+            AppendMenu(freq, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
+        AppendMenu(menu, MF_POPUP, freq, "語錄頻率");
+        string folder = _settings.NotesFolder is { } d ? $"（目前：{Path.GetFileName(d.TrimEnd('\\', '/'))}）" : "";
+        AppendMenu(menu, MF_STRING, MenuFolder, "選擇筆記資料夾…" + folder);
+        AppendMenu(menu, MF_STRING, MenuSettings, "開啟設定檔");
+    }
+
+    /// <summary>Handle a quote menu command; false if it isn't one.</summary>
+    private bool OnQuoteMenu(int cmd)
+    {
+        double t = _clock.Elapsed.TotalSeconds;
+        switch (cmd)
+        {
+            case MenuSay:
+                SayNow(t);
+                return true;
+            case MenuFolder:
+                if (FolderPicker.Pick(_hwnd, "選擇要讓方塊引用的筆記資料夾", _settings.NotesFolder) is { } path)
+                {
+                    _settings.NotesFolder = path;
+                    SaveSettings();
+                    ApplySettings(t);
+                }
+                return true;
+            case MenuSettings:
+                if (!File.Exists(Settings.FilePath)) SaveSettings();
+                Process.Start(new ProcessStartInfo(Settings.FilePath) { UseShellExecute = true });
+                return true;
+            case >= MenuFrequency and < MenuFrequency + 3:
+                _settings.Quotes = (QuoteFrequency)(cmd - MenuFrequency);
+                SaveSettings();
+                ScheduleQuote(t, first: true);
+                return true;
+        }
+        return false;
+    }
+}

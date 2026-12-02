@@ -1,0 +1,65 @@
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DeskShardling;
+
+public enum QuoteFrequency { Off, Rare, Often }
+
+/// <summary>
+/// User settings in %APPDATA%\DeskShardling\settings.json (outside the program folder, which may be read-only).
+/// Missing or broken files fall back to defaults; nothing is read from the user's files until they pick a folder.
+/// </summary>
+public sealed class Settings
+{
+    /// <summary>Folder of .md / .txt notes to quote from; null until the user picks one.</summary>
+    public string? NotesFolder { get; set; }
+
+    public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Rare;
+
+    /// <summary>
+    /// Files to leave out, as wildcard patterns matched against the path relative to the notes folder
+    /// and against the file name, e.g. "*private*", "Work\*", "todo.md".
+    /// </summary>
+    public List<string> Exclude { get; set; } = new();
+
+    public static string FilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskShardling", "settings.json");
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // keep non-ASCII folder names readable
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"settings: {e.Message}; using defaults");
+        }
+        return new Settings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"settings: save failed: {e.Message}");
+        }
+    }
+}

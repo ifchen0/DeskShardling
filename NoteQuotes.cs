@@ -1,0 +1,289 @@
+using System.IO;
+using System.IO.Enumeration;
+using System.Text.RegularExpressions;
+
+namespace DeskShardling;
+
+/// <summary>A line to show: the text (a term and its meaning may span two lines) and where it came from.</summary>
+public sealed record Quote(string Text, string Source);
+
+/// <summary>
+/// Short quotable lines pulled from a folder of Markdown / text notes, in any layout:
+/// a heading with its first line (glossary style), list items, and single sentences of paragraphs.
+/// Code, tables, tables of contents, HTML and front matter are skipped, Markdown syntax is stripped,
+/// and only lines of a readable length are kept. Scanning runs in the background.
+/// </summary>
+public sealed partial class NoteQuotes
+{
+    private const int MaxFiles = 2000;
+    private const long MaxFileBytes = 1_000_000;
+    private const int MinWidth = 10, MaxWidth = 120;    // display width: CJK counts 2, others 1
+    private static readonly TimeSpan RescanAfter = TimeSpan.FromMinutes(10);
+
+    private List<Quote> _quotes = new();
+    private readonly Queue<Quote> _recent = new();      // avoid repeating the last few
+    private readonly Random _rng = new();
+    private string? _folder;
+    private string[] _exclude = Array.Empty<string>();
+    private Task? _scan;
+    private DateTime _scannedAt = DateTime.MinValue;
+
+    public int Count => Volatile.Read(ref _quotes).Count;
+
+    public bool Scanning => _scan is { IsCompleted: false };
+
+    public void SetSource(string? folder, IEnumerable<string> exclude)
+    {
+        _folder = folder;
+        _exclude = exclude.ToArray();
+        Rescan();
+    }
+
+    /// <summary>Pick up edits to the notes now and then.</summary>
+    public void RescanIfStale()
+    {
+        if (_folder != null && DateTime.UtcNow - _scannedAt > RescanAfter) Rescan();
+    }
+
+    private void Rescan()
+    {
+        if (_scan is { IsCompleted: false }) return;
+        string? folder = _folder;
+        var exclude = _exclude;
+        _scannedAt = DateTime.UtcNow;
+        _scan = Task.Run(() =>
+        {
+            var found = Scan(folder, exclude);
+            Volatile.Write(ref _quotes, found);
+            System.Diagnostics.Debug.WriteLine($"quotes: {found.Count} lines from {folder}");
+        });
+    }
+
+    public Quote? Next()
+    {
+        var all = Volatile.Read(ref _quotes);
+        if (all.Count == 0) return null;
+        Quote q = all[_rng.Next(all.Count)];
+        for (int tries = 0; tries < 8 && _recent.Contains(q); tries++) q = all[_rng.Next(all.Count)];
+        _recent.Enqueue(q);
+        while (_recent.Count > Math.Min(50, all.Count / 2)) _recent.Dequeue();
+        return q;
+    }
+
+    // ------------------------------------------------------------ scanning
+
+    /// <summary>Everything a folder would yield (for <c>--dump-quotes</c>, to check how someone's notes come out).</summary>
+    public static List<Quote> ScanNow(string folder, IEnumerable<string> exclude) => Scan(folder, exclude.ToArray());
+
+    private static List<Quote> Scan(string? folder, string[] exclude)
+    {
+        var list = new List<Quote>();
+        if (folder == null || !Directory.Exists(folder)) return list;
+
+        var opts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            MaxRecursionDepth = 8,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        };
+        int files = 0;
+        foreach (var path in Directory.EnumerateFiles(folder, "*", opts))
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext is not (".md" or ".markdown" or ".txt")) continue;
+            if (Excluded(Path.GetRelativePath(folder, path), exclude)) continue;
+            if (++files > MaxFiles) break;
+            try
+            {
+                if (new FileInfo(path).Length > MaxFileBytes) continue;
+                // UTF-8 by default; a byte order mark switches to UTF-16 / UTF-32.
+                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), markdown: ext != ".txt", list);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Locked or vanished while scanning: skip it this time.
+            }
+        }
+        return list;
+    }
+
+    private static bool Excluded(string relPath, string[] patterns)
+    {
+        string name = Path.GetFileName(relPath);
+        foreach (var p in patterns)
+        {
+            var pat = p.Replace('/', '\\');
+            if (FileSystemName.MatchesSimpleExpression(pat, relPath, ignoreCase: true) ||
+                FileSystemName.MatchesSimpleExpression(pat, name, ignoreCase: true))
+                return true;
+        }
+        return false;
+    }
+
+    private static void Extract(string text, string file, bool markdown, List<Quote> list)
+    {
+        string? section = null;                         // nearest heading, for the caption
+        string? term = null;                            // heading still waiting for its first paragraph
+        bool inCode = false, inFront = false, inComment = false;
+        var para = new System.Text.StringBuilder();     // lines of the current paragraph or list item
+        bool hardBreak = false;                         // the previous line ended a line on purpose
+        var lines = text.Split('\n');
+
+        void Flush()
+        {
+            if (para.Length == 0) return;
+            string body = Clean(para.ToString());
+            para.Clear();
+            if (body.Length == 0) return;
+
+            if (term != null)
+            {
+                // Glossary style: the heading and the first sentence under it, as one quote.
+                string first = Sentences(body).FirstOrDefault() ?? body;
+                bool paired = Width(term) <= MaxWidth / 2 && Quotable(first);
+                if (paired) list.Add(new Quote($"{term}\n{first}", file));
+                term = null;
+                if (paired) return;
+            }
+            foreach (var sentence in Sentences(body)) Add(list, sentence, section == null ? file : $"{file} · {section}");
+        }
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string raw = lines[i].TrimEnd('\r');
+            string t = raw.Trim();
+
+            if (markdown)
+            {
+                if (i == 0 && t == "---") { inFront = true; continue; }   // YAML front matter
+                if (inFront) { if (t is "---" or "...") inFront = false; continue; }
+                if (t.StartsWith("```") || t.StartsWith("~~~")) { Flush(); inCode = !inCode; continue; }
+                if (inCode) continue;
+                if (inComment) { if (t.Contains("-->")) inComment = false; continue; }
+                if (t.StartsWith("<!--")) { Flush(); inComment = !t.Contains("-->"); continue; }
+            }
+            if (t.Length == 0) { Flush(); continue; }
+
+            if (markdown && t.StartsWith('#'))
+            {
+                Flush();
+                if (term != null && TermLike(term)) Add(list, term, file);  // a term with no explanation
+                section = Clean(t.TrimStart('#'));
+                term = section;
+                continue;
+            }
+            if (markdown && (t.StartsWith('|') || t.StartsWith('<') || Rule().IsMatch(t) || TocLine().IsMatch(t))) { Flush(); continue; }
+
+            bool item = markdown && ListMarker().Match(t).Length > 0;
+            // Indented code: four spaces or a tab, unless it is a list item or continues one.
+            if (markdown && !item && para.Length == 0 && (raw.StartsWith("    ") || raw.StartsWith('\t'))) continue;
+
+            // A list item, or a line after an intentional line break, starts a new unit;
+            // other lines continue the paragraph (notes are often wrapped by hand).
+            if (item || hardBreak) Flush();
+            string piece = markdown ? ListMarker().Replace(t, "") : t;
+            if (para.Length > 0) para.Append(NeedsSpace(para[^1], piece[0]) ? " " : "");
+            para.Append(piece);
+            hardBreak = markdown && (raw.EndsWith("  ") || raw.EndsWith('\\'));
+        }
+        Flush();
+        if (term != null && TermLike(term)) Add(list, term, file);
+    }
+
+    /// <summary>Joining wrapped lines: CJK text runs on without a space, other scripts get one.</summary>
+    private static bool NeedsSpace(char a, char b) => Width(a.ToString()) == 1 && Width(b.ToString()) == 1;
+
+    /// <summary>A complete, readable line of a size that fits the bubble.</summary>
+    private static bool Quotable(string s)
+    {
+        int w = Width(s);
+        // Ending on a colon, comma or list separator: a lead-in or a cut-off fragment.
+        return w >= MinWidth && w <= MaxWidth && Readable(s) && Balanced(s) && !":：,，、;；".Contains(s[^1]);
+    }
+
+    /// <summary>Brackets all closed: a cut-off fragment usually isn't.</summary>
+    private static bool Balanced(string s)
+    {
+        int round = 0, full = 0, square = 0;
+        foreach (char c in s)
+        {
+            switch (c)
+            {
+                case '(': round++; break;
+                case ')': round--; break;
+                case '（': full++; break;
+                case '）': full--; break;
+                case '[': square++; break;
+                case ']': square--; break;
+            }
+            if (round < 0 || full < 0 || square < 0) return false;
+        }
+        return round == 0 && full == 0 && square == 0;
+    }
+
+    private static void Add(List<Quote> list, string s, string source)
+    {
+        if (Quotable(s)) list.Add(new Quote(s, Shorten(source, 40)));
+    }
+
+    /// <summary>"ACM - Authenticated Code Module", "TPM：Trusted Platform Module": a term worth showing alone.</summary>
+    private static bool TermLike(string heading) =>
+        heading.Contains(" - ") || heading.Contains('：') || heading.Contains(": ");
+
+    private static IEnumerable<string> Sentences(string s) =>
+        SentenceBreak().Split(s).Select(x => x.Trim()).Where(x => x.Length > 0);
+
+    /// <summary>Mostly letters (any script), no stray replacement characters or URLs: prose, not code or data.</summary>
+    private static bool Readable(string s)
+    {
+        if (s.Contains('�') || s.Contains("://")) return false;
+        int letters = 0, other = 0;
+        foreach (char c in s)
+        {
+            if (char.IsWhiteSpace(c)) continue;
+            if (char.IsLetter(c)) letters++; else other++;
+        }
+        return letters >= 4 && letters >= 2 * other;
+    }
+
+    private static int Width(string s)
+    {
+        int w = 0;
+        foreach (char c in s) w += c >= 0x1100 && (c <= 0x115F || c >= 0x2E80) ? 2 : 1;
+        return w;
+    }
+
+    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    /// <summary>Strip Markdown and HTML markup, and parenthesised citations of files or links.</summary>
+    private static string Clean(string s)
+    {
+        s = Image().Replace(s, "");
+        s = Link().Replace(s, "$1");
+        s = RefLink().Replace(s, "$1");
+        s = Html().Replace(s, "");
+        s = Citation().Replace(s, "");
+        s = Emphasis().Replace(s, "$2");
+        s = s.Replace("`", "");
+        s = Escape().Replace(s, "$1");
+        s = Spaces().Replace(s, " ").Trim();
+        return NumberPrefix().Replace(s, "");
+    }
+
+    [GeneratedRegex(@"^([-*_]\s*){3,}$")] private static partial Regex Rule();
+    [GeneratedRegex(@"^([-*+]|\d+[.)])?\s*\[[^\]]*\]\([^)]*\)\s*(\(\d+\))?$")] private static partial Regex TocLine();
+    [GeneratedRegex(@"^(>\s*)*([-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)?")] private static partial Regex ListMarker();
+    [GeneratedRegex(@"!\[[^\]]*\]\([^)]*\)")] private static partial Regex Image();
+    [GeneratedRegex(@"\[([^\]]*)\]\([^)]*\)")] private static partial Regex Link();
+    [GeneratedRegex(@"\[([^\]]+)\]\[[^\]]*\]")] private static partial Regex RefLink();
+    [GeneratedRegex(@"<[^>]+>")] private static partial Regex Html();
+    [GeneratedRegex(@"[（(][^（）()]*(\.pdf|\.md|\.docx?|\.xlsx?|\.pptx?|https?://|www\.)[^（）()]*[）)]", RegexOptions.IgnoreCase)]
+    private static partial Regex Citation();
+    // Not inside ASCII words (snake_case), but CJK text may touch the markers directly.
+    [GeneratedRegex(@"(?<![A-Za-z0-9*_~])(\*\*|__|~~|\*|_)(\S(?:.*?\S)?)\1(?![A-Za-z0-9*_~])")] private static partial Regex Emphasis();
+    [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
+    [GeneratedRegex(@"\\([\\`*_{}\[\]()#+\-.!|<>~])")] private static partial Regex Escape(); // Markdown escapes only; paths keep their backslashes
+    [GeneratedRegex(@"^\d+(\.\d+)*\.?\s+")] private static partial Regex NumberPrefix();
+    [GeneratedRegex(@"(?<=[。！？!?])|(?<=[.;；])\s+")] private static partial Regex SentenceBreak();
+}
