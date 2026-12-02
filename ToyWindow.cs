@@ -212,6 +212,12 @@ internal sealed partial class ToyWindow : IDisposable
             if (MemoryLoad.Read() is { } mem) _scene.SetMemoryLoad(mem);
             NoticeNewWindows();
             QuotesTick(t);
+            if (t >= _sizeSaveAt)
+            {
+                _sizeSaveAt = double.PositiveInfinity;
+                _settings.Size = _scene.SizeTarget;
+                SaveSettings();
+            }
         }
     }
 
@@ -257,6 +263,7 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
             case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
             case WM_RBUTTONUP: ShowMenu(); return IntPtr.Zero;
+            case WM_MOUSEWHEEL: OnWheel(wParam, lParam); return IntPtr.Zero;
             case WM_DISPLAYCHANGE: OnDisplaysChanged(); return IntPtr.Zero;
             case WM_SETTINGCHANGE:
                 if (wParam.ToInt64() == SPI_SETWORKAREA) OnDisplaysChanged(); // taskbar moved or resized
@@ -264,6 +271,22 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_DESTROY: PostQuitMessage(0); return IntPtr.Zero;
         }
         return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    private double _sizeSaveAt = double.PositiveInfinity;
+
+    /// <summary>
+    /// Mouse wheel over the cube: about 10% bigger or smaller per notch, 0.5x to 2x. Saved a moment
+    /// after the last notch, so a quick spin of the wheel writes the settings file once.
+    /// </summary>
+    private void OnWheel(IntPtr wParam, IntPtr lParam)
+    {
+        int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+        int x = (short)(lParam.ToInt64() & 0xFFFF), y = (short)((lParam.ToInt64() >> 16) & 0xFFFF); // screen pixels
+        if (!_scene.HitTest(FromPx(x, y))) return;
+        _scene.SetSize(_scene.SizeTarget * MathF.Pow(1.1f, delta / 120f));
+        _sizeSaveAt = _clock.Elapsed.TotalSeconds + 1;
+        _wasActive = true;
     }
 
     private void OnDown(Vector2 p, bool doubleClick)
@@ -359,7 +382,7 @@ internal sealed partial class ToyWindow : IDisposable
         var (x, y, w, h) = WindowBounds();
         SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         BuildField();
-        if (_scene.Field != null) _scene.P = _scene.Field.Confine(_scene.P, ToyScene.Edge).p;
+        if (_scene.Field != null) _scene.P = _scene.Field.Confine(_scene.P, _scene.BodyRadius).p;
         _gfx?.ReleaseWide();                    // its size no longer matches
         _wasActive = _dirty = true;
     }
@@ -617,7 +640,8 @@ internal sealed partial class ToyWindow : IDisposable
             {
                 if (_small == null)
                 {
-                    int size = (int)MathF.Ceiling(2 * (ToyScene.ViewRadius + SmallMargin) * _scale);
+                    // Sized once for the largest the cube can be scaled to (still tiny).
+                    int size = (int)MathF.Ceiling(2 * (ToyScene.MaxViewRadius + SmallMargin) * _scale);
                     _small = CreateSurface(size, size);
                 }
                 s = _small;
@@ -800,7 +824,7 @@ internal static class Win32
     public const uint PM_REMOVE = 1, QS_ALLINPUT = 0x4FF;
     public const uint WM_NULL = 0, WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_QUIT = 0x12, WM_MOUSEACTIVATE = 0x21;
     public const uint WM_DISPLAYCHANGE = 0x7E, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
-    public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205;
+    public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
     public const long SPI_SETWORKAREA = 0x2F;
     public const uint MF_STRING = 0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
     public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;

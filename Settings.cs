@@ -18,6 +18,9 @@ public sealed class Settings
 
     public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Rare;
 
+    /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
+    public double Size { get; set; } = 1;
+
     /// <summary>
     /// Files to leave out, as wildcard patterns matched against the path relative to the notes folder
     /// and against the file name, e.g. "*private*", "Work\*", "todo.md".

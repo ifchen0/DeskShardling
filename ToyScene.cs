@@ -208,7 +208,7 @@ public sealed class ToyScene
 
     public bool IsActive =>
         !Calm || _act != IdleAct.None || LookMoving || _roamTarget != null || GlowFading ||
-        LevelMoving || Sloshing || _drops.Count > 0 || Squashing ||
+        LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0;
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
@@ -216,8 +216,32 @@ public sealed class ToyScene
     /// <summary>Where the whole shape is drawn (scene DIPs); while whole, everything stays within <see cref="ViewRadius"/> of it.</summary>
     public Vector2 ViewCenter => DisplayP;
 
+    // Size: the user can scale the whole toy (mouse wheel over it), 0.5x to 2x. Everything that
+    // depends on its size reads these instead of the base constants.
+    public const float MinSize = 0.5f, MaxSize = 2f;
+    private float _size = 1, _sizeTarget = 1;
+
+    /// <summary>Current size factor (eases toward <see cref="SizeTarget"/>).</summary>
+    public float Size => _size;
+    public float SizeTarget => _sizeTarget;
+
+    /// <summary>Set the size factor, clamped to 0.5x..2x; <paramref name="instant"/> skips the easing.</summary>
+    public void SetSize(float size, bool instant = false)
+    {
+        _sizeTarget = Math.Clamp(size, MinSize, MaxSize);
+        if (instant) _size = _sizeTarget;
+    }
+
+    private bool Resizing => _size != _sizeTarget;
+
+    /// <summary>Bounding radius for walls and clicks at the current size.</summary>
+    public float BodyRadius => Radius * _size;
+
     /// <summary>Drawing extent around <see cref="ViewCenter"/> while whole: the CPU glow is the widest part.</summary>
-    public const float ViewRadius = GlowRadius;
+    public float ViewRadius => GlowRadius * _size;
+
+    /// <summary>The largest <see cref="ViewRadius"/> can get (surfaces are sized once for it).</summary>
+    public const float MaxViewRadius = GlowRadius * MaxSize;
 
     /// <summary>Asleep or dozing off.</summary>
     public bool Dozing => _sleep > 0 || _sleepWanted;
@@ -251,7 +275,7 @@ public sealed class ToyScene
             if (cursor.X > a.Left + a.Width / 2) side = -1;
         }
         var spot = cursor + new Vector2(side * VisitGap, 0);
-        if (Field != null) spot = Field.Confine(spot, Radius).p;
+        if (Field != null) spot = Field.Confine(spot, BodyRadius).p;
 
         if (State == ToyState.Intact)
         {
@@ -354,7 +378,7 @@ public sealed class ToyScene
     /// </summary>
     public bool FullRate =>
         State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null || _act != IdleAct.None ||
-        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing;
+        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
@@ -464,6 +488,11 @@ public sealed class ToyScene
         UpdateSleep(dt);
         UpdateNod(dt);
         UpdateSquash(dt);
+        if (Resizing)
+        {
+            _size += (_sizeTarget - _size) * (1 - MathF.Exp(-12f * dt));
+            if (MathF.Abs(_sizeTarget - _size) < 0.002f) _size = _sizeTarget;
+        }
         if (_sleep == 0 && !_userAway) _boredom = MathF.Min(1, _boredom + BoredomRise * dt);
         _calmTime = Calm ? _calmTime + dtD : 0;
         UpdateVisit(dtD);
@@ -558,11 +587,11 @@ public sealed class ToyScene
         _reformStagger = 0;
         P = center / _shards.Length;
         Vel = vel / _shards.Length;
-        if (Field != null) P = Field.Confine(P, Radius).p;
+        if (Field != null) P = Field.Confine(P, BodyRadius).p;
         SetState(ToyState.Reforming);
     }
 
-    private Vector3 Target(Shard s) => new Vector3(DisplayP, 0) + Vector3.Transform(s.C, DisplayQ);
+    private Vector3 Target(Shard s) => new Vector3(DisplayP, 0) + Vector3.Transform(s.C * _size, DisplayQ);
 
     // ---------------------------------------------------------------- idle
 
@@ -638,7 +667,7 @@ public sealed class ToyScene
 
         if (_act == IdleAct.Hop)
         {
-            _hopHeight = Field == null ? 0 : MathF.Min(Edge * 1.3f, P.Y - Radius - (float)Field.Areas[Field.AreaFor(P)].Top);
+            _hopHeight = Field == null ? 0 : MathF.Min(Edge * 1.3f * _size, P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top);
             if (_hopHeight < 4) _act = IdleAct.Spin; // no headroom under the top edge
         }
         if (_act == IdleAct.Spin)
@@ -705,11 +734,12 @@ public sealed class ToyScene
         float t = Math.Clamp(Vector2.Dot(P - a, move) / move.LengthSquared(), 0, 1);
         var off = P - (a + move * t);
         float d = off.Length();
-        if (d > NudgeRange) return;
+        float range = NudgeRange * _size;
+        if (d > range) return;
 
         // Spin in place only: pushing it away would make it hard to grab.
         var dir = move / move.Length();
-        float mag = MathF.Min(speed * 0.006f, 12f) * (1 - 0.5f * d / NudgeRange);
+        float mag = MathF.Min(speed * 0.006f, 12f) * (1 - 0.5f * d / range);
         float side = dir.X * off.Y - dir.Y * off.X;        // + when passing above a rightward swipe
         float sign = MathF.Abs(side) > 2f ? MathF.Sign(side) : (_rng.Next(2) == 0 ? -1 : 1);
         Interrupt();
@@ -746,7 +776,7 @@ public sealed class ToyScene
             return;
 
         if (Field == null) return;
-        float m = Radius + 6, pad = Radius + 4;
+        float m = BodyRadius + 6, pad = BodyRadius + 4;
         float Busy(Vector2 c) => busyness(c, pad);
 
         // NaN: the probe has no earlier capture to compare against yet; decide on the next check.
@@ -833,7 +863,7 @@ public sealed class ToyScene
     /// <summary>Start drifting to <paramref name="target"/>; false if it can't be reached.</summary>
     private bool SetRoamTarget(Vector2 target, float speed = RoamSpeed)
     {
-        var path = Field?.Route(P, target, Radius);
+        var path = Field?.Route(P, target, BodyRadius);
         if (path == null) return false;
         _roamPath.Clear();
         foreach (var w in path) _roamPath.Enqueue(w);
@@ -881,7 +911,7 @@ public sealed class ToyScene
         var dir = d / dist;
         var np = P + dir * MathF.Min(speed * dt, dist);
         // If a wall would push it off the path, give up rather than fight the wall every frame.
-        if (Field != null && Vector2.DistanceSquared(Field.Confine(np, Radius).p, np) > 0.25f)
+        if (Field != null && Vector2.DistanceSquared(Field.Confine(np, BodyRadius).p, np) > 0.25f)
         {
             System.Diagnostics.Debug.WriteLine("roam: blocked, giving up");
             CancelRoam();
@@ -930,7 +960,7 @@ public sealed class ToyScene
     private bool HeadFor(Vector2 cursor)
     {
         _visitCursor = cursor;
-        var spot = Field!.Confine(cursor + Vector2.Normalize(P - cursor) * VisitGap, Radius).p;
+        var spot = Field!.Confine(cursor + Vector2.Normalize(P - cursor) * VisitGap, BodyRadius).p;
         return SetRoamTarget(spot, VisitSpeed);
     }
 
@@ -994,7 +1024,7 @@ public sealed class ToyScene
                 float near = 1 - dist / LookRange;
                 near = near * near * (3 - 2 * near);
                 // Fade out when the cursor sits right on top of the shape (direction is unstable there).
-                near *= MathF.Min(1, dist / (Radius * 1.5f));
+                near *= MathF.Min(1, dist / (BodyRadius * 1.5f));
                 // Rotate the viewer-facing side (+Z) toward the cursor direction.
                 var axis = Vector3.Normalize(new Vector3(-d.Y, d.X, 0));
                 target = Quaternion.CreateFromAxisAngle(axis, LookAngle * near);
@@ -1048,7 +1078,7 @@ public sealed class ToyScene
         int count = (int)MathF.Ceiling(MaxDrops * _level);
         for (int tries = 0; tries < count * 20 && count > 0; tries++)
         {
-            var body = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * (Edge / 2);
+            var body = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * (Edge / 2 * _size);
             var w = c + Vector3.Transform(body, q);
             if (Vector3.Dot(up, w - o) > 0) continue; // above the surface: not liquid
             var p = new Vector2(w.X, w.Y);
@@ -1059,7 +1089,7 @@ public sealed class ToyScene
                 Pos = p,
                 Vel = Vel * 0.4f + push * 0.5f + outward * Rand(0.3f, 1.1f) * power * 0.8f
                       + new Vector2(Rand(-60, 60), Rand(-260, -60)), // a little upward splash
-                R = Rand(0.9f, 2.2f),
+                R = Rand(0.9f, 2.2f) * MathF.Sqrt(_size),
                 Life = Rand(0.8f, 1.4f),
             });
             count--;
@@ -1149,7 +1179,7 @@ public sealed class ToyScene
     private void CollideBody()
     {
         if (Field == null) return;
-        var (p, nx, ny) = Field.Confine(P, Radius);
+        var (p, nx, ny) = Field.Confine(P, BodyRadius);
         P = p;
         if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
         if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
@@ -1167,7 +1197,7 @@ public sealed class ToyScene
     private void CollideShard(Shard s)
     {
         if (Field == null) return;
-        const float r = Edge * 0.136f;                     // shard wall-collision radius, scales with cube size
+        float r = Edge * 0.136f * _size;                   // shard wall-collision radius, scales with cube size
         var (p, nx, ny) = Field.Confine(new Vector2(s.Pos.X, s.Pos.Y), r);
         s.Pos.X = p.X; s.Pos.Y = p.Y;
         if (nx != 0) s.Vel.X = MathF.Abs(s.Vel.X) * nx * 0.7f;
@@ -1240,8 +1270,8 @@ public sealed class ToyScene
     /// <summary>Whether a point (scene DIPs) is on the shape or one of its pieces: where clicks are caught.</summary>
     public bool HitTest(Vector2 p)
     {
-        if (State == ToyState.Intact) return Vector2.Distance(p, DisplayP) < Radius;
-        const float r = Edge * 0.3f;
+        if (State == ToyState.Intact) return Vector2.Distance(p, DisplayP) < BodyRadius;
+        float r = Edge * 0.3f * _size;
         foreach (var s in _shards)
             if (Vector2.DistanceSquared(p, new Vector2(s.Pos.X, s.Pos.Y)) < r * r) return true;
         return false;
@@ -1257,13 +1287,13 @@ public sealed class ToyScene
 
         // CPU glow behind the shape (not while the pieces are scattered).
         if (_glow > 0.005f && State != ToyState.Shattered)
-            r.Glow(DisplayP, GlowRadius, GlowColor, GlowAlpha * _glow);
+            r.Glow(DisplayP, GlowRadius * _size, GlowColor, GlowAlpha * _glow);
 
         var polys = _shards.Select(s =>
         {
             var w = new Vector3[3];
             for (int i = 0; i < 3; i++)
-                w[i] = s.Pos + Vector3.Transform(s.V[i] - s.C, s.Rot);
+                w[i] = s.Pos + Vector3.Transform((s.V[i] - s.C) * _size, s.Rot);
             var n = Vector3.Transform(s.N, s.Rot);
             return (s, w, n, z: (w[0].Z + w[1].Z + w[2].Z) / 3);
         });
@@ -1275,6 +1305,7 @@ public sealed class ToyScene
         bool liquidDrawn = liquid.Count == 0;
 
         bool broken = State != ToyState.Intact;
+        float lineScale = MathF.Sqrt(_size);
         var deform = broken ? Matrix3x2.Identity : Deform();
         var centre = DisplayP;
         Vector3 Shape(Vector3 v)
@@ -1312,8 +1343,8 @@ public sealed class ToyScene
             float edgeA = (front ? 0.85f : 0.3f) + flash * 0.15f;
             for (int i = 0; i < 3; i++)
             {
-                if (s.Edge[i]) r.Line(w[i], w[(i + 1) % 3], White, edgeA, front ? 1.2f : 0.8f);
-                else if (broken) r.Line(w[i], w[(i + 1) % 3], White, edgeA * 0.4f, 0.6f);
+                if (s.Edge[i]) r.Line(w[i], w[(i + 1) % 3], White, edgeA, (front ? 1.2f : 0.8f) * lineScale);
+                else if (broken) r.Line(w[i], w[(i + 1) % 3], White, edgeA * 0.4f, 0.6f * lineScale);
             }
         }
         if (!liquidDrawn) DrawLiquid(r, liquid);
@@ -1383,12 +1414,13 @@ public sealed class ToyScene
         var q = DisplayQ;
         var c = new Vector3(DisplayP, 0);
         var faces = Faces.Select(f => (N: Vector3.Transform(f.N, q),
-                                       Q: f.Q.Select(v => c + Vector3.Transform(v, q)).ToArray())).ToArray();
+                                       Q: f.Q.Select(v => c + Vector3.Transform(v * _size, q)).ToArray())).ToArray();
         var up = Vector3.Normalize(new Vector3(_tilt.X, -1, _tilt.Y + ViewTilt));
 
         // Clipped volume grows monotonically with the plane height: bisect for the target.
         float reach = faces.SelectMany(f => f.Q).Max(v => MathF.Abs(Vector3.Dot(up, v - c)));
-        float target = Math.Clamp(_level, 0, 1) * Edge * Edge * Edge;
+        float edge = Edge * _size;
+        float target = Math.Clamp(_level, 0, 1) * edge * edge * edge;
         float lo = -reach, hi = reach;
         for (int i = 0; i < 20; i++)
         {

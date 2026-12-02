@@ -11,6 +11,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Double-click or a very hard wall hit: it shatters into triangular shards, which then reassemble.
 - Start-up: shards fly in from around the spot and assemble the cube.
 - Swipe: a fast cursor swipe passing right by the cube (no click) spins it in place, the way set by the side the cursor passed on.
+- Size: the mouse wheel over the cube makes it about 10% bigger or smaller per notch, from half to double size; remembered in the settings (`Size`). Uses Windows' "scroll inactive windows when hovering" setting (on by default).
 - Squash and stretch: it flattens against walls it hits, when clicked and when brushed by a swipe, then wobbles back; hops crouch first and land with a squash; waking up, it stretches tall. Display only (collisions and clicks are unchanged), keeping its area.
 - Shake to find: shake the mouse hard back and forth (about 7 swings within 1.5 s, no button held) and it flies over to rest beside the cursor (about 1.5 s from anywhere, across monitors) and hops hello; if it is in pieces or there is no way across, it reassembles there instead. If it is already close it just hops and flashes.
 - Click while broken: pull the shards back together immediately.
@@ -34,11 +35,13 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 {
   "NotesFolder": "D:\\Notes",
   "Quotes": "Rare",
+  "Size": 1,
   "Exclude": [ "*private*", "Work\\*", "todo.md" ]
 }
 ```
 
 - `Quotes`: `Off`, `Rare` (about every 30 minutes) or `Often` (about every 10).
+- `Size`: 0.5 to 2.
 - `Exclude`: wildcard patterns matched against each file's path relative to the notes folder and against its name.
 - Notes: `.md`, `.markdown`, `.txt`, UTF-8 or UTF-16 with a byte order mark; up to 2000 files of up to 1 MB, 8 folders deep.
 

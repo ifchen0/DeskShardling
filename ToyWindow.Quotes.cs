@@ -17,7 +17,7 @@ internal sealed partial class ToyWindow
     private const double TypingPause = 5;               // seconds of no keystrokes before talking
     private const double PopTime = 0.3, FadeOut = 0.35;    // bubble pops out of the shape, then fades and shrinks
     private const double RevealRate = 28, MaxReveal = 2.5;  // typewriter: characters per second, longest reveal
-    private const float BubbleGap = ToyScene.Edge + 4;  // from the shape's center to the bubble's edge
+    private float BubbleGap => ToyScene.Edge * _scene.Size + 4;  // from the shape's center to the bubble's edge
 
     private Settings _settings = Settings.Load();
     private readonly NoteQuotes _quotes = new();
@@ -35,6 +35,7 @@ internal sealed partial class ToyWindow
     private void InitQuotes()
     {
         _settingsStamp = SettingsStamp();
+        _scene.SetSize((float)_settings.Size, instant: true);
         ApplySettings(_clock.Elapsed.TotalSeconds);
     }
 
@@ -44,6 +45,7 @@ internal sealed partial class ToyWindow
     private void ApplySettings(double t)
     {
         _quotes.SetSource(_settings.NotesFolder, _settings.Exclude);
+        _scene.SetSize((float)_settings.Size);           // eases to an edited value
         ScheduleQuote(t, first: true);
     }
 
