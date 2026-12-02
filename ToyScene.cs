@@ -71,7 +71,7 @@ public sealed class ToyScene
 
     // Idle behaviour: occasional small acts plus leaning toward a nearby cursor.
     // Both are display-only offsets layered on top of the physics pose (P, Q).
-    private enum IdleAct { None, Spin, Hop, Shiver, Glint }
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch }
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
     private const float LookAngle = 0.6f;               // max lean toward the cursor (rad)
 
@@ -208,7 +208,7 @@ public sealed class ToyScene
 
     public bool IsActive =>
         !Calm || _act != IdleAct.None || LookMoving || _roamTarget != null || GlowFading ||
-        LevelMoving || Sloshing || _drops.Count > 0 ||
+        LevelMoving || Sloshing || _drops.Count > 0 || Squashing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0;
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
@@ -277,6 +277,67 @@ public sealed class ToyScene
 
     private bool _summoned;                             // flying to the cursor after a shake
 
+    // Squash and stretch: a display-only, area-preserving deformation along one axis in the screen
+    // plane (squash > 0 flattens along the axis and widens across it; < 0 stretches). A damped spring
+    // takes impacts (walls, clicks, swipes, landings); scripted acts (hop, wake-up stretch) add their
+    // own vertical shape on top and hand it to the spring when they end, so nothing snaps.
+    private const float SquashStiffness = 355f;         // (rad/s)^2, about 3 Hz
+    private const float SquashDamping = 11f;            // a couple of visible wobbles
+    private const float MaxSquash = 0.2f;
+    private float _squash, _squashVel, _actSquash;
+    private Vector2 _squashAxis = Vector2.UnitY;
+
+    private bool Squashing => _squash != 0 || _squashVel != 0 || _actSquash != 0;
+
+    /// <summary>Kick the squash spring along <paramref name="axis"/> (screen plane); positive flattens.</summary>
+    private void Squash(Vector2 axis, float kick)
+    {
+        if (State != ToyState.Intact || axis.LengthSquared() < 1e-6f) return;
+        _squashAxis = Vector2.Normalize(axis);
+        _squashVel += kick;
+    }
+
+    /// <summary>An impact at <paramref name="speed"/> (DIPs/s) along <paramref name="axis"/>: harder flattens more.</summary>
+    private void Impact(Vector2 axis, float speed)
+    {
+        if (speed > 150) Squash(axis, MathF.Min(speed / 600f, 4f));
+    }
+
+    private void UpdateSquash(float dt)
+    {
+        if (State != ToyState.Intact) { _squash = _squashVel = _actSquash = 0; return; }
+        if (_squash == 0 && _squashVel == 0) return;
+        _squashVel += (-SquashStiffness * _squash - SquashDamping * _squashVel) * dt;
+        _squash = Math.Clamp(_squash + _squashVel * dt, -MaxSquash, MaxSquash);
+        if (MathF.Abs(_squash) < 1e-3f && MathF.Abs(_squashVel) < 1e-2f) _squash = _squashVel = 0;
+    }
+
+    /// <summary>Scale by (1 - s) along <paramref name="a"/> and 1 / (1 - s) across it: area stays the same.</summary>
+    private static Matrix3x2 AxisScale(Vector2 a, float s)
+    {
+        float along = 1 - s, across = 1 / along, k = along - across;
+        return new Matrix3x2(across + k * a.X * a.X, k * a.X * a.Y, k * a.X * a.Y, across + k * a.Y * a.Y, 0, 0);
+    }
+
+    /// <summary>The current deformation, about the shape's centre.</summary>
+    private Matrix3x2 Deform()
+    {
+        var m = Matrix3x2.Identity;
+        if (_squash != 0) m *= AxisScale(_squashAxis, _squash);
+        if (_actSquash != 0) m *= AxisScale(Vector2.UnitY, _actSquash);
+        return m;
+    }
+
+    /// <summary>Hand a scripted vertical shape to the spring, so the act can end without a jump.</summary>
+    private void FoldActSquash()
+    {
+        if (_actSquash == 0) return;
+        _squashAxis = Vector2.UnitY;
+        _squash = _actSquash;
+        _squashVel = 0;
+        _actSquash = 0;
+    }
+
     /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
     public void Speak()
     {
@@ -293,7 +354,7 @@ public sealed class ToyScene
     /// </summary>
     public bool FullRate =>
         State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null || _act != IdleAct.None ||
-        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f;
+        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
@@ -402,6 +463,7 @@ public sealed class ToyScene
         UpdateSwipe(dt);
         UpdateSleep(dt);
         UpdateNod(dt);
+        UpdateSquash(dt);
         if (_sleep == 0 && !_userAway) _boredom = MathF.Min(1, _boredom + BoredomRise * dt);
         _calmTime = Calm ? _calmTime + dtD : 0;
         UpdateVisit(dtD);
@@ -526,7 +588,27 @@ public sealed class ToyScene
                 _idleRot = Quaternion.CreateFromAxisAngle(_spinAxis, 2 * MathF.PI * u * u * (3 - 2 * u));
                 break;
             case IdleAct.Hop:
-                _idleOff = new Vector2(0, -_hopHeight * 4 * u * (1 - u));
+            {
+                // Crouch, spring up stretched, then come down stretched again; the landing squash
+                // comes from the spring when the act ends.
+                const float crouch = 0.2f;
+                if (u < crouch)
+                {
+                    float p = u / crouch;
+                    _idleOff = Vector2.Zero;
+                    _actSquash = 0.14f * MathF.Sin(MathF.PI * p) - 0.08f * Smooth(0.6f, 1, p);
+                }
+                else
+                {
+                    float q = (u - crouch) / (1 - crouch);
+                    _idleOff = new Vector2(0, -_hopHeight * 4 * q * (1 - q));
+                    _actSquash = -0.08f * MathF.Abs(1 - 2 * q);  // stretched while moving fast
+                }
+                break;
+            }
+            case IdleAct.Stretch:
+                // Waking up: stretch tall, hold it, then let go (the spring wobbles it back).
+                _actSquash = -0.18f * Smooth(0, 0.55f, u);
                 break;
             case IdleAct.Shiver:
                 float wob = MathF.Sin(2 * MathF.PI * 14 * t) * (1 - u);
@@ -541,8 +623,10 @@ public sealed class ToyScene
 
         if (u >= 1)
         {
+            bool landed = _act == IdleAct.Hop;
             // Every act ends on its start pose, so clearing the offsets is seamless.
             ClearIdleOffsets();
+            if (landed) _squashVel += 3f;               // landing squash
             _idleWait = Rand(15, 40);
         }
     }
@@ -563,7 +647,8 @@ public sealed class ToyScene
         _actDur = _act switch
         {
             IdleAct.Spin => 1.0,
-            IdleAct.Hop => 0.55,
+            IdleAct.Hop => 0.7,
+            IdleAct.Stretch => 1.0,
             IdleAct.Shiver => 0.5,
             _ => 0.8,
         };
@@ -572,6 +657,7 @@ public sealed class ToyScene
     private void ClearIdleOffsets()
     {
         _act = IdleAct.None;
+        FoldActSquash();
         _idleOff = Vector2.Zero;
         _idleRot = Quaternion.Identity;
         _glint = 0;
@@ -630,6 +716,7 @@ public sealed class ToyScene
         Played();
         // Mostly a spin about the view axis, plus a little roll in the swipe direction.
         W += new Vector3(dir.Y, -dir.X, 0) * (mag * 0.3f) + new Vector3(0, 0, sign * mag);
+        if (d > 1) Squash(off / d, mag * 0.3f);          // brushed on the side the cursor passed
         _flash = Math.Max(_flash, 0.2);
         _nudgeCooldown = NudgeCooldown;
     }
@@ -1017,7 +1104,7 @@ public sealed class ToyScene
         {
             _sleepOff = Vector2.Zero;
             _sleepRot = Quaternion.Identity;
-            if (Calm) StartAct(IdleAct.Hop);
+            if (Calm) StartAct(IdleAct.Stretch);
             _visitWait = Math.Min(_visitWait, Rand(2, 5));
             return;
         }
@@ -1047,6 +1134,12 @@ public sealed class ToyScene
         if (MathF.Abs(_nod) < 1e-3f && MathF.Abs(_nodVel) < 1e-2f) _nod = _nodVel = 0;
     }
 
+    private static float Smooth(float a, float b, float x)
+    {
+        float t = Math.Clamp((x - a) / (b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
     private static Quaternion Integrate(Quaternion q, Vector3 w, float dt)
     {
         var wq = new Quaternion(w, 0);
@@ -1058,8 +1151,8 @@ public sealed class ToyScene
         if (Field == null) return;
         var (p, nx, ny) = Field.Confine(P, Radius);
         P = p;
-        if (nx != 0 && Vel.X * nx < 0) Bounce(ref Vel.X, Vel.Y, 0.8f);
-        if (ny != 0 && Vel.Y * ny < 0) Bounce(ref Vel.Y, Vel.X, 0.8f);
+        if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
+        if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
     }
 
     private void Bounce(ref float normalV, float tangentV, float restitution)
@@ -1135,6 +1228,7 @@ public sealed class ToyScene
         var off = P - at;
         var dir = off.LengthSquared() > 1 ? Vector2.Normalize(off) : new Vector2(Rand(-1, 1), -1);
         Vel += dir * 1900;
+        Squash(dir, 3f);                                // flattened along the push
         // Off-center hits spin it; everything tumbles a bit.
         float torque = (at.X - P.X) * dir.Y - (at.Y - P.Y) * dir.X;
         W += new Vector3(Rand(-3, 3), Rand(-3, 3), -torque * 0.25f);
@@ -1181,6 +1275,18 @@ public sealed class ToyScene
         bool liquidDrawn = liquid.Count == 0;
 
         bool broken = State != ToyState.Intact;
+        var deform = broken ? Matrix3x2.Identity : Deform();
+        var centre = DisplayP;
+        Vector3 Shape(Vector3 v)
+        {
+            var d = Vector2.Transform(new Vector2(v.X - centre.X, v.Y - centre.Y), deform);
+            return new Vector3(centre.X + d.X, centre.Y + d.Y, v.Z);
+        }
+        if (!deform.IsIdentity)
+        {
+            polys = polys.Select(t => (t.s, t.w.Select(Shape).ToArray(), t.n, t.z)).ToList();
+            liquid = liquid.Select(l => (l.Pts.Select(Shape).ToArray(), l.N, l.Cap)).ToList();
+        }
 
         foreach (var (s, w, n, _) in polys)
         {
