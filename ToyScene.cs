@@ -490,12 +490,12 @@ public sealed partial class ToyScene
         // While shattered the body is irrelevant: it is re-placed at the shards when reforming begins.
         if (!Dragging && State != ToyState.Shattered)
         {
-            Vel *= MathF.Exp(-0.5f * dt);
+            Vel = Damp(Vel, 0.5f, SlideFriction, dt);
             P += Vel * dt;
             CollideBody();
         }
 
-        W *= MathF.Exp(-0.7f * dt);
+        W = Damp(W, 0.7f, SpinFriction, dt);
         Q = Integrate(Q, W, dt);
 
         UpdateSwipe(dt);
@@ -1191,6 +1191,25 @@ public sealed partial class ToyScene
     {
         float t = Math.Clamp((x - a) / (b - a), 0, 1);
         return t * t * (3 - 2 * t);
+    }
+
+    // Drag proportional to speed, plus a steady friction that stops it outright at the end instead of a
+    // long, barely visible drift (which would keep it redrawing at full rate for seconds).
+    private const float SlideFriction = 40f;            // DIP/s per second
+    private const float SpinFriction = 0.4f;            // rad/s per second
+
+    private static Vector2 Damp(Vector2 v, float drag, float friction, float dt)
+    {
+        v *= MathF.Exp(-drag * dt);
+        float speed = v.Length();
+        return speed > 0 ? v * (MathF.Max(0, speed - friction * dt) / speed) : v;
+    }
+
+    private static Vector3 Damp(Vector3 v, float drag, float friction, float dt)
+    {
+        v *= MathF.Exp(-drag * dt);
+        float speed = v.Length();
+        return speed > 0 ? v * (MathF.Max(0, speed - friction * dt) / speed) : v;
     }
 
     private static Quaternion Integrate(Quaternion q, Vector3 w, float dt)
