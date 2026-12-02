@@ -37,6 +37,16 @@ public sealed class ToyScene
     private const float Radius = Edge * 0.87f;          // bounding radius for wall collisions
     private const float ShatterSpeed = 2600f;
     private const double BrokenTime = 1.1;              // seconds before reforming starts
+
+    // Sometimes, instead of reforming on the spot, the pieces fade away and the toy turns up again
+    // somewhere else a few seconds later.
+    private const float VanishChance = 0.4f;
+    private const double FadeStart = 1.0, FadeTime = 1.0;   // after shattering: rest, then fade
+    private const double GoneMin = 3, GoneMax = 12;         // seconds unseen before turning up again
+    private bool _vanishing;                            // this break ends in a fade and a reappearance
+    private double _reappearAt;                         // state time of the reappearance
+    private float _shardFade = 1;                       // shard opacity while fading away (and back)
+    private float _fadeInTime = 0.3f;                   // seconds to become fully visible while reforming
     private const double ReformTime = 0.45;             // seconds for shards to snap back together
     private const double IntroTime = 0.9;               // per-shard flight time of the entrance
     private const double IntroStagger = 0.35;           // max random start delay per shard on entrance
@@ -206,10 +216,13 @@ public sealed class ToyScene
     private bool LevelMoving => _level != _levelTarget;
     private bool Sloshing => _tilt != Vector2.Zero || _tiltVel != Vector2.Zero;
 
-    public bool IsActive =>
+    /// <summary>Faded away after shattering, waiting to reappear: nothing to draw.</summary>
+    private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
+
+    public bool IsActive => !Gone && (
         !Calm || _act != IdleAct.None || LookMoving || _roamTarget != null || GlowFading ||
         LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
-        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0;
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -369,7 +382,7 @@ public sealed class ToyScene
     }
 
     /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything.</summary>
-    public bool NeedsWideView => State != ToyState.Intact || _drops.Count > 0;
+    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0;
 
     /// <summary>
     /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
@@ -532,8 +545,16 @@ public sealed class ToyScene
         UpdateSlosh(dt);
         UpdateDrops(dt);
 
-        if (State == ToyState.Shattered && _stateTime > BrokenTime)
+        if (State == ToyState.Shattered && !_vanishing && _stateTime > BrokenTime)
             BeginReform();
+        else if (State == ToyState.Shattered && _vanishing)
+        {
+            _shardFade = 1 - (float)Math.Clamp((_stateTime - FadeStart) / FadeTime, 0, 1);
+            if (_stateTime >= _reappearAt) Reappear();
+        }
+        // Pieces fade in while they come together: flying in from nowhere, or a fading break pulled back.
+        if (State == ToyState.Reforming && _shardFade < 1)
+            _shardFade = MathF.Min(1, _shardFade + dt / _fadeInTime);
         else if (State == ToyState.Reforming && _stateTime >= _reformDur + _reformStagger)
         {
             SetState(ToyState.Intact);
@@ -545,6 +566,28 @@ public sealed class ToyScene
     /// Entrance: shards start scattered around the current position, tumbling, and fly in
     /// with staggered timing to assemble the shape there.
     /// </summary>
+    /// <summary>Turn up again after fading away: assemble at a random spot (the roaming moves it off clutter).</summary>
+    private void Reappear()
+    {
+        _vanishing = false;
+        if (Field != null)
+        {
+            // A monitor picked by area, then a point on it clear of the edges.
+            double total = Field.Areas.Sum(a => a.Width * a.Height), pick = _rng.NextDouble() * total;
+            var area = Field.Areas[^1];
+            foreach (var a in Field.Areas)
+            {
+                if ((pick -= a.Width * a.Height) <= 0) { area = a; break; }
+            }
+            float m = BodyRadius + 40;
+            P = new Vector2(Rand((float)area.Left + m, (float)area.Right - m), Rand((float)area.Top + m, (float)area.Bottom - m));
+            P = Field.Confine(P, BodyRadius).p;
+        }
+        Vel = Vector2.Zero;
+        W = Vector3.Zero;
+        Intro();
+    }
+
     public void Intro()
     {
         Interrupt();
@@ -552,6 +595,9 @@ public sealed class ToyScene
         W = Vector3.Zero;
         _hueIndex = _rng.Next(Tints.Length);
         _level = 0;
+        _vanishing = false;
+        _shardFade = 0;                                 // pieces fade in as they fly together
+        _fadeInTime = 0.5f;
         _drops.Clear();
         foreach (var s in _shards)
         {
@@ -573,6 +619,8 @@ public sealed class ToyScene
     /// </summary>
     private void BeginReform()
     {
+        _vanishing = false;                             // pulled back before it could vanish
+        _fadeInTime = 0.3f;
         var center = Vector2.Zero;
         var vel = Vector2.Zero;
         foreach (var s in _shards)
@@ -1231,6 +1279,8 @@ public sealed class ToyScene
         _hueIndex = (_hueIndex + 1) % Tints.Length;
         _flash = 1;
         _level = 0; // the liquid is gone with the glass; it refills once whole again
+        _vanishing = _rng.NextDouble() < VanishChance;
+        if (_vanishing) _reappearAt = FadeStart + FadeTime + Rand((float)GoneMin, (float)GoneMax);
 
         var q = DisplayQ;
         foreach (var s in _shards)
@@ -1271,6 +1321,7 @@ public sealed class ToyScene
     public bool HitTest(Vector2 p)
     {
         if (State == ToyState.Intact) return Vector2.Distance(p, DisplayP) < BodyRadius;
+        if (_shardFade < 0.5f) return false;            // mostly faded: nothing left to click
         float r = Edge * 0.3f * _size;
         foreach (var s in _shards)
             if (Vector2.DistanceSquared(p, new Vector2(s.Pos.X, s.Pos.Y)) < r * r) return true;
@@ -1283,7 +1334,7 @@ public sealed class ToyScene
         float flash = (float)_flash;
 
         // Asleep: dimmed.
-        r.Opacity = 1 - 0.45f * _sleep;
+        r.Opacity = (1 - 0.45f * _sleep) * _shardFade;
 
         // CPU glow behind the shape (not while the pieces are scattered).
         if (_glow > 0.005f && State != ToyState.Shattered)
