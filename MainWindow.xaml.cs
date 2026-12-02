@@ -68,6 +68,7 @@ public partial class MainWindow : Window
             BuildField();
             if (_scene.Field != null) _scene.P = _scene.Field.Confine(_scene.P, ToyScene.Edge).p;
             _wasActive = true;
+            ScheduleRepresent();
         });
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += onDisplays;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= onDisplays;
@@ -76,6 +77,36 @@ public partial class MainWindow : Window
         MouseMove += OnMove;
         MouseLeftButtonUp += OnUp;
     }
+
+    /// <summary>
+    /// After a monitor change the layered window can stay blank (its content is not presented
+    /// again), and a still toy never repaints by itself. Hiding and re-showing the window forces
+    /// a fresh present. Done twice, since display events come in bursts and the reset can land
+    /// late; each new event restarts the countdown.
+    /// </summary>
+    private void ScheduleRepresent()
+    {
+        _representTimer?.Stop();
+        int round = 0;
+        _representTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _representTimer.Tick += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                ShowWindow(hwnd, SW_HIDE);
+                ShowWindow(hwnd, SW_SHOWNA); // show without taking focus
+            }
+            Canvas.InvalidateVisual();
+            if (++round == 1) _representTimer!.Interval = TimeSpan.FromSeconds(2);
+            else _representTimer!.Stop();
+        };
+        _representTimer.Start();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _representTimer;
+    private const int SW_HIDE = 0, SW_SHOWNA = 8;
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
 
     private void CoverVirtualScreen()
     {
