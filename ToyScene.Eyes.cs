@@ -42,13 +42,18 @@ public sealed partial class ToyScene
     }
 
     private float _peekWait = 20;                       // seconds to the next look at the cursor
+    private double _faceCalm;                           // seconds calm, whole and not roaming
+    private bool _turning;                              // righting itself or turning its heading this frame
+
     private const float BlinkTime = 0.15f;
-    private double _faceCalm;
-    private bool _turningBack;
+    private float _blink = -1, _blinkWait = 8;          // blink progress (<0: not blinking), seconds to next
+    private float _ouch, _wide;                         // seconds left of a squint / wide-open look
+    private Vector2 _eyeLook, _eyeLookTarget;           // gaze offset on screen, DIPs (unscaled)
 
     // Heading: the cube only ever turns about the vertical (yaw) and tips toward the viewer (pitch),
     // so its upright edges stay upright on screen. Eye face +Z: yaw 0 faces the viewer.
     private const float RestYaw = -0.6f, RestPitch = -0.45f;
+    private const float LookUpPitch = 0.4f;             // tipped back, looking up at a cursor just above it
     private const double FaceBackAfter = 1.0;           // seconds calm before righting itself / turning back
     private const float RightingSpeed = 2.2f;           // rad/s, getting upright again after tumbling or travelling
     private bool _upright;                              // Q is exactly Pose(_yaw, _pitch)
@@ -57,6 +62,7 @@ public sealed partial class ToyScene
     private float _toYaw = RestYaw, _toPitch = RestPitch;
     private bool _haveHeading;                          // _toYaw is chosen for this calm spell
     private double _sinceLook;                          // seconds since it last had something to look at
+    private bool _lookingBehind;                        // the cursor is far enough north to count as behind
 
     private static Quaternion Pose(float yaw, float pitch) => Quaternion.Concatenate(
         Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch));
@@ -66,9 +72,6 @@ public sealed partial class ToyScene
         a %= MathF.Tau;
         return a > MathF.PI ? a - MathF.Tau : a < -MathF.PI ? a + MathF.Tau : a;
     }
-
-    private const float LookUpPitch = 0.4f;             // tipped back, looking up at a cursor just above it
-    private bool _lookingBehind;                        // the cursor is far enough north to count as behind
 
     /// <summary>
     /// Heading toward offset <paramref name="d"/> (scene DIPs from the cube). The screen reads like a desk
@@ -97,22 +100,19 @@ public sealed partial class ToyScene
         float down = MathF.Max(0, d.Y) / MathF.Sqrt(d.LengthSquared() + front * front);
         return (yawFront, RestPitch + (LookUpPitch - RestPitch) * up * level - 0.3f * down);
     }
-    private float _blink = -1, _blinkWait = 8;          // blink progress (<0: not blinking), seconds to next
-    private float _ouch, _wide;                         // seconds left of a squint / wide-open look
-    private Vector2 _eyeLook, _eyeLookTarget;           // gaze offset on screen, DIPs (unscaled)
 
     private bool EyesChanging =>
-        _turningBack || _blink >= 0 || _ouch > 0 || _wide > 0 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f;
+        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f;
 
     /// <summary>
     /// While whole and at rest: turn (about the vertical only) toward the cursor when it comes near or
     /// a new window, and keep facing that way afterwards; a heading that ended up behind it turns back
-    /// to the resting pose after a moment. After tumbling or travelling, first get upright again.
-    /// Also, now and then while idle, look over at the cursor wherever it is.
+    /// to the resting pose after a moment. After tumbling or travelling, and now and then while idle,
+    /// look over at the cursor wherever it is (a glance), getting upright again on the way.
     /// </summary>
     private void UpdateFace(float dt)
     {
-        _turningBack = false;
+        _turning = false;
         if (State != ToyState.Intact || !Calm || _roamTarget != null)
         {
             _faceCalm = 0; _upright = false; _haveHeading = false;
@@ -123,15 +123,23 @@ public sealed partial class ToyScene
         W = Vector3.Zero;                               // the heading drives the pose now: no residual drift
         if (_upright && MathF.Abs(Quaternion.Dot(Q, _uprightQ)) < 1 - 1e-6f) { _upright = false; _haveHeading = false; }
 
-        if (_sleep == 0 && !_sleepWanted && _glance <= 0 && (_peekWait -= dt) <= 0)
+        bool awake = _sleep == 0 && !_sleepWanted;
+        if (awake && _glance <= 0 && (_peekWait -= dt) <= 0)
         {
             _peekWait = Rand(15, 40);
-            if (Cursor is { } c && Vector2.DistanceSquared(c, P) > 1) { _glanceAt = c; _glance = GlanceTime; }
+            if (Cursor is { } c) { _glanceAt = c; _glance = GlanceTime; }
+        }
+        if (!_haveHeading && _faceCalm >= FaceBackAfter)
+        {
+            // Settled after a tumble or a trip: glance at the cursor; asleep or no cursor: the resting pose.
+            _haveHeading = true;
+            _toYaw = RestYaw; _toPitch = RestPitch;
+            if (awake && Cursor is { } c) { _glanceAt = c; _glance = GlanceTime; }
         }
 
-        // Something to look at: a new window (however far), else a nearby cursor not sitting on the cube.
+        // Something to look at: a glance (a new window, a peek at the cursor), else a nearby cursor.
         Vector2? at = null;
-        if (_sleep == 0 && !_sleepWanted)
+        if (awake)
         {
             if (_glance > 0) at = _glanceAt;
             else if (Cursor is { } c && Vector2.Distance(c, P) < LookRange) at = c;
@@ -146,24 +154,6 @@ public sealed partial class ToyScene
         else
         {
             _lookingBehind = false;
-            if (!_haveHeading)
-            {
-                // Settling after a tumble or a trip: look over at the cursor, wherever it is.
-                // Cursor unknown: keep the side the eye face points to, unless that is away from us.
-                if (Cursor is { } c)
-                {
-                    (_toYaw, _toPitch) = HeadingToward(c - P);
-                    _sinceLook = 0;
-                }
-                else
-                {
-                    var f = Vector3.Transform(EyeFace, Q);
-                    float yaw = MathF.Atan2(f.X, f.Z);
-                    _toYaw = MathF.Abs(yaw) > MathF.PI / 2 || new Vector2(f.X, f.Z).LengthSquared() < 0.01f ? RestYaw : yaw;
-                    _toPitch = RestPitch;
-                }
-                _haveHeading = true;
-            }
             if (_sinceLook > FaceBackAfter)
             {
                 _toPitch = RestPitch;                                       // stop looking up or down
@@ -184,7 +174,7 @@ public sealed partial class ToyScene
                 return;
             }
             Q = Quaternion.Normalize(Quaternion.Slerp(Q, target, MathF.Min(1, RightingSpeed * dt / angle)));
-            _turningBack = true;
+            _turning = true;
             return;
         }
 
@@ -196,7 +186,7 @@ public sealed partial class ToyScene
         {
             _yaw = WrapAngle(_yaw + Math.Clamp(dy * k, -5 * dt, 5 * dt));
             _pitch += dp * k;
-            _turningBack = true;
+            _turning = true;
         }
         var q = Pose(_yaw, _pitch);
         if (q != _uprightQ) Q = _uprightQ = q;
