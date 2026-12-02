@@ -29,6 +29,9 @@ public partial class MainWindow : Window
     private ScreenCapture? _prevShot;               // last capture, compared against to spot moving content
     private double _prevShotT = double.NegativeInfinity;
     private bool _wasActive = true;
+    private const double SlowFrame = 1.0 / 30;          // repaint interval for in-place idle changes
+    private bool _dirty;
+    private double _lastPaint = double.NegativeInfinity;
     private readonly CpuLoad _cpu = new();
     private double _lastCpuSample = double.NegativeInfinity;
 
@@ -76,10 +79,12 @@ public partial class MainWindow : Window
 
     private void CoverVirtualScreen()
     {
-        Left = SystemParameters.VirtualScreenLeft;
-        Top = SystemParameters.VirtualScreenTop;
-        Width = SystemParameters.VirtualScreenWidth;
-        Height = SystemParameters.VirtualScreenHeight;
+        // Inset by 1 DIP: a topmost window exactly covering a monitor counts as a full-screen app,
+        // and Windows then switches on Do Not Disturb.
+        Left = SystemParameters.VirtualScreenLeft + 1;
+        Top = SystemParameters.VirtualScreenTop + 1;
+        Width = SystemParameters.VirtualScreenWidth - 2;
+        Height = SystemParameters.VirtualScreenHeight - 2;
     }
 
     // Monitor work areas in scene DIPs (relative to this window).
@@ -129,10 +134,17 @@ public partial class MainWindow : Window
             NoticeNewWindows();
         }
 
-        // Stop repainting the full-screen layered window once everything is still.
+        // Every repaint of the full-screen layered window is costly: stop once everything is still,
+        // and repaint in-place idle changes at a lower rate. Physics still steps every frame.
         bool active = _scene.IsActive;
-        if (active || _wasActive) Canvas.InvalidateVisual();
+        _dirty |= active || _wasActive;
         _wasActive = active;
+        if (_dirty && (_scene.FullRate || t - _lastPaint >= SlowFrame))
+        {
+            Canvas.InvalidateVisual();
+            _dirty = false;
+            _lastPaint = t;
+        }
     }
 
     private void OnDown(object sender, MouseButtonEventArgs e)

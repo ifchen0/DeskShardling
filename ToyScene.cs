@@ -226,6 +226,15 @@ public sealed class ToyScene
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
+    /// <summary>
+    /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
+    /// roaming, visiting, an idle trick): draw every frame, since lower rates read as lag.
+    /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
+    /// </summary>
+    public bool FullRate =>
+        State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null || _act != IdleAct.None ||
+        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f;
+
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
         Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None &&
