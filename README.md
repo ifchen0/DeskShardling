@@ -11,6 +11,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Double-click or a very hard wall hit: it shatters into triangular shards, which then reassemble.
 - Start-up: shards fly in from around the spot and assemble the cube.
 - Swipe: a fast cursor swipe passing right by the cube (no click) spins it in place, the way set by the side the cursor passed on.
+- Shake to find: shake the mouse hard back and forth (about 7 swings within 1.5 s, no button held) and it flies over to rest beside the cursor (about 1.5 s from anywhere, across monitors) and hops hello; if it is in pieces or there is no way across, it reassembles there instead. If it is already close it just hops and flashes.
 - Click while broken: pull the shards back together immediately.
 - Idle: when left alone it occasionally spins, hops, shivers or glints, and leans toward a nearby cursor.
 - Sleep: after 5 minutes without input (1 minute between midnight and 6 am) it droops forward, dims and breathes slowly, redrawing at a low rate. Any input wakes it with a hop, and it soon comes over to say hello.

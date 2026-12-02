@@ -190,6 +190,7 @@ internal sealed partial class ToyWindow : IDisposable
 
         var cursor = ReadCursor();
         TrackInput(cursor);
+        TrackShake(t, cursor);
         _scene.Cursor = cursor;
         UpdateClickThrough(cursor);
 
@@ -402,6 +403,57 @@ internal sealed partial class ToyWindow : IDisposable
         // Late at night it dozes off sooner.
         double away = DateTime.Now.Hour < 6 ? AwayNight : AwayDay;
         _scene.SetUserAway(UserInput.SecondsSince(tick) > away);
+    }
+
+    // Shake to find: the cursor swung back and forth many times in a moment, with no button held
+    // (so selecting, dragging, and Windows' own shake-a-window-to-minimise don't count).
+    private const double ShakeWindow = 1.5;             // seconds of cursor history considered
+    private const int ShakeTurns = 7;                   // direction reversals needed within that time
+    private const float ShakeLeg = 80;                  // DIPs each swing must travel to count
+    private const double ShakeCooldown = 3;
+    private readonly List<(double t, Vector2 p)> _shake = new();
+    private double _shakeQuietUntil;
+
+    private void TrackShake(double t, Vector2? cursor)
+    {
+        if (cursor is not { } c || UserInput.MouseButtonDown()) { _shake.Clear(); return; }
+        if (_shake.Count == 0 || _shake[^1].p != c) _shake.Add((t, c));
+        while (_shake.Count > 0 && t - _shake[0].t > ShakeWindow) _shake.RemoveAt(0);
+        if (t < _shakeQuietUntil || _shake.Count < ShakeTurns) return;
+
+        if (Reversals(p => p.X) >= ShakeTurns || Reversals(p => p.Y) >= ShakeTurns)
+        {
+            _shake.Clear();
+            _shakeQuietUntil = t + ShakeCooldown;
+            _scene.Summon(c);
+            _wasActive = true;
+        }
+    }
+
+    /// <summary>
+    /// Swings along one axis: each time the cursor turns back after travelling at least
+    /// <see cref="ShakeLeg"/> from its last turning point, that is one reversal.
+    /// </summary>
+    private int Reversals(Func<Vector2, float> axis)
+    {
+        int turns = 0, dir = 0;
+        float extreme = axis(_shake[0].p);
+        foreach (var (_, p) in _shake)
+        {
+            float v = axis(p);
+            if (dir >= 0 && v > extreme || dir <= 0 && v < extreme)
+            {
+                if (dir == 0 && MathF.Abs(v - extreme) >= ShakeLeg) dir = Math.Sign(v - extreme);
+                if (dir != 0) extreme = v;              // still going the same way: push the turning point
+            }
+            else if (dir != 0 && MathF.Abs(v - extreme) >= ShakeLeg)
+            {
+                turns++;                                // came back far enough: a reversal
+                dir = -dir;
+                extreme = v;
+            }
+        }
+        return turns;
     }
 
     /// <summary>Glance at the largest window that appeared since the last check.</summary>

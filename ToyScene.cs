@@ -225,6 +225,58 @@ public sealed class ToyScene
     /// <summary>The glass colour right now.</summary>
     public Rgb Tint => Tints[_hueIndex];
 
+    /// <summary>
+    /// The user shook the cursor to find it: if it's already close, a hop and a flash to say "here";
+    /// otherwise it flies over to rest beside the cursor (about a second and a half, however far), and
+    /// says hello with a hop. If there is no way across (a gap between monitors) or it is in pieces,
+    /// it reassembles beside the cursor instead.
+    /// </summary>
+    public void Summon(Vector2 cursor)
+    {
+        const float Near = 220;                         // DIPs: close enough to just wave
+        Played();
+        if (State == ToyState.Intact && Vector2.Distance(cursor, DisplayP) < Near)
+        {
+            Interrupt();
+            _flash = Math.Max(_flash, 0.7);
+            StartAct(IdleAct.Hop);
+            return;
+        }
+
+        // Beside the cursor, on the side with more room, never on top of it.
+        float side = 1;
+        if (Field != null)
+        {
+            var a = Field.Areas[Field.AreaFor(cursor)];
+            if (cursor.X > a.Left + a.Width / 2) side = -1;
+        }
+        var spot = cursor + new Vector2(side * VisitGap, 0);
+        if (Field != null) spot = Field.Confine(spot, Radius).p;
+
+        if (State == ToyState.Intact)
+        {
+            Interrupt();
+            // Settle it so the trip isn't cancelled as "disturbed" on the first frame.
+            Vel = Vector2.Zero;
+            W = Vector3.Zero;
+            _flash = 0;
+            float speed = Math.Clamp(Vector2.Distance(spot, P) / 1.5f, 600, 2500);
+            if (SetRoamTarget(spot, speed))
+            {
+                _summoned = true;
+                return;
+            }
+        }
+
+        P = spot;
+        Vel = Vector2.Zero;
+        W = Vector3.Zero;
+        _drops.Clear();
+        Intro();                                        // shards fly in from around the new spot
+    }
+
+    private bool _summoned;                             // flying to the cursor after a shake
+
     /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
     public void Speak()
     {
@@ -710,6 +762,7 @@ public sealed class ToyScene
         _roamTarget = null;
         _roamPath.Clear();
         _settleRectsOnArrival = null;
+        _summoned = false;
     }
 
     private void UpdateRoam(float dt)
@@ -749,8 +802,9 @@ public sealed class ToyScene
             return;
         }
         P = np;
-        var v = dir * speed;
-        Q = Integrate(Q, new Vector3(v.Y, -v.X, 0) * 0.01f, dt);
+        // Roll in the travel direction, capped so a fast trip doesn't turn into a blur.
+        var roll = new Vector3(dir.Y, -dir.X, 0) * MathF.Min(speed * 0.01f, 3f);
+        Q = Integrate(Q, roll, dt);
     }
 
     // ---------------------------------------------------------------- visits
@@ -809,6 +863,12 @@ public sealed class ToyScene
 
     private void OnRoamArrived()
     {
+        if (_summoned)
+        {
+            _summoned = false;
+            StartAct(IdleAct.Hop);                      // here I am
+            return;
+        }
         if (_visit == VisitPhase.Going)
         {
             Played(0.4f); // company counts
