@@ -21,6 +21,12 @@ public sealed class Settings
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;
 
+    /// <summary>Look for a newer release on GitHub now and then (only reads the release list).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>The newest version already announced, so each is mentioned only once.</summary>
+    public string? NotifiedVersion { get; set; }
+
     /// <summary>
     /// Files to leave out, as wildcard patterns matched against the path relative to the notes folder
     /// and against the file name, e.g. "*private*", "Work\*", "todo.md".

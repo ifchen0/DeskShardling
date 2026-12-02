@@ -53,6 +53,18 @@ Unzip `DeskShardling-win-x64.zip` anywhere and run `DeskShardling.exe`; nothing 
 Windows 10 (2004) or later, 64-bit. Right-click the cube for the menu; Exit is there too.
 To start it with Windows, put a shortcut to the exe in `shell:startup`.
 
+## Updates
+
+A minute after start and then twice a day it reads the latest release on GitHub (nothing else is
+sent or downloaded). A newer version is mentioned once in a speech bubble and offered in the menu
+(*Update to x.y.z*); picking it downloads the zip, swaps the exe (the old one is renamed aside and
+deleted on the next start) and restarts. If that fails, for example without write access to the
+folder, it opens the download page instead. *Check for updates* asks right away. Turn checks off
+with `"CheckForUpdates": false` in the settings.
+
+To release: bump `<Version>` in `DeskShardling.csproj`, `dotnet publish -c Release`, zip the exe, and
+create a GitHub release tagged `vX.Y.Z` (matching the version) with the zip attached.
+
 ## Build
 
 ```
@@ -89,5 +101,6 @@ dotnet run -- --export-icon assets
 - `ScreenCapture.cs` — half-resolution screen grab into reused buffers (toy excluded) + "is this spot plain / did it change" checks.
 - `NoteQuotes.cs` — scans a notes folder in the background and pulls out short quotable lines.
 - `ToyWindow.Quotes.cs` — when to talk, the speech bubble's placement and fading, the quote menu items.
+- `Updater.cs`, `ToyWindow.Updates.cs` — update checks against GitHub releases, the notice and the self-swap.
 - `Settings.cs` — settings file. `FolderPicker.cs` — the Windows folder picker.
 - `IconExport.cs` — renders the cube to `icon.png` and a multi-size `.ico` (`--export-icon`).

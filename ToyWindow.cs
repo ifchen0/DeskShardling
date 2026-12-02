@@ -232,6 +232,7 @@ internal sealed partial class ToyWindow : IDisposable
             if (MemoryLoad.Read() is { } mem) _scene.SetMemoryLoad(mem);
             NoticeNewWindows();
             QuotesTick(t);
+            UpdatesTick(t);
             if (t >= _sizeSaveAt)
             {
                 _sizeSaveAt = double.PositiveInfinity;
@@ -440,6 +441,7 @@ internal sealed partial class ToyWindow : IDisposable
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddQuoteMenu(menu);
         AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AddUpdateMenu(menu);
         AppendMenu(menu, MF_STRING, MenuHelp, "Help...");
         AppendMenu(menu, MF_STRING, MenuExit, "Exit");
         GetCursorPos(out var pt);
@@ -451,6 +453,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (cmd == MenuShatter) { _scene.Shatter(Vector2.Zero, 700); _wasActive = true; }
         else if (cmd == MenuExit) DestroyWindow(_hwnd);
         else if (cmd == MenuHelp) ShowHelp();
+        else if (OnUpdateMenu(cmd)) { }
         else OnQuoteMenu(cmd);
     }
 
@@ -476,7 +479,7 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowHelp()
     {
         ForceClickThrough();
-        MessageBox(_hwnd, HelpText, "DeskShardling", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+        MessageBox(_hwnd, HelpText, $"DeskShardling {Updater.Current}", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
 
     /// <summary>Monitors added, removed or rearranged: re-cover them and keep the toy inside.</summary>
@@ -934,7 +937,7 @@ internal static class Win32
     public const uint WM_DISPLAYCHANGE = 0x7E, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
     public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
     public const long SPI_SETWORKAREA = 0x2F;
-    public const uint MF_STRING = 0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
+    public const uint MF_STRING = 0, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
     public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
     public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;

@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>assets\DeskShardling.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Bump before each release; the tag (vX.Y.Z) must match: update checks compare the two. -->
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <!--
