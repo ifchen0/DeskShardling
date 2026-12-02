@@ -44,13 +44,25 @@ public sealed class Settings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
+                return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings()).Normalized();
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
             System.Diagnostics.Debug.WriteLine($"settings: {e.Message}; using defaults");
         }
         return new Settings();
+    }
+
+    /// <summary>Hand-edited values made safe: nulls become defaults, numbers come back into range.</summary>
+    private Settings Normalized()
+    {
+        Exclude ??= new();
+        Exclude.RemoveAll(string.IsNullOrWhiteSpace);
+        if (!double.IsFinite(Size)) Size = 1;
+        Size = Math.Clamp(Size, 0.5, 2);
+        if (!Enum.IsDefined(Quotes)) Quotes = QuoteFrequency.Rare;
+        if (string.IsNullOrWhiteSpace(NotesFolder)) NotesFolder = null;
+        return this;
     }
 
     public void Save()

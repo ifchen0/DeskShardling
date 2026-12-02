@@ -234,6 +234,27 @@ internal sealed partial class ToyWindow
         AppendMenu(menu, MF_STRING, MenuSettings, "Open settings file");
     }
 
+    /// <summary>
+    /// Open the settings file in whatever handles .json; failing that (no association, or the file
+    /// couldn't be written), Notepad; failing that, nothing. Runs inside the window procedure, where an
+    /// unhandled exception would end the app.
+    /// </summary>
+    private static void OpenSettingsFile()
+    {
+        var path = Settings.FilePath;
+        try
+        {
+            if (File.Exists(path))
+            {
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                return;
+            }
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
     /// <summary>Handle a quote menu command; false if it isn't one.</summary>
     private bool OnQuoteMenu(int cmd)
     {
@@ -244,6 +265,7 @@ internal sealed partial class ToyWindow
                 SayNow(t);
                 return true;
             case MenuFolder:
+                ForceClickThrough();                    // the dialog is modal: don't block the rest of the screen
                 if (FolderPicker.Pick(_hwnd, "Choose a folder of notes to quote from", _settings.NotesFolder) is { } path)
                 {
                     _settings.NotesFolder = path;
@@ -253,7 +275,7 @@ internal sealed partial class ToyWindow
                 return true;
             case MenuSettings:
                 if (!File.Exists(Settings.FilePath)) SaveSettings();
-                Process.Start(new ProcessStartInfo(Settings.FilePath) { UseShellExecute = true });
+                OpenSettingsFile();
                 return true;
             case >= MenuFrequency and < MenuFrequency + 3:
                 _settings.Quotes = (QuoteFrequency)(cmd - MenuFrequency);

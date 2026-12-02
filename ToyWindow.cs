@@ -74,6 +74,7 @@ internal sealed partial class ToyWindow : IDisposable
     private double _lastT, _lastRoamCheck, _lastCpuSample = double.NegativeInfinity, _lastPaint = double.NegativeInfinity;
     private ScreenCapture? _prevShot;                   // last capture, compared against to spot moving content
     private ScreenCapture? _spareShot;                  // the one before: its buffer takes the next capture
+    private const double ShotKeep = 60;                 // seconds unused before both are released
     private double _prevShotT = double.NegativeInfinity;
     private bool _wasActive = true, _dirty = true;
 
@@ -107,7 +108,7 @@ internal sealed partial class ToyWindow : IDisposable
             "DeskShardling", "DeskShardling", WS_POPUP, x, y, w, h, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
         // Layered + transparent is what lets clicks fall through to other apps; alpha stays opaque.
         SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
-        _gfx = new Graphics(_hwnd, _scale);
+        _gfx = TryCreateGraphics();
         InitQuotes();
     }
 
@@ -203,6 +204,13 @@ internal sealed partial class ToyWindow : IDisposable
             _lastRoamCheck = t;
             _scene.PlanRoam(CollectObstacles(), MakeBusynessProbe(t));
         }
+        // Screen captures are only compared within a few seconds; between roaming checks
+        // (asleep, gone, visiting, long settled) give the memory back.
+        if (_prevShot != null && t - _prevShotT > ShotKeep)
+        {
+            _prevShot = _spareShot = null;
+            GC.Collect();                               // large arrays: return them now, not at some later full GC
+        }
 
         // Fixed-size substeps keep the physics stable when polling slowly while idle.
         for (double left = dt; left > 1e-6; left -= 1.0 / 30)
@@ -232,9 +240,23 @@ internal sealed partial class ToyWindow : IDisposable
         }
     }
 
+    private double _gfxRetryAt;
+
+    /// <summary>Graphics objects, or null if they can't be made right now (e.g. mid GPU reset).</summary>
+    private Graphics? TryCreateGraphics()
+    {
+        try { return new Graphics(_hwnd, _scale); }
+        catch (SharpGenException) { return null; }
+    }
+
     private bool Paint(double t)
     {
-        if (_gfx == null) return false;
+        if (_gfx == null)
+        {
+            if (t < _gfxRetryAt) return false;
+            _gfx = TryCreateGraphics();
+            if (_gfx == null) { _gfxRetryAt = t + 1; return false; }
+        }
         try
         {
             _gfx.Paint(_scene, _virtual, t);
@@ -242,14 +264,29 @@ internal sealed partial class ToyWindow : IDisposable
         }
         catch (SharpGenException)
         {
-            // Device lost (driver update, GPU reset, display change): start graphics over.
-            _gfx.Dispose();
-            _gfx = new Graphics(_hwnd, _scale);
+            // Device lost (driver update, GPU reset, display change): drop everything and rebuild
+            // shortly; the reset may still be in progress.
+            try { _gfx.Dispose(); } catch (SharpGenException) { }
+            _gfx = null;
+            _bubble = null;                             // its surface went with the device
+            _gfxRetryAt = t + 0.5;
             return false;
         }
     }
 
     /// <summary>Catch the mouse only over the shape (or while holding it); elsewhere clicks fall through.</summary>
+    /// <summary>
+    /// Let clicks fall through everywhere now. Needed before a modal dialog: the frame loop (which
+    /// normally keeps this in step with the cursor) pauses while it is open, and this window covers
+    /// every monitor, so it would otherwise swallow clicks meant for other apps.
+    /// </summary>
+    private void ForceClickThrough()
+    {
+        if (_clickThrough) return;
+        _clickThrough = true;
+        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64() | WS_EX_TRANSPARENT));
+    }
+
     private void UpdateClickThrough(Vector2? cursor)
     {
         bool over = _pressed || cursor is { } c && (_scene.HitTest(c) || BubbleHit(c));
@@ -270,7 +307,11 @@ internal sealed partial class ToyWindow : IDisposable
                 if (BubbleHit(p) && !_scene.HitTest(p)) DismissBubble(_clock.Elapsed.TotalSeconds); // click the bubble away
                 else OnDown(p, doubleClick: false);
                 return IntPtr.Zero;
-            case WM_LBUTTONDBLCLK: OnDown(FromClient(lParam), doubleClick: true); return IntPtr.Zero;
+            case WM_LBUTTONDBLCLK:
+                var q = FromClient(lParam);
+                if (BubbleHit(q) && !_scene.HitTest(q)) DismissBubble(_clock.Elapsed.TotalSeconds);
+                else OnDown(q, doubleClick: true);
+                return IntPtr.Zero;
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
             case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
             case WM_RBUTTONUP: ShowMenu(); return IntPtr.Zero;

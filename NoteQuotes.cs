@@ -27,34 +27,50 @@ public sealed partial class NoteQuotes
     private string[] _exclude = Array.Empty<string>();
     private Task? _scan;
     private DateTime _scannedAt = DateTime.MinValue;
+    private int _generation;                            // bumped when the source changes
+    private bool _rescanPending;
 
     public int Count => Volatile.Read(ref _quotes).Count;
 
     public bool Scanning => _scan is { IsCompleted: false };
 
-    public void SetSource(string? folder, IEnumerable<string> exclude)
+    /// <summary>
+    /// Use <paramref name="folder"/> (null: none) with these exclude patterns. A change drops the old
+    /// folder's lines at once and rescans; the same source again is a no-op.
+    /// </summary>
+    public void SetSource(string? folder, IEnumerable<string>? exclude)
     {
+        var ex = exclude?.ToArray() ?? Array.Empty<string>();
+        if (folder == _folder && ex.SequenceEqual(_exclude) && _generation > 0) return;
         _folder = folder;
-        _exclude = exclude.ToArray();
+        _exclude = ex;
+        _generation++;
+        Volatile.Write(ref _quotes, new List<Quote>());
+        _recent.Clear();
         Rescan();
     }
 
-    /// <summary>Pick up edits to the notes now and then.</summary>
+    /// <summary>About once a second: finish a rescan that had to wait, and pick up edits to the notes now and then.</summary>
     public void RescanIfStale()
     {
-        if (_folder != null && DateTime.UtcNow - _scannedAt > RescanAfter) Rescan();
+        if (_rescanPending && !Scanning) Rescan();
+        else if (_folder != null && DateTime.UtcNow - _scannedAt > RescanAfter) Rescan();
     }
 
     private void Rescan()
     {
-        if (_scan is { IsCompleted: false }) return;
+        // One scan at a time; a request meanwhile runs as soon as the current one is done.
+        if (Scanning) { _rescanPending = true; return; }
+        _rescanPending = false;
         string? folder = _folder;
         var exclude = _exclude;
+        int generation = _generation;
         _scannedAt = DateTime.UtcNow;
         _scan = Task.Run(() =>
         {
             var found = Scan(folder, exclude);
-            Volatile.Write(ref _quotes, found);
+            // A scan of a folder the user has since moved away from is thrown away.
+            if (generation == Volatile.Read(ref _generation)) Volatile.Write(ref _quotes, found);
             System.Diagnostics.Debug.WriteLine($"quotes: {found.Count} lines from {folder}");
         });
     }

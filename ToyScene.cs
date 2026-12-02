@@ -222,7 +222,7 @@ public sealed class ToyScene
     public bool IsActive => !Gone && (
         !Calm || _act != IdleAct.None || LookMoving || _roamTarget != null || GlowFading ||
         LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
-        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0);
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -275,7 +275,7 @@ public sealed class ToyScene
         if (State == ToyState.Intact && Vector2.Distance(cursor, DisplayP) < Near)
         {
             Interrupt();
-            _flash = Math.Max(_flash, 0.7);
+            _beacon = 0.7f;                             // a flash that doesn't count as being disturbed
             StartAct(IdleAct.Hop);
             return;
         }
@@ -313,6 +313,7 @@ public sealed class ToyScene
     }
 
     private bool _summoned;                             // flying to the cursor after a shake
+    private float _beacon;                              // greeting flash: drawn like _flash, but the toy stays calm
 
     // Squash and stretch: a display-only, area-preserving deformation along one axis in the screen
     // plane (squash > 0 flattens along the axis and widens across it; < 0 stretches). A damped spring
@@ -474,6 +475,7 @@ public sealed class ToyScene
         _stateTime += dtD;
         _time += dtD;
         if (_flash > 0) _flash = Math.Max(0, _flash - dtD * 2.0);
+        if (_beacon > 0) _beacon = MathF.Max(0, _beacon - dt * 2f);
         if (GlowFading)
         {
             _glow += (_glowTarget - _glow) * (1 - MathF.Exp(-6f * dt));
@@ -562,10 +564,6 @@ public sealed class ToyScene
         }
     }
 
-    /// <summary>
-    /// Entrance: shards start scattered around the current position, tumbling, and fly in
-    /// with staggered timing to assemble the shape there.
-    /// </summary>
     /// <summary>Turn up again after fading away: assemble at a random spot (the roaming moves it off clutter).</summary>
     private void Reappear()
     {
@@ -588,6 +586,10 @@ public sealed class ToyScene
         Intro();
     }
 
+    /// <summary>
+    /// Entrance: shards start scattered around the current position, tumbling, and fly in
+    /// with staggered timing to assemble the shape there.
+    /// </summary>
     public void Intro()
     {
         Interrupt();
@@ -882,10 +884,12 @@ public sealed class ToyScene
             if (d < 1 || Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
             // Settle on arrival: re-judging there would chase content that keeps changing.
             _settleRectsOnArrival = layout.ToList();
+            _wanderAt = double.PositiveInfinity;        // a new stay starts there
             return;
         }
 
         System.Diagnostics.Debug.WriteLine("roam: screen too busy, staying put");
+        _wanderAt = double.PositiveInfinity;            // don't keep re-scanning every check
         Settle(layout.ToList());
     }
 
@@ -1331,7 +1335,7 @@ public sealed class ToyScene
     public void Draw(Renderer r)
     {
         var tint = Tints[_hueIndex];
-        float flash = (float)_flash;
+        float flash = MathF.Max((float)_flash, _beacon);
 
         // Asleep: dimmed.
         r.Opacity = (1 - 0.45f * _sleep) * _shardFade;
