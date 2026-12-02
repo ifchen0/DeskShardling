@@ -160,6 +160,10 @@ public sealed partial class ToyScene
     private const double NudgeCooldown = 0.35;
     private Vector2? _prevCursor;
     private double _nudgeCooldown, _sinceDrag;
+    private bool _cursorInside;                         // cursor over the body last step (to catch it on entry)
+    private const float CatchMinSpeed = 40f;            // DIPs/s: drifting enough to be caught
+    private const float CatchMinSpin = 1f;              // rad/s
+    private const float CatchMaxCursorSpeed = 600f;     // DIPs/s: faster is a swipe, not a catch
 
     // Sleep: while the user is away it droops forward, dims and breathes slowly; input wakes it.
     private const float FallAsleepTime = 3f;            // seconds to doze off
@@ -768,8 +772,32 @@ public sealed partial class ToyScene
         _sinceDrag = Dragging ? 0 : _sinceDrag + dt;
         var prev = _prevCursor;
         _prevCursor = Cursor;
+        bool wasInside = _cursorInside;
+        _cursorInside = Cursor is { } cur && Vector2.Distance(cur, P) < BodyRadius * 0.9f;
         if (State != ToyState.Intact || Dragging || Cursor is not { } b || prev is not { } a || dt < 1e-4f) return;
         TryNudge(a, b, dt);
+        if (_cursorInside && !wasInside) TryCatch(a, b, dt);
+    }
+
+    /// <summary>
+    /// Drifting (thrown, knocked, spun) and the cursor comes onto it, or it runs into a cursor held in
+    /// its way: caught, no click needed. Not a cursor racing past (that is a swipe), and not one that
+    /// was already on it (the hand that just let go).
+    /// </summary>
+    private void TryCatch(Vector2 a, Vector2 b, float dt)
+    {
+        if (_roamTarget != null || _nudgeCooldown > 0) return;
+        float speed = Vel.Length();
+        if (speed < CatchMinSpeed && W.Length() < CatchMinSpin) return;
+        if ((b - a).Length() / dt > CatchMaxCursorSpeed) return;
+
+        if (speed > 1) Squash(Vel / speed, MathF.Min(speed / 900f, 1.5f));
+        _ouch = 0;                                      // a soft catch, not a knock
+        _wide = MathF.Max(_wide, 0.6f);
+        Vel = Vector2.Zero;
+        W = Vector3.Zero;
+        Interrupt();
+        Played();
     }
 
     /// <summary>A fast cursor swipe passing close by spins the cube in place, the way set by the side it passed on.</summary>
