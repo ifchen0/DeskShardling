@@ -415,6 +415,7 @@ internal sealed partial class ToyWindow : IDisposable
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddQuoteMenu(menu);
         AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, MF_STRING, MenuHelp, "Help...");
         AppendMenu(menu, MF_STRING, MenuExit, "Exit");
         GetCursorPos(out var pt);
         SetForegroundWindow(_hwnd); // lets the menu close when clicking elsewhere
@@ -424,7 +425,33 @@ internal sealed partial class ToyWindow : IDisposable
 
         if (cmd == MenuShatter) { _scene.Shatter(Vector2.Zero, 700); _wasActive = true; }
         else if (cmd == MenuExit) DestroyWindow(_hwnd);
+        else if (cmd == MenuHelp) ShowHelp();
         else OnQuoteMenu(cmd);
+    }
+
+    private const string HelpText =
+        "Play with it\n" +
+        "  \u2022 Click: knock it away.  Drag and let go: throw it.\n" +
+        "  \u2022 Double-click: shatter it.\n" +
+        "  \u2022 Swipe the cursor fast past it: spin it.\n" +
+        "  \u2022 Mouse wheel over it: bigger or smaller.\n" +
+        "  \u2022 Lost it? Shake the mouse hard and it comes to the cursor.\n" +
+        "\n" +
+        "What it shows\n" +
+        "  \u2022 Yellow glow: how busy the CPU or GPU is.\n" +
+        "  \u2022 Liquid level: memory in use.\n" +
+        "\n" +
+        "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
+        "when you are away, and now and then says a line from your notes\n" +
+        "(right-click > Notes folder..., .md or .txt files).\n" +
+        "\n" +
+        "Settings: %APPDATA%\\DeskShardling\\settings.json";
+
+    /// <summary>A plain message box listing what it does. Modal, so the overlay lets clicks through first.</summary>
+    private void ShowHelp()
+    {
+        ForceClickThrough();
+        MessageBox(_hwnd, HelpText, "DeskShardling", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
 
     /// <summary>Monitors added, removed or rearranged: re-cover them and keep the toy inside.</summary>
@@ -925,6 +952,8 @@ internal static class Win32
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr h, IntPtr rect);
     [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
+    public const uint MB_OK = 0, MB_ICONINFORMATION = 0x40, MB_SETFOREGROUND = 0x10000;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
