@@ -54,6 +54,8 @@ public sealed partial class ToyScene
     // so its upright edges stay upright on screen. Eye face +Z: yaw 0 faces the viewer.
     private const float RestYaw = -0.6f, RestPitch = -0.45f;
     private const float LookUpPitch = 0.4f;             // tipped back, looking up at a cursor just above it
+    private const float MinYaw = 0.4f;                  // looking ahead it always turns at least this far to a side
+    private const float BehindRange = LookRange * 2;    // a cursor behind it (above) holds its attention further away
     private const double FaceBackAfter = 1.0;           // seconds calm before righting itself / turning back
     private const float RightingSpeed = 2.2f;           // rad/s, getting upright again after tumbling or travelling
     private bool _upright;                              // Q is exactly Pose(_yaw, _pitch)
@@ -71,6 +73,17 @@ public sealed partial class ToyScene
     {
         a %= MathF.Tau;
         return a > MathF.PI ? a - MathF.Tau : a < -MathF.PI ? a + MathF.Tau : a;
+    }
+
+    /// <summary>
+    /// Whether the cursor at <paramref name="c"/> draws its look: anywhere near, or further off when it is
+    /// well above (behind it), so it keeps looking back while the cursor stays up there.
+    /// </summary>
+    private bool Watching(Vector2 c)
+    {
+        var d = c - P;
+        float dist = d.Length();
+        return dist < LookRange || (dist < BehindRange && -d.Y - BodyRadius > Edge * _size);
     }
 
     /// <summary>
@@ -94,7 +107,11 @@ public sealed partial class ToyScene
 
         // In front: as if the cursor floated about half a cube in front of it.
         float front = h;
-        float yawFront = 0.5f * MathF.Atan2(d.X, MathF.Max(d.Y, 0) + front);
+        // Never square on (that looks flat): at least MinYaw to one side. Near the middle it keeps the
+        // side it is already on, so a cursor wavering there doesn't swing it from side to side.
+        float raw = 0.5f * MathF.Atan2(d.X, MathF.Max(d.Y, 0) + front);         // -pi/4 .. pi/4
+        float side = MathF.Abs(raw) > 0.15f ? MathF.Sign(raw) : _toYaw > 0 ? 1 : -1;
+        float yawFront = side * (MinYaw + MathF.Abs(raw) * (1 - MinYaw / (MathF.PI / 4)));
         float up = Math.Clamp((h - d.Y) / (2 * h), 0, 1);                       // 0 bottom edge .. 1 top edge and above
         float level = Math.Clamp(1 - (MathF.Abs(d.X) - h) / (2 * h), 0, 1);     // fades out off to the sides
         float down = MathF.Max(0, d.Y) / MathF.Sqrt(d.LengthSquared() + front * front);
@@ -142,7 +159,7 @@ public sealed partial class ToyScene
         if (awake)
         {
             if (_glance > 0) at = _glanceAt;
-            else if (Cursor is { } c && Vector2.Distance(c, P) < LookRange) at = c;
+            else if (Cursor is { } c && Watching(c)) at = c;
         }
         if (at is { } p)
         {
@@ -212,7 +229,7 @@ public sealed partial class ToyScene
         var look = Vector2.Zero;
         if (Calm && _sleep == 0)
         {
-            Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Vector2.Distance(c, P) < LookRange ? c : null;
+            Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Watching(c) ? c : null;
             // Shrinks as the cursor nears the middle, so it doesn't flick about right over the cube.
             if (toward is { } at && Vector2.Distance(at, P) is var dist && dist > 0.5f)
                 look = (at - P) / dist * (Edge * 0.12f * MathF.Min(1, dist / BodyRadius));
