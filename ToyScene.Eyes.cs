@@ -55,6 +55,12 @@ public sealed partial class ToyScene
     private const float RestYaw = -0.6f, RestPitch = -0.45f;
     private const float LookUpPitch = 0.4f;             // tipped back, looking up at a cursor just above it
     private const float MinYaw = 0.4f;                  // looking ahead it always turns at least this far to a side
+    // Small cursor moves don't change where it looks: each change would mean a repaint, unseen.
+    private const float HeadingStep = 0.035f;           // rad (about 2 degrees)
+    private const float HeadingSnap = 0.01f;            // rad: close enough to stop easing (the tail is unseen but repaints)
+    private static readonly float[] BehindYaws = { -0.65f * MathF.PI, MathF.PI, 0.65f * MathF.PI };
+    private const float BehindSwitch = 0.25f;           // rad closer to another way back before it turns to it
+    private const float GazeStep = 0.1f;                // DIPs of gaze offset (about 2 degrees at full offset)
     private const float BehindRange = LookRange * 2;    // a cursor behind it (above) holds its attention further away
     private const double FaceBackAfter = 1.0;           // seconds calm before righting itself / turning back
     private const float RightingSpeed = 2.2f;           // rad/s, getting upright again after tumbling or travelling
@@ -101,8 +107,15 @@ public sealed partial class ToyScene
         if (_lookingBehind)
         {
             float a = MathF.Atan2(d.X, d.Y);            // +-pi/2 sides .. +-pi straight above
-            float yaw = MathF.Sign(a) * (MathF.PI / 4 + (MathF.Abs(a) - MathF.PI / 2) * 1.5f);
-            return (WrapAngle(yaw), RestPitch);
+            float yaw = WrapAngle(MathF.Sign(a) * (MathF.PI / 4 + (MathF.Abs(a) - MathF.PI / 2) * 1.5f));
+
+            // Behind it only three ways (back left, back, back right): following every move of a cursor
+            // up there would keep it turning, and repainting, nearly all the time.
+            float best = BehindYaws.MinBy(c => MathF.Abs(WrapAngle(yaw - c)));
+            if (MathF.Abs(_toYaw) > MathF.PI / 2
+                && MathF.Abs(WrapAngle(yaw - _toYaw)) - MathF.Abs(WrapAngle(yaw - best)) < BehindSwitch)
+                best = _toYaw;                          // keep the way it already faces unless clearly another
+            return (best, RestPitch);
         }
 
         // In front: as if the cursor floated about half a cube in front of it.
@@ -163,7 +176,9 @@ public sealed partial class ToyScene
         }
         if (at is { } p)
         {
-            (_toYaw, _toPitch) = HeadingToward(p - P);
+            var (yaw, pitch) = HeadingToward(p - P);
+            if (MathF.Abs(WrapAngle(yaw - _toYaw)) > HeadingStep || MathF.Abs(pitch - _toPitch) > HeadingStep)
+                (_toYaw, _toPitch) = (yaw, pitch);
             _haveHeading = true;
             _sinceLook = 0;
         }
@@ -196,9 +211,9 @@ public sealed partial class ToyScene
         }
 
         // Upright: ease the two angles (yaw the short way round), so the upright edges never lean.
-        float k = 1 - MathF.Exp(-4f * dt);
+        float k = 1 - MathF.Exp(-6f * dt);
         float dy = WrapAngle(_toYaw - _yaw), dp = _toPitch - _pitch;
-        if (MathF.Abs(dy) < 0.001f && MathF.Abs(dp) < 0.001f) { _yaw = _toYaw; _pitch = _toPitch; }
+        if (MathF.Abs(dy) < HeadingSnap && MathF.Abs(dp) < HeadingSnap) { _yaw = _toYaw; _pitch = _toPitch; }
         else
         {
             _yaw = WrapAngle(_yaw + Math.Clamp(dy * k, -5 * dt, 5 * dt));
@@ -229,13 +244,13 @@ public sealed partial class ToyScene
         var look = Vector2.Zero;
         if (Calm && _sleep == 0)
         {
-            Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Watching(c) ? c : null;
+            Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Vector2.Distance(c, P) < LookRange ? c : null;
             // Shrinks as the cursor nears the middle, so it doesn't flick about right over the cube.
             if (toward is { } at && Vector2.Distance(at, P) is var dist && dist > 0.5f)
                 look = (at - P) / dist * (Edge * 0.12f * MathF.Min(1, dist / BodyRadius));
         }
         if (_nod > 0.02f) look = new Vector2(look.X * 0.5f, Edge * 0.12f);
-        _eyeLookTarget = look;
+        if (Vector2.DistanceSquared(look, _eyeLookTarget) > GazeStep * GazeStep || look == Vector2.Zero) _eyeLookTarget = look;
         _eyeLook += (_eyeLookTarget - _eyeLook) * (1 - MathF.Exp(-10f * dt));
         if (Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) <= 0.01f) _eyeLook = _eyeLookTarget;
     }
