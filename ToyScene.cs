@@ -1,0 +1,1304 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Windows;
+using System.Windows.Media;
+
+namespace DeskShardling;
+
+/// <summary>One triangular piece of the shape. Vertices are in body space.</summary>
+public sealed class Shard
+{
+    public required Vector3[] V;      // body-space vertices (3)
+    public required bool[] Edge;      // Edge[i]: V[i]->V[i+1] is a real outline edge (not a face diagonal)
+    public required Vector3 N;        // body-space outward normal
+    public Vector3 C;                 // body-space centroid
+
+    // Absolute state (screen x/y in DIPs, z toward viewer), used while broken apart.
+    public Vector3 Pos;
+    public Quaternion Rot = Quaternion.Identity;
+    public Vector3 Vel;
+    public Vector3 Spin;
+
+    // Pose captured when reforming starts; blended toward the body's live pose.
+    public Vector3 FromPos;
+    public Quaternion FromRot = Quaternion.Identity;
+    public float Delay;               // seconds this shard waits before starting its blend
+}
+
+public enum ToyState { Intact, Shattered, Reforming }
+
+/// <summary>
+/// Pure-geometry toy: a translucent cube built from triangles, rotated in 3D,
+/// orthographically projected, and drawn as vector polygons. No bitmaps.
+/// </summary>
+public sealed class ToyScene
+{
+    public const float Edge = 22f;
+    private const float Radius = Edge * 0.87f;          // bounding radius for wall collisions
+    private const float ShatterSpeed = 2600f;
+    private const double BrokenTime = 1.1;              // seconds before reforming starts
+    private const double ReformTime = 0.45;             // seconds for shards to snap back together
+    private const double IntroTime = 0.9;               // per-shard flight time of the entrance
+    private const double IntroStagger = 0.35;           // max random start delay per shard on entrance
+
+    private static readonly Vector3 Light = Vector3.Normalize(new(-0.45f, -0.65f, 0.6f));
+    private static readonly Vector3 HalfVec = Vector3.Normalize(Light + Vector3.UnitZ);
+
+    private readonly Random _rng = new();
+    private readonly Shard[] _shards;
+
+    public Playfield? Field;          // where the toy may move; null until the window knows its monitors
+    public Vector2 P;                 // body center on screen
+    public Vector2 Vel;
+    public Quaternion Q = Quaternion.CreateFromYawPitchRoll(0.65f, -0.5f, 0.1f);
+    public Vector3 W;                 // angular velocity (rad/s)
+    public bool Dragging;
+    public ToyState State { get; private set; } = ToyState.Intact;
+
+    private double _stateTime;
+    private double _reformDur = ReformTime, _reformStagger;
+    private double _flash;
+    private int _hueIndex;
+
+    private static readonly Color[] Tints =
+    {
+        Color.FromRgb(150, 220, 255),
+        Color.FromRgb(160, 255, 200),
+        Color.FromRgb(255, 175, 225),
+        Color.FromRgb(255, 225, 150),
+        Color.FromRgb(200, 175, 255),
+    };
+
+    // Idle behaviour: occasional small acts plus leaning toward a nearby cursor.
+    // Both are display-only offsets layered on top of the physics pose (P, Q).
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint }
+    private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
+    private const float LookAngle = 0.6f;               // max lean toward the cursor (rad)
+
+    public Vector2? Cursor;           // cursor position in scene DIPs, null if unknown
+
+    private IdleAct _act;
+    private double _actTime, _actDur;
+    private double _idleWait = 12;
+    private Vector3 _spinAxis;
+    private float _hopHeight;
+    private Vector2 _idleOff;
+    private Quaternion _idleRot = Quaternion.Identity;
+    private float _glint, _glintX;
+    private Quaternion _look = Quaternion.Identity;
+    private Quaternion _lookTarget = Quaternion.Identity;
+
+    // Roaming: once at rest, drift to a plain (single-colour, unchanging) spot, edges first.
+    private const double RoamDelay = 3;                 // seconds at rest before looking for a spot
+    private const float RoamSpeed = 55f;                // DIPs per second
+    private const float RoamStep = 40f;                 // spacing of the candidate grid
+    private const double RecheckInterval = 30;          // seconds before re-judging a settled spot
+    private const float QuietLevel = 0.02f;             // max busyness for a spot to count as empty
+    private Vector2? _roamTarget;                        // final destination
+    private readonly Queue<Vector2> _roamPath = new();  // waypoints up to and including the destination
+    private float _roamSpeed = RoamSpeed;
+
+    // Visits: now and then, drift over to rest beside a still cursor, greet it, then go home.
+    private enum VisitPhase { None, Going, Staying, Returning }
+    private const float VisitSpeed = 140f;              // DIPs per second
+    private const float VisitGap = 90f;                 // how far from the cursor to stop
+    private const float VisitMinDistance = 200f;        // closer than this, there's nothing to visit
+    private const double VisitStayTime = 3;
+    private VisitPhase _visit;
+    private double _visitWait = 240;
+    private double _visitStay;
+    private Vector2 _visitHome, _visitCursor;
+    private double _calmTime;
+    private Vector2 _settledAt = new(float.NaN);
+    private List<Rect>? _settledRects;
+    private double _settledTime, _time;
+    private List<Rect>? _settleRectsOnArrival;
+
+    // CPU glow: a soft yellow halo whose strength follows whole-machine CPU load.
+    private const float GlowRadius = Radius * 1.6f;
+    private static readonly Brush GlowBrush = MakeGlowBrush(Color.FromRgb(255, 225, 90), 150);
+    private float _glow, _glowTarget;                   // current / target strength, 0..1
+
+    // Memory liquid: the cube is filled to the memory load. The surface stays level under
+    // gravity (screen down) and sloshes when the cube is pushed, dragged or spun.
+    private const float ViewTilt = 0.3f;                // tip the surface toward the viewer so it reads as a surface, not a line
+    private const float SloshStiffness = 100f;          // (rad/s)^2, about 1.6 Hz
+    private const float SloshDamping = 3f;
+    private const float SloshKick = 0.003f;             // tilt rate per DIP/s of velocity change
+    private const float SloshDrag = 6f;                 // tilt force per rad/s of spin
+    private const float MaxTilt = 0.9f;
+    private static readonly Color LiquidColor = Color.FromRgb(60, 150, 255);
+    private float _level, _levelTarget;                 // current / target fill fraction, 0..1
+    private Vector2 _tilt, _tiltVel;                    // surface tilt: X toward +x, Y toward +z (viewer)
+    private Vector2 _prevP, _prevV;
+    private int _sloshFrames;                           // frames of motion history (acceleration needs two)
+
+    // Droplets: the liquid bursts out as falling drops when the cube shatters.
+    private const float DropGravity = 1800f;            // DIPs/s^2, screen down
+    private const int MaxDrops = 24;                    // at a full cube
+    private sealed class Drop
+    {
+        public Vector2 Pos, Vel;
+        public float R, Life, Age;
+    }
+    private readonly List<Drop> _drops = new();
+
+    // Swipe (read from the polled cursor, no click needed): a fast swipe right past the cube spins it.
+    private const float NudgeRange = Radius * 1.6f;    // the swipe must pass this close to the center
+    private const float NudgeSpeed = 1500f;             // cursor DIPs/s; ordinary pointer travel stays below
+    private const double NudgeCooldown = 0.35;
+    private Vector2? _prevCursor;
+    private double _nudgeCooldown, _sinceDrag;
+
+    // Sleep: while the user is away it droops forward, dims and breathes slowly; input wakes it.
+    private const float FallAsleepTime = 3f;            // seconds to doze off
+    private const float WakeTime = 0.6f;
+    private const float BreathPeriod = 4f;
+    private const double BreathFrame = 1.0 / 12;        // redraw rate while asleep: the full-screen repaint is costly
+    private bool _userAway, _sleepWanted;
+    private float _sleep;                               // 0 awake .. 1 asleep
+    private float _breathPhase;
+    private double _breathTick;
+    private bool _breathRedraw;
+    private Vector2 _sleepOff;
+    private Quaternion _sleepRot = Quaternion.Identity;
+
+    // Boredom (0..1): builds while nobody plays with it, speeding up idle acts and visits.
+    private const float BoredomRise = 1f / 600;         // per second: fully bored after 10 minutes alone
+    private float _boredom = 0.3f;
+
+    // Nod: each keystroke while the user types kicks a small damped nod.
+    private const float NodStiffness = 120f, NodDamping = 9f, NodKick = 2.2f, MaxNod = 0.3f;
+    private float _nod, _nodVel;
+
+    // Glance: lean toward a newly shown window for a moment.
+    private const double GlanceTime = 1.8;
+    private Vector2 _glanceAt;
+    private double _glance;
+
+    private static readonly (Vector3 N, Vector3[] Q)[] Faces = CubeFaces(Edge / 2);
+
+    public ToyScene() => _shards = BuildCube(Edge / 2);
+
+    private static Brush MakeGlowBrush(Color c, byte alpha)
+    {
+        var brush = new RadialGradientBrush
+        {
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(alpha, c.R, c.G, c.B), 0),
+                new GradientStop(Color.FromArgb((byte)(alpha * 0.55f), c.R, c.G, c.B), 0.5),
+                new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1),
+            },
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// Set the glow from CPU load (0..1): invisible below ~30%, full past ~90%.
+    /// The glow fades toward the new strength over about half a second.
+    /// </summary>
+    public void SetCpuLoad(float load)
+    {
+        float s = Math.Clamp((load - 0.3f) / 0.6f, 0, 1);
+        s = s * s * (3 - 2 * s);
+        _glowTarget = MathF.Round(s * 20) / 20; // 5% steps, so small jitter doesn't cause a fade
+    }
+
+    private bool GlowFading => _glow != _glowTarget;
+
+    /// <summary>Set the liquid level from memory load (0..1), in 1% steps.</summary>
+    public void SetMemoryLoad(float load) => _levelTarget = MathF.Round(Math.Clamp(load, 0, 1) * 100) / 100;
+
+    /// <summary>Fill to <paramref name="level"/> at once, skipping the fade (for still renders).</summary>
+    public void SetLevelNow(float level) => _level = _levelTarget = Math.Clamp(level, 0, 1);
+
+    private bool LevelMoving => _level != _levelTarget;
+    private bool Sloshing => _tilt != Vector2.Zero || _tiltVel != Vector2.Zero;
+
+    public bool IsActive =>
+        !Calm || _act != IdleAct.None || LookMoving || _roamTarget != null || GlowFading ||
+        LevelMoving || Sloshing || _drops.Count > 0 ||
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0;
+
+    private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
+
+    /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
+    public bool ReadyToRoam =>
+        Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None &&
+        _sleep == 0 && !_sleepWanted;
+
+    /// <summary>The user has been idle long enough that the toy may doze off; false wakes it.</summary>
+    public void SetUserAway(bool away)
+    {
+        _userAway = away;
+        if (!away) _sleepWanted = false;
+    }
+
+    /// <summary>A keystroke (input without cursor motion): nod along.</summary>
+    public void KeyPressed()
+    {
+        if (State != ToyState.Intact || Dragging || _sleep > 0) return;
+        _nodVel += NodKick;
+    }
+
+    /// <summary>A window was just shown, centered at <paramref name="at"/> (scene DIPs): glance at it.</summary>
+    public void NoticeWindow(Vector2 at)
+    {
+        if (State != ToyState.Intact || Dragging || _sleep > 0 || _sleepWanted) return;
+        _glanceAt = at;
+        _glance = GlanceTime;
+    }
+
+    /// <summary>The user played with it (click, drag, swipe): less bored.</summary>
+    public void Played(float amount = 0.35f) => _boredom = MathF.Max(0, _boredom - amount);
+
+    /// <summary>Whole, untouched and at rest.</summary>
+    private bool Calm =>
+        State == ToyState.Intact && !Dragging && _flash <= 0 &&
+        Vel.LengthSquared() <= 4 && W.LengthSquared() <= 0.0004f;
+
+    private bool LookMoving => 1 - MathF.Abs(Quaternion.Dot(_look, _lookTarget)) > 1e-7f;
+
+    // Physics pose, then idle act, then ambient layers (sleep posture, nod), then the lean toward the cursor.
+    private Vector2 DisplayP => P + _idleOff + _sleepOff + new Vector2(0, _nod * 3f);
+    private Quaternion DisplayQ =>
+        Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Concatenate(
+            Q, _idleRot), _sleepRot), Quaternion.CreateFromAxisAngle(Vector3.UnitX, _nod)), _look);
+
+    /// <summary>The cube's six faces in body space: outward normal and four corners.</summary>
+    private static (Vector3 N, Vector3[] Q)[] CubeFaces(float h)
+    {
+        Vector3 v(float x, float y, float z) => new(x * h, y * h, z * h);
+        return new[]
+        {
+            (Vector3.UnitX,  new[] { v(1, -1, -1), v(1, 1, -1), v(1, 1, 1), v(1, -1, 1) }),
+            (-Vector3.UnitX, new[] { v(-1, -1, -1), v(-1, -1, 1), v(-1, 1, 1), v(-1, 1, -1) }),
+            (Vector3.UnitY,  new[] { v(-1, 1, -1), v(-1, 1, 1), v(1, 1, 1), v(1, 1, -1) }),
+            (-Vector3.UnitY, new[] { v(-1, -1, -1), v(1, -1, -1), v(1, -1, 1), v(-1, -1, 1) }),
+            (Vector3.UnitZ,  new[] { v(-1, -1, 1), v(1, -1, 1), v(1, 1, 1), v(-1, 1, 1) }),
+            (-Vector3.UnitZ, new[] { v(-1, -1, -1), v(-1, 1, -1), v(1, 1, -1), v(1, -1, -1) }),
+        };
+    }
+
+    private static Shard[] BuildCube(float h)
+    {
+        var shards = new List<Shard>();
+
+        static Shard Make(Vector3 n, Vector3 a, Vector3 b, Vector3 c, bool[] e) =>
+            new() { V = new[] { a, b, c }, Edge = e, N = n, C = (a + b + c) / 3 };
+
+        foreach (var (n, q) in CubeFaces(h))
+        {
+            shards.Add(Make(n, q[0], q[1], q[2], new[] { true, true, false }));
+            shards.Add(Make(n, q[0], q[2], q[3], new[] { false, true, true }));
+        }
+        return shards.ToArray();
+    }
+
+    // ---------------------------------------------------------------- simulation
+
+    public void Step(double dtD)
+    {
+        float dt = (float)dtD;
+        _stateTime += dtD;
+        _time += dtD;
+        if (_flash > 0) _flash = Math.Max(0, _flash - dtD * 2.0);
+        if (GlowFading)
+        {
+            _glow += (_glowTarget - _glow) * (1 - MathF.Exp(-6f * dt));
+            if (MathF.Abs(_glowTarget - _glow) < 0.005f) _glow = _glowTarget;
+        }
+        // The liquid only fills while whole, so it visibly refills after reassembling.
+        if (LevelMoving && State == ToyState.Intact)
+        {
+            _level += (_levelTarget - _level) * (1 - MathF.Exp(-3f * dt));
+            if (MathF.Abs(_levelTarget - _level) < 0.002f) _level = _levelTarget;
+        }
+
+        // While shattered the body is irrelevant: it is re-placed at the shards when reforming begins.
+        if (!Dragging && State != ToyState.Shattered)
+        {
+            Vel *= MathF.Exp(-0.5f * dt);
+            P += Vel * dt;
+            CollideBody();
+        }
+
+        W *= MathF.Exp(-0.7f * dt);
+        Q = Integrate(Q, W, dt);
+
+        UpdateSwipe(dt);
+        UpdateSleep(dt);
+        UpdateNod(dt);
+        if (_sleep == 0 && !_userAway) _boredom = MathF.Min(1, _boredom + BoredomRise * dt);
+        _calmTime = Calm ? _calmTime + dtD : 0;
+        UpdateVisit(dtD);
+        UpdateRoam(dt);
+        UpdateIdle(dtD);
+        UpdateLook(dt);
+
+        // Time-based blend from the captured pose to the live target: always lands exactly,
+        // even while the body keeps moving.
+        foreach (var s in _shards)
+        {
+            var target = Target(s);
+            switch (State)
+            {
+                case ToyState.Intact:
+                    s.Pos = target;
+                    s.Rot = DisplayQ;
+                    break;
+
+                case ToyState.Shattered:
+                    s.Vel *= MathF.Exp(-1.4f * dt);
+                    s.Spin *= MathF.Exp(-0.6f * dt);
+                    s.Pos += s.Vel * dt;
+                    s.Rot = Integrate(s.Rot, s.Spin, dt);
+                    CollideShard(s);
+                    break;
+
+                case ToyState.Reforming:
+                    float u = (float)Math.Clamp((_stateTime - s.Delay) / _reformDur, 0, 1);
+                    float ease = u * u * (3 - 2 * u);
+                    s.Pos = Vector3.Lerp(s.FromPos, target, ease);
+                    s.Rot = Quaternion.Slerp(s.FromRot, DisplayQ, ease);
+                    break;
+            }
+        }
+
+        UpdateSlosh(dt);
+        UpdateDrops(dt);
+
+        if (State == ToyState.Shattered && _stateTime > BrokenTime)
+            BeginReform();
+        else if (State == ToyState.Reforming && _stateTime >= _reformDur + _reformStagger)
+        {
+            SetState(ToyState.Intact);
+            _flash = 0.6; // little glow when whole again
+        }
+    }
+
+    /// <summary>
+    /// Entrance: shards start scattered around the current position, tumbling, and fly in
+    /// with staggered timing to assemble the shape there.
+    /// </summary>
+    public void Intro()
+    {
+        Interrupt();
+        Vel = Vector2.Zero;
+        W = Vector3.Zero;
+        _hueIndex = _rng.Next(Tints.Length);
+        _level = 0;
+        _drops.Clear();
+        foreach (var s in _shards)
+        {
+            float a = Rand(0, 2 * MathF.PI), dist = Rand(120, 320);
+            s.FromPos = new Vector3(P + new Vector2(MathF.Cos(a), MathF.Sin(a)) * dist, Rand(-120, 120));
+            s.FromRot = Quaternion.Normalize(new Quaternion(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)));
+            s.Delay = Rand(0, (float)IntroStagger);
+            s.Pos = s.FromPos;
+            s.Rot = s.FromRot;
+        }
+        _reformDur = IntroTime;
+        _reformStagger = IntroStagger;
+        SetState(ToyState.Reforming);
+    }
+
+    /// <summary>
+    /// Re-place the body at the shards' centroid, carrying their average momentum,
+    /// and capture each shard's pose as the blend start.
+    /// </summary>
+    private void BeginReform()
+    {
+        var center = Vector2.Zero;
+        var vel = Vector2.Zero;
+        foreach (var s in _shards)
+        {
+            center += new Vector2(s.Pos.X, s.Pos.Y);
+            vel += new Vector2(s.Vel.X, s.Vel.Y);
+            s.FromPos = s.Pos;
+            s.FromRot = s.Rot;
+            s.Delay = 0;
+        }
+        _reformDur = ReformTime;
+        _reformStagger = 0;
+        P = center / _shards.Length;
+        Vel = vel / _shards.Length;
+        if (Field != null) P = Field.Confine(P, Radius).p;
+        SetState(ToyState.Reforming);
+    }
+
+    private Vector3 Target(Shard s) => new Vector3(DisplayP, 0) + Vector3.Transform(s.C, DisplayQ);
+
+    // ---------------------------------------------------------------- idle
+
+    private void UpdateIdle(double dt)
+    {
+        if (_act == IdleAct.None)
+        {
+            if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
+            if (_roamTarget != null || _sleep > 0 || _sleepWanted) return; // no tricks while travelling or dozing
+            _idleWait -= dt * (0.6 + 1.4 * _boredom); // bored: tricks come sooner
+            if (_idleWait <= 0) StartAct();
+            return;
+        }
+
+        if (!Calm) { Interrupt(); return; }
+
+        _actTime += dt;
+        float u = (float)Math.Min(1, _actTime / _actDur);
+        float t = (float)_actTime;
+        switch (_act)
+        {
+            case IdleAct.Spin:
+                _idleRot = Quaternion.CreateFromAxisAngle(_spinAxis, 2 * MathF.PI * u * u * (3 - 2 * u));
+                break;
+            case IdleAct.Hop:
+                _idleOff = new Vector2(0, -_hopHeight * 4 * u * (1 - u));
+                break;
+            case IdleAct.Shiver:
+                float wob = MathF.Sin(2 * MathF.PI * 14 * t) * (1 - u);
+                _idleOff = new Vector2(1.5f * wob, 0);
+                _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.12f * wob);
+                break;
+            case IdleAct.Glint:
+                _glint = MathF.Sin(MathF.PI * u);
+                _glintX = -1 + 2 * u;
+                break;
+        }
+
+        if (u >= 1)
+        {
+            // Every act ends on its start pose, so clearing the offsets is seamless.
+            ClearIdleOffsets();
+            _idleWait = Rand(15, 40);
+        }
+    }
+
+    private void StartAct(IdleAct? pick = null)
+    {
+        _act = pick ?? (IdleAct)_rng.Next(1, 5);
+        _actTime = 0;
+
+        if (_act == IdleAct.Hop)
+        {
+            _hopHeight = Field == null ? 0 : MathF.Min(Edge * 1.3f, P.Y - Radius - (float)Field.Areas[Field.AreaFor(P)].Top);
+            if (_hopHeight < 4) _act = IdleAct.Spin; // no headroom under the top edge
+        }
+        if (_act == IdleAct.Spin)
+            _spinAxis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-0.3f, 0.3f)) + new Vector3(0, 0.01f, 0));
+
+        _actDur = _act switch
+        {
+            IdleAct.Spin => 1.0,
+            IdleAct.Hop => 0.55,
+            IdleAct.Shiver => 0.5,
+            _ => 0.8,
+        };
+    }
+
+    private void ClearIdleOffsets()
+    {
+        _act = IdleAct.None;
+        _idleOff = Vector2.Zero;
+        _idleRot = Quaternion.Identity;
+        _glint = 0;
+    }
+
+    /// <summary>
+    /// Stop any idle act, folding its current offset into the physics pose so nothing jumps.
+    /// Call before the user grabs, pokes or breaks the shape.
+    /// </summary>
+    public void Interrupt()
+    {
+        CancelRoam();
+        _visit = VisitPhase.None;
+        _sleepWanted = false; // anything that interrupts also wakes it
+        if (_act != IdleAct.None)
+        {
+            P += _idleOff;
+            Q = Quaternion.Concatenate(Q, _idleRot);
+            ClearIdleOffsets();
+        }        _idleWait = Math.Max(_idleWait, 10);
+    }
+
+    // ---------------------------------------------------------------- swipe
+
+    private void UpdateSwipe(float dt)
+    {
+        _nudgeCooldown = Math.Max(0, _nudgeCooldown - dt);
+        _sinceDrag = Dragging ? 0 : _sinceDrag + dt;
+        var prev = _prevCursor;
+        _prevCursor = Cursor;
+        if (State != ToyState.Intact || Dragging || Cursor is not { } b || prev is not { } a || dt < 1e-4f) return;
+        TryNudge(a, b, dt);
+    }
+
+    /// <summary>A fast cursor swipe passing close by spins the cube in place, the way set by the side it passed on.</summary>
+    private void TryNudge(Vector2 a, Vector2 b, float dt)
+    {
+        // Right after a throw the cursor is still racing alongside: that's not a swipe.
+        if (_nudgeCooldown > 0 || _sinceDrag < 0.4) return;
+        var move = b - a;
+        float speed = move.Length() / dt;
+        if (speed < NudgeSpeed) return;
+
+        // Closest approach of this frame's cursor path to the center.
+        float t = Math.Clamp(Vector2.Dot(P - a, move) / move.LengthSquared(), 0, 1);
+        var off = P - (a + move * t);
+        float d = off.Length();
+        if (d > NudgeRange) return;
+
+        // Spin in place only: pushing it away would make it hard to grab.
+        var dir = move / move.Length();
+        float mag = MathF.Min(speed * 0.006f, 12f) * (1 - 0.5f * d / NudgeRange);
+        float side = dir.X * off.Y - dir.Y * off.X;        // + when passing above a rightward swipe
+        float sign = MathF.Abs(side) > 2f ? MathF.Sign(side) : (_rng.Next(2) == 0 ? -1 : 1);
+        Interrupt();
+        Played();
+        // Mostly a spin about the view axis, plus a little roll in the swipe direction.
+        W += new Vector3(dir.Y, -dir.X, 0) * (mag * 0.3f) + new Vector3(0, 0, sign * mag);
+        _flash = Math.Max(_flash, 0.2);
+        _nudgeCooldown = NudgeCooldown;
+    }
+
+    // ---------------------------------------------------------------- roaming
+
+    /// <summary>
+    /// Pick where to drift, judged purely by what is on screen: a spot is "plain" when the
+    /// area the toy would cover is a single colour and did not change between two captures.
+    /// On the primary monitor it prefers spots closest to an edge, then the nearest one; on other
+    /// monitors any plain spot will do. Stays put when the current spot is already as good, or
+    /// when nothing plain exists.
+    /// </summary>
+    /// <param name="layout">Window rects (scene DIPs), only used to notice that the screen may have changed.</param>
+    /// <param name="busyness">
+    /// (center, halfSize) in DIPs -> fraction of pixels in the square that stand out from its
+    /// average colour or changed recently; NaN when it can't tell yet.
+    /// </param>
+    public void PlanRoam(IReadOnlyList<Rect> layout, Func<Vector2, float, float> busyness)
+    {
+        // A nearby cursor means the user may be about to grab it: don't walk away.
+        if (Cursor is { } cur && Vector2.Distance(cur, P) < LookRange) return;
+
+        // Settled here: only look again once windows moved, or after a while.
+        if (_settledAt == P && SameRects(_settledRects, layout) && _time - _settledTime < RecheckInterval)
+            return;
+
+        if (Field == null) return;
+        float m = Radius + 6, pad = Radius + 4;
+        float Busy(Vector2 c) => busyness(c, pad);
+        // Rings of candidates counted inward from their monitor's edge: 0 = right at the edge.
+        // Only the primary monitor (area 0) prefers its edges; on the others every plain spot ranks
+        // the same, so a plain spot there is kept and a busy one moves to the nearest plain one.
+        int Ring(int area, Vector2 c)
+        {
+            if (area != 0) return 0;
+            var a = Field.Areas[area];
+            return (int)MathF.Round(MathF.Max(0, MathF.Min(
+                MathF.Min(c.X - ((float)a.Left + m), (float)a.Right - m - c.X),
+                MathF.Min(c.Y - ((float)a.Top + m), (float)a.Bottom - m - c.Y))) / RoamStep);
+        }
+
+        // NaN: the probe has no earlier capture to compare against yet; decide on the next check.
+        float hereBusy = Busy(P);
+        if (float.IsNaN(hereBusy)) return;
+        int home = Field.AreaFor(P);
+        int hereRing = hereBusy <= QuietLevel ? Ring(home, P) : int.MaxValue;
+
+        // While the current spot is plain, only a spot nearer the edge of this monitor beats it.
+        // Otherwise any plain spot will do, this monitor first.
+        var candidates = new List<(Vector2 c, int away, int ring, float d)>();
+        for (int k = 0; k < Field.Areas.Count; k++)
+        {
+            if (k != home && hereRing != int.MaxValue) continue;
+            var a = Field.Areas[k];
+            float l = (float)a.Left + m, r = (float)a.Right - m, t = (float)a.Top + m, bt = (float)a.Bottom - m;
+            if (l >= r || t >= bt) continue;
+            for (float y = t; ; y = MathF.Min(y + RoamStep, bt))
+            {
+                for (float x = l; ; x = MathF.Min(x + RoamStep, r))
+                {
+                    var c = new Vector2(x, y);
+                    int ring = Ring(k, c);
+                    if (ring < hereRing)
+                        candidates.Add((c, k == home ? 0 : 1, ring, Vector2.DistanceSquared(c, P)));
+                    if (x >= r) break;
+                }
+                if (y >= bt) break;
+            }
+        }
+
+        // This monitor first, then closest to an edge, then nearest; the first plain one wins.
+        foreach (var (c, _, _, d) in candidates.OrderBy(k => k.away).ThenBy(k => k.ring).ThenBy(k => k.d))
+        {
+            if (d < 1 || Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+            // Settle on arrival: re-judging there would chase content that keeps changing.
+            _settleRectsOnArrival = layout.ToList();
+            return;
+        }
+
+        // Already in the best kind of spot, or nothing plain anywhere: stay.
+        System.Diagnostics.Debug.WriteLine(hereRing != int.MaxValue ? "roam: staying on a plain spot" : "roam: screen too busy, staying put");
+        Settle(layout.ToList());
+    }
+
+    private void Settle(List<Rect> layout)
+    {
+        _settledAt = P;
+        _settledRects = layout;
+        _settledTime = _time;
+    }
+
+    private static bool SameRects(List<Rect>? a, IReadOnlyList<Rect> b)
+    {
+        if (a == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+            if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    /// <summary>Start drifting to <paramref name="target"/>; false if it can't be reached.</summary>
+    private bool SetRoamTarget(Vector2 target, float speed = RoamSpeed)
+    {
+        var path = Field?.Route(P, target, Radius);
+        if (path == null) return false;
+        _roamPath.Clear();
+        foreach (var w in path) _roamPath.Enqueue(w);
+        _roamTarget = target;
+        _roamSpeed = speed;
+        _settleRectsOnArrival = null;
+        System.Diagnostics.Debug.WriteLine($"roam: ({P.X:F0},{P.Y:F0}) -> ({target.X:F0},{target.Y:F0}) via {path.Count - 1} crossing(s)");
+        return true;
+    }
+
+    private void CancelRoam()
+    {
+        _roamTarget = null;
+        _roamPath.Clear();
+        _settleRectsOnArrival = null;
+    }
+
+    private void UpdateRoam(float dt)
+    {
+        if (_roamTarget == null || _roamPath.Count == 0) return;
+        if (!Calm) { CancelRoam(); _visit = VisitPhase.None; return; }
+
+        var next = _roamPath.Peek();
+        bool last = _roamPath.Count == 1;
+        var d = next - P;
+        float dist = d.Length();
+        if (dist < 0.5f)
+        {
+            P = next;
+            _roamPath.Dequeue();
+            if (!last) return;
+            _roamTarget = null;
+            if (_settleRectsOnArrival != null)
+            {
+                Settle(_settleRectsOnArrival);
+                _settleRectsOnArrival = null;
+            }
+            OnRoamArrived();
+            return;
+        }
+
+        // Ease out near the end; roll slightly in the travel direction.
+        float speed = last ? MathF.Min(_roamSpeed, dist * 2.5f + 5) : _roamSpeed;
+        var dir = d / dist;
+        var np = P + dir * MathF.Min(speed * dt, dist);
+        // If a wall would push it off the path, give up rather than fight the wall every frame.
+        if (Field != null && Vector2.DistanceSquared(Field.Confine(np, Radius).p, np) > 0.25f)
+        {
+            System.Diagnostics.Debug.WriteLine("roam: blocked, giving up");
+            CancelRoam();
+            _visit = VisitPhase.None;
+            return;
+        }
+        P = np;
+        var v = dir * speed;
+        Q = Integrate(Q, new Vector3(v.Y, -v.X, 0) * 0.01f, dt);
+    }
+
+    // ---------------------------------------------------------------- visits
+
+    private void UpdateVisit(double dt)
+    {
+        switch (_visit)
+        {
+            case VisitPhase.None:
+                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Field == null) return;
+                _visitWait -= dt * (0.5 + 1.5 * _boredom); // bored: comes looking for the user sooner
+                if (_visitWait > 0) return;
+                if (Cursor is not { } c) return;
+                _visitWait = Rand(180, 480);
+                if (Field.AreaFor(c) != Field.AreaFor(P) || Vector2.Distance(c, P) < VisitMinDistance) return;
+                _visitHome = P;
+                if (HeadFor(c)) _visit = VisitPhase.Going;
+                break;
+
+            case VisitPhase.Going:
+                // Follow a moving cursor; give up only if it leaves this monitor.
+                if (Cursor is not { } g || Field == null || Field.AreaFor(g) != Field.AreaFor(P)) { GoHome(); break; }
+                if (Vector2.Distance(g, P) <= VisitGap + 5) { CancelRoam(); OnRoamArrived(); break; } // it came to us
+                if (Vector2.Distance(g, _visitCursor) > 30 && !HeadFor(g)) GoHome();
+                break;
+
+            case VisitPhase.Staying:
+                if (CursorWandered()) { GoHome(); break; }
+                _visitStay -= dt;
+                if (_visitStay <= 0 && _act == IdleAct.None) GoHome();
+                break;
+        }
+    }
+
+    /// <summary>Head for a spot beside the cursor, on the side we come from, never on top of it.</summary>
+    private bool HeadFor(Vector2 cursor)
+    {
+        _visitCursor = cursor;
+        var spot = Field!.Confine(cursor + Vector2.Normalize(P - cursor) * VisitGap, Radius).p;
+        return SetRoamTarget(spot, VisitSpeed);
+    }
+
+    /// <summary>While staying: the cursor moved well away from us, so the user got busy.</summary>
+    private bool CursorWandered()
+    {
+        if (Cursor is not { } c) return true;
+        return Vector2.Distance(c, _visitCursor) > 120 &&
+               Vector2.Distance(c, P) > Vector2.Distance(_visitCursor, P);
+    }
+
+    private void GoHome()
+    {
+        _visit = VisitPhase.Returning;
+        if (!SetRoamTarget(_visitHome, VisitSpeed)) _visit = VisitPhase.None;
+    }
+
+    private void OnRoamArrived()
+    {
+        if (_visit == VisitPhase.Going)
+        {
+            Played(0.4f); // company counts
+            _visit = VisitPhase.Staying;
+            _visitStay = VisitStayTime;
+            StartAct(_rng.Next(2) == 0 ? IdleAct.Hop : IdleAct.Spin); // say hello
+        }
+        else if (_visit == VisitPhase.Returning)
+        {
+            _visit = VisitPhase.None;
+        }
+    }
+
+    /// <summary>Lean toward a nearby cursor while at rest; ease back otherwise.</summary>
+    private void UpdateLook(float dt)
+    {
+        var target = Quaternion.Identity;
+        if (_glance > 0) _glance -= dt;
+        if (!Calm || _sleep > 0 || _sleepWanted)
+        {
+            _glance = 0;
+        }
+        else if (_glance > 0)
+        {
+            // A new window takes priority over the cursor: full lean toward it, however far.
+            var d = _glanceAt - P;
+            if (d.LengthSquared() > 1)
+                target = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new Vector3(-d.Y, d.X, 0)), LookAngle);
+        }
+        else if (Cursor is { } c)
+        {
+            var d = c - P;
+            float dist = d.Length();
+            if (dist > 1 && dist < LookRange)
+            {
+                float near = 1 - dist / LookRange;
+                near = near * near * (3 - 2 * near);
+                // Fade out when the cursor sits right on top of the shape (direction is unstable there).
+                near *= MathF.Min(1, dist / (Radius * 1.5f));
+                // Rotate the viewer-facing side (+Z) toward the cursor direction.
+                var axis = Vector3.Normalize(new Vector3(-d.Y, d.X, 0));
+                target = Quaternion.CreateFromAxisAngle(axis, LookAngle * near);
+            }
+        }
+
+        _lookTarget = target;
+        _look = Quaternion.Slerp(_look, target, 1 - MathF.Exp(-5f * dt));
+        if (!LookMoving) _look = target;
+    }
+
+    /// <summary>
+    /// Damped spring for the liquid surface tilt. The cube's change in velocity kicks the surface
+    /// toward the push (the liquid lags behind); spinning walls drag it along.
+    /// Kicks use the velocity change, not raw acceleration, so one-frame impulses stay bounded.
+    /// </summary>
+    private void UpdateSlosh(float dt)
+    {
+        if (State != ToyState.Intact) { _sloshFrames = 0; _tilt = _tiltVel = Vector2.Zero; return; }
+        if (dt < 1e-4f) return;
+
+        var p = DisplayP;
+        var v = _sloshFrames > 0 ? (p - _prevP) / dt : Vector2.Zero;
+        // Breathing bobs don't stir the liquid: that would keep the asleep toy repainting at full rate.
+        var dv = _sloshFrames > 1 && _sleep == 0 ? v - _prevV : Vector2.Zero;
+        _prevP = p;
+        _prevV = v;
+        _sloshFrames = Math.Min(_sloshFrames + 1, 2);
+
+        // Vertical jolts (bounces, hops) have no sideways direction; rock toward/away from the viewer instead.
+        _tiltVel += new Vector2(dv.X, MathF.Abs(dv.Y) * Rand(-0.5f, 0.5f)) * SloshKick;
+        var drag = new Vector2(W.Z, -W.X) * SloshDrag;
+        _tiltVel += (drag - SloshStiffness * _tilt - SloshDamping * _tiltVel) * dt;
+        _tilt += _tiltVel * dt;
+
+        if (_tilt.Length() > MaxTilt)
+        {
+            _tilt = Vector2.Normalize(_tilt) * MaxTilt;
+            _tiltVel *= 0.5f;
+        }
+        if (_tilt.LengthSquared() < 1e-5f && _tiltVel.LengthSquared() < 1e-5f)
+            _tilt = _tiltVel = Vector2.Zero;
+    }
+
+    /// <summary>Burst the liquid into drops, placed at random points inside the liquid solid.</summary>
+    private void SpawnDrops(Vector2 push, float power)
+    {
+        if (LiquidSolid() is not var (_, up, o)) return;
+        var q = DisplayQ;
+        var c = new Vector3(DisplayP, 0);
+        int count = (int)MathF.Ceiling(MaxDrops * _level);
+        for (int tries = 0; tries < count * 20 && count > 0; tries++)
+        {
+            var body = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * (Edge / 2);
+            var w = c + Vector3.Transform(body, q);
+            if (Vector3.Dot(up, w - o) > 0) continue; // above the surface: not liquid
+            var p = new Vector2(w.X, w.Y);
+            var outward = p - DisplayP;
+            outward = outward.LengthSquared() > 1e-4f ? Vector2.Normalize(outward) : new Vector2(Rand(-1, 1), -1);
+            _drops.Add(new Drop
+            {
+                Pos = p,
+                Vel = Vel * 0.4f + push * 0.5f + outward * Rand(0.3f, 1.1f) * power * 0.8f
+                      + new Vector2(Rand(-60, 60), Rand(-260, -60)), // a little upward splash
+                R = Rand(0.9f, 2.2f),
+                Life = Rand(0.8f, 1.4f),
+            });
+            count--;
+        }
+    }
+
+    private void UpdateDrops(float dt)
+    {
+        for (int i = _drops.Count - 1; i >= 0; i--)
+        {
+            var d = _drops[i];
+            d.Age += dt;
+            if (d.Age >= d.Life) { _drops.RemoveAt(i); continue; }
+            d.Vel.Y += DropGravity * dt;
+            d.Vel *= MathF.Exp(-0.8f * dt);
+            d.Pos += d.Vel * dt;
+            if (Field == null) continue;
+            var (p, nx, ny) = Field.Confine(d.Pos, d.R);
+            d.Pos = p;
+            // Drops barely bounce: they splat and slide.
+            if (nx != 0) d.Vel.X = MathF.Abs(d.Vel.X) * nx * 0.2f;
+            if (ny != 0) { d.Vel.Y = MathF.Abs(d.Vel.Y) * ny * 0.15f; d.Vel.X *= 0.6f; }
+        }
+    }
+
+    /// <summary>
+    /// Doze off once the user is away and nothing else is going on; wake when they return or
+    /// anything interrupts. Waking ends with a hop and an early visit to say hello.
+    /// </summary>
+    private void UpdateSleep(float dt)
+    {
+        if (State != ToyState.Intact || Dragging) _sleepWanted = false;
+        else if (_userAway && !_sleepWanted && Calm && _act == IdleAct.None && _roamTarget == null &&
+                 _visit == VisitPhase.None)
+            _sleepWanted = true;
+
+        float before = _sleep;
+        _sleep = _sleepWanted
+            ? MathF.Min(1, _sleep + dt / FallAsleepTime)
+            : MathF.Max(0, _sleep - dt / WakeTime);
+        if (before > 0 && _sleep == 0)
+        {
+            _sleepOff = Vector2.Zero;
+            _sleepRot = Quaternion.Identity;
+            if (Calm) StartAct(IdleAct.Hop);
+            _visitWait = Math.Min(_visitWait, Rand(2, 5));
+            return;
+        }
+        if (_sleep == 0) { _breathRedraw = false; return; }
+
+        // Breathing: only advanced (and redrawn) at a low rate once fully asleep.
+        _breathTick += dt;
+        _breathRedraw = false;
+        if (SleepChanging || _breathTick >= BreathFrame)
+        {
+            _breathPhase = (_breathPhase + (float)_breathTick * 2 * MathF.PI / BreathPeriod) % (2 * MathF.PI);
+            _breathTick = 0;
+            _breathRedraw = !SleepChanging; // while changing, IsActive already redraws every frame
+            float s = _sleep * _sleep * (3 - 2 * _sleep);
+            float breath = MathF.Sin(_breathPhase) * s;
+            // Droop forward (top toward the viewer), rising and sinking a little with each breath.
+            _sleepRot = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.3f * s + 0.05f * breath);
+            _sleepOff = new Vector2(0, 2f * s - 1.2f * breath);
+        }
+    }
+
+    private void UpdateNod(float dt)
+    {
+        if (_nod == 0 && _nodVel == 0) return;
+        _nodVel += (-NodStiffness * _nod - NodDamping * _nodVel) * dt;
+        _nod = Math.Clamp(_nod + _nodVel * dt, -MaxNod, MaxNod);
+        if (MathF.Abs(_nod) < 1e-3f && MathF.Abs(_nodVel) < 1e-2f) _nod = _nodVel = 0;
+    }
+
+    private static Quaternion Integrate(Quaternion q, Vector3 w, float dt)
+    {
+        var wq = new Quaternion(w, 0);
+        return Quaternion.Normalize(q + (wq * q) * (0.5f * dt));
+    }
+
+    private void CollideBody()
+    {
+        if (Field == null) return;
+        var (p, nx, ny) = Field.Confine(P, Radius);
+        P = p;
+        if (nx != 0 && Vel.X * nx < 0) Bounce(ref Vel.X, Vel.Y, 0.8f);
+        if (ny != 0 && Vel.Y * ny < 0) Bounce(ref Vel.Y, Vel.X, 0.8f);
+    }
+
+    private void Bounce(ref float normalV, float tangentV, float restitution)
+    {
+        float speed = MathF.Abs(normalV);
+        normalV = -normalV * restitution;
+        // Wall contact converts some tangential motion into tumbling.
+        W += new Vector3(Rand(-1, 1), Rand(-1, 1), tangentV * 0.004f) * (speed / 600f);
+        Impact(speed);
+    }
+
+    private void CollideShard(Shard s)
+    {
+        if (Field == null) return;
+        const float r = Edge * 0.136f;                     // shard wall-collision radius, scales with cube size
+        var (p, nx, ny) = Field.Confine(new Vector2(s.Pos.X, s.Pos.Y), r);
+        s.Pos.X = p.X; s.Pos.Y = p.Y;
+        if (nx != 0) s.Vel.X = MathF.Abs(s.Vel.X) * nx * 0.7f;
+        if (ny != 0) s.Vel.Y = MathF.Abs(s.Vel.Y) * ny * 0.7f;
+    }
+
+    private void Impact(float speed)
+    {
+        if (speed < 200) return;
+        _flash = Math.Max(_flash, Math.Min(1, speed / 3000));
+        if (speed > ShatterSpeed && State == ToyState.Intact) Shatter(Vector2.Zero, 500);
+    }
+
+    private void SetState(ToyState s)
+    {
+        State = s;
+        _stateTime = 0;
+    }
+
+    private float Rand(float a, float b) => a + (float)_rng.NextDouble() * (b - a);
+
+    // ---------------------------------------------------------------- interaction
+
+    /// <summary>Break into shards. <paramref name="push"/> biases the burst direction.</summary>
+    public void Shatter(Vector2 push, float power)
+    {
+        if (State != ToyState.Intact) return;
+        Interrupt();
+        SpawnDrops(push, power); // before the state change: the liquid is only defined while whole
+        SetState(ToyState.Shattered);
+        _hueIndex = (_hueIndex + 1) % Tints.Length;
+        _flash = 1;
+        _level = 0; // the liquid is gone with the glass; it refills once whole again
+
+        var q = DisplayQ;
+        foreach (var s in _shards)
+        {
+            s.Pos = Target(s);
+            s.Rot = q;
+            var outward = Vector3.Normalize(Vector3.Transform(s.C, q));
+            s.Vel = new Vector3(Vel * 0.4f + push, 0) + outward * Rand(0.6f, 1.4f) * power;
+            s.Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 14);
+        }
+        Vel *= 0.3f;
+    }
+
+    /// <summary>A click: knock the shape away from the click point.</summary>
+    public void Poke(Vector2 at)
+    {
+        if (State != ToyState.Intact)
+        {
+            // Clicking a broken shape pulls it back together; don't restart a reform in progress.
+            if (State == ToyState.Shattered) BeginReform();
+            return;
+        }
+        Interrupt();
+
+        var off = P - at;
+        var dir = off.LengthSquared() > 1 ? Vector2.Normalize(off) : new Vector2(Rand(-1, 1), -1);
+        Vel += dir * 1900;
+        // Off-center hits spin it; everything tumbles a bit.
+        float torque = (at.X - P.X) * dir.Y - (at.Y - P.Y) * dir.X;
+        W += new Vector3(Rand(-3, 3), Rand(-3, 3), -torque * 0.25f);
+        _flash = Math.Max(_flash, 0.5);
+    }
+
+    // ---------------------------------------------------------------- rendering
+
+    public void Draw(DrawingContext dc)
+    {
+        var tint = Tints[_hueIndex];
+        float flash = (float)_flash;
+
+        // Asleep: dimmed (still above zero alpha, so it keeps catching clicks).
+        dc.PushOpacity(1 - 0.45 * _sleep);
+
+        // CPU glow behind the shape (not while the pieces are scattered).
+        if (_glow > 0.005f && State != ToyState.Shattered)
+        {
+            var c = DisplayP;
+            dc.PushOpacity(_glow);
+            dc.DrawEllipse(GlowBrush, null, new Point(c.X, c.Y), GlowRadius, GlowRadius);
+            dc.Pop();
+        }
+
+        var polys = _shards.Select(s =>
+        {
+            var w = new Vector3[3];
+            for (int i = 0; i < 3; i++)
+                w[i] = s.Pos + Vector3.Transform(s.V[i] - s.C, s.Rot);
+            var n = Vector3.Transform(s.N, s.Rot);
+            return (s, w, n, z: (w[0].Z + w[1].Z + w[2].Z) / 3);
+        });
+
+        var liquid = LiquidPolys();
+        // Whole and convex: every back face is behind every front face, so draw
+        // back glass, then the liquid, then front glass.
+        polys = liquid.Count > 0 ? polys.OrderBy(t => t.n.Z > 0).ThenBy(t => t.z) : polys.OrderBy(t => t.z);
+        bool liquidDrawn = liquid.Count == 0;
+
+        bool broken = State != ToyState.Intact;
+
+        foreach (var (s, w, n, _) in polys)
+        {
+            bool front = n.Z > 0;
+            if (front && !liquidDrawn)
+            {
+                DrawLiquid(dc, liquid);
+                liquidDrawn = true;
+            }
+            float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
+            float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 24) : 0;
+            if (front && _glint > 0)
+            {
+                // A highlight sweeping left to right across the glass.
+                var g = Vector3.Normalize(new Vector3(_glintX * 1.2f, -0.2f, 1));
+                spec += _glint * 0.9f * MathF.Pow(MathF.Max(0, Vector3.Dot(n, g)), 12);
+            }
+
+            float fillA = (front ? 0.12f + 0.28f * diffuse : 0.07f) + flash * 0.25f;
+            var fill = Shade(tint, 0.15f + 0.6f * diffuse + spec, fillA);
+
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(Pt(w[0]), true, true);
+                g.LineTo(Pt(w[1]), false, false);
+                g.LineTo(Pt(w[2]), false, false);
+            }
+            geo.Freeze();
+            dc.DrawGeometry(fill, null, geo);
+
+            float edgeA = (front ? 0.85f : 0.3f) + flash * 0.15f;
+            var pen = new Pen(Brush(Colors.White, edgeA), front ? 1.2 : 0.8);
+            pen.Freeze();
+            for (int i = 0; i < 3; i++)
+                if (s.Edge[i] || broken)
+                    dc.DrawLine(s.Edge[i] ? pen : ThinPen(edgeA * 0.4f), Pt(w[i]), Pt(w[(i + 1) % 3]));
+        }
+        if (!liquidDrawn) DrawLiquid(dc, liquid);
+        DrawDrops(dc);
+        dc.Pop();
+    }
+
+    /// <summary>Each drop is a short round-capped streak along its motion, fading at the end of its life.</summary>
+    private void DrawDrops(DrawingContext dc)
+    {
+        foreach (var d in _drops)
+        {
+            float fade = Math.Clamp((d.Life - d.Age) / 0.4f, 0, 1);
+            // Match the liquid's front faces inside the cube, not a highlight.
+            var pen = new Pen(Shade(LiquidColor, 0.7f, 0.45f * fade), d.R * 2)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+            };
+            pen.Freeze();
+            var tail = d.Pos - d.Vel * 0.012f;
+            dc.DrawLine(pen, new Point(d.Pos.X, d.Pos.Y), new Point(tail.X, tail.Y));
+        }
+    }
+
+    private static void DrawLiquid(DrawingContext dc, List<(Vector3[] Pts, Vector3 N, bool Cap)> liquid)
+    {
+        // Convex solid: back faces first, then front faces.
+        foreach (var (pts, n, cap) in liquid.OrderBy(l => l.N.Z > 0))
+        {
+            bool front = n.Z > 0;
+            float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
+            float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 16) : 0;
+            float alpha = cap ? 0.5f + 0.3f * spec : front ? 0.35f + 0.15f * diffuse : 0.2f;
+            var fill = Shade(LiquidColor, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec, alpha);
+
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(Pt(pts[0]), true, true);
+                for (int i = 1; i < pts.Length; i++) g.LineTo(Pt(pts[i]), false, false);
+            }
+            geo.Freeze();
+            dc.DrawGeometry(fill, cap ? ThinPen(0.55f) : null, geo);
+        }
+    }
+
+    // ---------------------------------------------------------------- liquid geometry
+
+    /// <summary>
+    /// The liquid solid for the current pose: the cube clipped below a plane whose height is
+    /// solved so the clipped volume matches the fill level. World-space polygons with outward
+    /// normals; empty when no liquid shows.
+    /// </summary>
+    private List<(Vector3[] Pts, Vector3 N, bool Cap)> LiquidPolys()
+    {
+        var result = new List<(Vector3[], Vector3, bool)>();
+        if (LiquidSolid() is not var (faces, up, o)) return result;
+
+        var cut = new List<Vector3>();
+        foreach (var (n, quad) in faces)
+        {
+            var poly = ClipBelow(quad, up, o, cut);
+            if (poly.Count >= 3) result.Add((poly.ToArray(), n, false));
+        }
+        var surface = OrderOnPlane(cut, up);
+        if (surface.Length >= 3) result.Add((surface, up, true));
+        return result;
+    }
+
+    /// <summary>
+    /// World-space cube faces plus the liquid surface plane (normal <c>up</c> through <c>o</c>;
+    /// liquid is where dot(up, p - o) &lt;= 0). Null when no liquid shows.
+    /// </summary>
+    private ((Vector3 N, Vector3[] Q)[] Faces, Vector3 Up, Vector3 O)? LiquidSolid()
+    {
+        if (State != ToyState.Intact || _level < 0.005f) return null;
+
+        var q = DisplayQ;
+        var c = new Vector3(DisplayP, 0);
+        var faces = Faces.Select(f => (N: Vector3.Transform(f.N, q),
+                                       Q: f.Q.Select(v => c + Vector3.Transform(v, q)).ToArray())).ToArray();
+        var up = Vector3.Normalize(new Vector3(_tilt.X, -1, _tilt.Y + ViewTilt));
+
+        // Clipped volume grows monotonically with the plane height: bisect for the target.
+        float reach = faces.SelectMany(f => f.Q).Max(v => MathF.Abs(Vector3.Dot(up, v - c)));
+        float target = Math.Clamp(_level, 0, 1) * Edge * Edge * Edge;
+        float lo = -reach, hi = reach;
+        for (int i = 0; i < 20; i++)
+        {
+            float mid = (lo + hi) / 2;
+            if (ClippedVolume(faces, up, c + up * mid) < target) lo = mid; else hi = mid;
+        }
+        return (faces, up, c + up * ((lo + hi) / 2));
+    }
+
+    /// <summary>
+    /// Volume of the cube below the plane through <paramref name="o"/>: sum of pyramids from
+    /// <paramref name="o"/> to each clipped face. The cap lies in the plane, so it adds nothing.
+    /// </summary>
+    private static float ClippedVolume((Vector3 N, Vector3[] Q)[] faces, Vector3 up, Vector3 o)
+    {
+        float vol = 0;
+        foreach (var (n, quad) in faces)
+        {
+            var p = ClipBelow(quad, up, o, null);
+            if (p.Count < 3) continue;
+            var area = Vector3.Zero;
+            for (int i = 1; i < p.Count - 1; i++) area += Vector3.Cross(p[i] - p[0], p[i + 1] - p[0]);
+            vol += Vector3.Dot(n, p[0] - o) * area.Length() / 6;
+        }
+        return vol;
+    }
+
+    /// <summary>Keep the part of a convex polygon below the plane; plane crossings go to <paramref name="cut"/>.</summary>
+    private static List<Vector3> ClipBelow(Vector3[] poly, Vector3 up, Vector3 o, List<Vector3>? cut)
+    {
+        var r = new List<Vector3>(poly.Length + 1);
+        for (int i = 0; i < poly.Length; i++)
+        {
+            var a = poly[i];
+            var b = poly[(i + 1) % poly.Length];
+            float da = Vector3.Dot(up, a - o), db = Vector3.Dot(up, b - o);
+            if (da <= 0) r.Add(a);
+            if ((da <= 0) != (db <= 0))
+            {
+                var x = Vector3.Lerp(a, b, da / (da - db));
+                r.Add(x);
+                cut?.Add(x);
+            }
+        }
+        return r;
+    }
+
+    /// <summary>Deduplicate points lying in a plane and order them around their centroid.</summary>
+    private static Vector3[] OrderOnPlane(List<Vector3> pts, Vector3 up)
+    {
+        var uniq = new List<Vector3>();
+        foreach (var p in pts)
+            if (!uniq.Any(u => Vector3.DistanceSquared(u, p) < 1e-4f)) uniq.Add(p);
+        if (uniq.Count < 3) return Array.Empty<Vector3>();
+
+        var m = uniq.Aggregate(Vector3.Zero, (s, p) => s + p) / uniq.Count;
+        var e1 = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitX));
+        var e2 = Vector3.Cross(up, e1);
+        return uniq.OrderBy(p => MathF.Atan2(Vector3.Dot(p - m, e2), Vector3.Dot(p - m, e1))).ToArray();
+    }
+
+    private static Point Pt(Vector3 v) => new(v.X, v.Y);
+
+    private static Brush Shade(Color c, float light, float alpha)
+    {
+        light = Math.Clamp(light, 0, 1.6f);
+        byte L(byte ch) => (byte)Math.Clamp(ch * light + 255 * MathF.Max(0, light - 1), 0, 255);
+        return Brush(Color.FromRgb(L(c.R), L(c.G), L(c.B)), alpha);
+    }
+
+    private static Brush Brush(Color c, float alpha)
+    {
+        // Alpha must stay > 0 so the shape keeps receiving mouse input on a layered window.
+        c.A = (byte)Math.Clamp(alpha * 255, 4, 255);
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private static Pen ThinPen(float alpha)
+    {
+        var p = new Pen(Brush(Colors.White, alpha), 0.6);
+        p.Freeze();
+        return p;
+    }
+}
+
+/// <summary>Element that renders the scene with vector drawing calls.</summary>
+public sealed class ToyCanvas : FrameworkElement
+{
+    public ToyScene? Scene { get; set; }
+    protected override void OnRender(DrawingContext dc) => Scene?.Draw(dc);
+}
