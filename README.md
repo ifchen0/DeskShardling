@@ -12,6 +12,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Start-up: shards fly in from around the spot and assemble the cube.
 - Swipe: a fast cursor swipe passing right by the cube (no click) spins it in place, the way set by the side the cursor passed on.
 - Size: the mouse wheel over the cube makes it about 10% bigger or smaller per notch, from half to double size; remembered in the settings (`Size`). Uses Windows' "scroll inactive windows when hovering" setting (on by default).
+- Eyes: two strokes (like a power socket) on one face of the cube, lined up with its edges. That face turns toward the cursor when it comes near, toward a newly opened window, and now and then (every 15 to 40 s while idle) toward wherever the cursor is; afterwards it keeps facing that way. The screen reads like a desk seen from the front: a cursor over the cube or just past its top hovers in front of it, so it looks up at it; only well past the top is the cursor behind it, so it turns around to look back, and a moment later turns back to its resting pose (the eyes show faintly through the glass meanwhile). It only ever turns about the vertical, so its upright edges stay upright; after tumbling or travelling it stands itself upright again, turning to look at the cursor wherever it is. It blinks every 6 to 12 s, looks down while you type, squints "> <" when hit, opens wide when it speaks or is called, and closes its eyes asleep.
 - Squash and stretch: it flattens against walls it hits, when clicked and when brushed by a swipe, then wobbles back; hops crouch first and land with a squash; waking up, it stretches tall. Display only (collisions and clicks are unchanged), keeping its area.
 - Shake to find: shake the mouse hard back and forth (about 7 swings within 1.5 s, no button held) and it flies over to rest beside the cursor (about 1.5 s from anywhere, across monitors) and hops hello; if it is in pieces or there is no way across, it reassembles there instead. If it is already close it just hops and flashes.
 - Click while broken: pull the shards back together immediately.
@@ -88,6 +89,7 @@ dotnet run -- --export-icon assets
 ## Layout
 
 - `ToyScene.cs` — shape model (shards), physics, shatter/reform state machine, behaviour, drawing.
+- `ToyScene.Eyes.cs` — the eyes: placement on their face, turning that face back, expressions.
 - `ToyWindow.cs` — entry point; click-through Win32 window over every monitor shown through DirectComposition (no redirection bitmap), frame loop, mouse input. While whole, the cube is drawn into a small swap chain moved by the visual's offset; while pieces fly, into a screen-sized one freed afterwards.
 - `Renderer.cs` — the few Direct2D drawing operations the scene uses.
 - `Geometry.cs` — small value types (rects, colours).

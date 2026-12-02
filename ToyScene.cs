@@ -31,7 +31,7 @@ public enum ToyState { Intact, Shattered, Reforming }
 /// Pure-geometry toy: a translucent cube built from triangles, rotated in 3D,
 /// orthographically projected, and drawn as vector polygons. No bitmaps.
 /// </summary>
-public sealed class ToyScene
+public sealed partial class ToyScene
 {
     public const float Edge = 22f;
     private const float Radius = Edge * 0.87f;          // bounding radius for wall collisions
@@ -60,7 +60,7 @@ public sealed class ToyScene
     public Playfield? Field;          // where the toy may move; null until the window knows its monitors
     public Vector2 P;                 // body center on screen
     public Vector2 Vel;
-    public Quaternion Q = Quaternion.CreateFromYawPitchRoll(0.65f, -0.5f, 0.1f);
+    public Quaternion Q = RestQ;                        // starts in the resting pose, eye face toward the viewer
     public Vector3 W;                 // angular velocity (rad/s)
     public bool Dragging;
     public ToyState State { get; private set; } = ToyState.Intact;
@@ -79,11 +79,10 @@ public sealed class ToyScene
         new(200, 175, 255),
     };
 
-    // Idle behaviour: occasional small acts plus leaning toward a nearby cursor.
-    // Both are display-only offsets layered on top of the physics pose (P, Q).
+    // Idle behaviour: occasional small acts.
+    // They are display-only offsets layered on top of the physics pose (P, Q).
     private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch }
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
-    private const float LookAngle = 0.6f;               // max lean toward the cursor (rad)
 
     public Vector2? Cursor;           // cursor position in scene DIPs, null if unknown
 
@@ -95,8 +94,6 @@ public sealed class ToyScene
     private Vector2 _idleOff;
     private Quaternion _idleRot = Quaternion.Identity;
     private float _glint, _glintX;
-    private Quaternion _look = Quaternion.Identity;
-    private Quaternion _lookTarget = Quaternion.Identity;
 
     // Roaming: once at rest, drift to a plain (single-colour, unchanging) spot, edges first.
     private const double RoamDelay = 3;                 // seconds at rest before looking for a spot
@@ -220,9 +217,9 @@ public sealed class ToyScene
     private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
 
     public bool IsActive => !Gone && (
-        !Calm || _act != IdleAct.None || LookMoving || _roamTarget != null || GlowFading ||
+        !Calm || _act != IdleAct.None || _roamTarget != null || GlowFading ||
         LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
-        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0);
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -276,6 +273,7 @@ public sealed class ToyScene
         {
             Interrupt();
             _beacon = 0.7f;                             // a flash that doesn't count as being disturbed
+            _wide = 1.5f;
             StartAct(IdleAct.Hop);
             return;
         }
@@ -333,6 +331,7 @@ public sealed class ToyScene
         if (State != ToyState.Intact || axis.LengthSquared() < 1e-6f) return;
         _squashAxis = Vector2.Normalize(axis);
         _squashVel += kick;
+        _ouch = 0.35f;                                  // squints at every knock
     }
 
     /// <summary>An impact at <paramref name="speed"/> (DIPs/s) along <paramref name="axis"/>: harder flattens more.</summary>
@@ -379,6 +378,7 @@ public sealed class ToyScene
     /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
     public void Speak()
     {
+        _wide = 1.2f;
         if (Calm && _act == IdleAct.None && _roamTarget == null && !Dozing) StartAct(IdleAct.Hop);
     }
 
@@ -419,6 +419,7 @@ public sealed class ToyScene
         if (State != ToyState.Intact || Dragging || _sleep > 0 || _sleepWanted) return;
         _glanceAt = at;
         _glance = GlanceTime;
+        _wide = MathF.Max(_wide, 0.8f);
     }
 
     /// <summary>The user played with it (click, drag, swipe): less bored.</summary>
@@ -429,13 +430,11 @@ public sealed class ToyScene
         State == ToyState.Intact && !Dragging && _flash <= 0 &&
         Vel.LengthSquared() <= 4 && W.LengthSquared() <= 0.0004f;
 
-    private bool LookMoving => 1 - MathF.Abs(Quaternion.Dot(_look, _lookTarget)) > 1e-7f;
-
-    // Physics pose, then idle act, then ambient layers (sleep posture, nod), then the lean toward the cursor.
+    // Physics pose, then idle act, then ambient layers (sleep posture, nod).
     private Vector2 DisplayP => P + _idleOff + _sleepOff + new Vector2(0, _nod * 3f);
     private Quaternion DisplayQ =>
-        Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Concatenate(
-            Q, _idleRot), _sleepRot), Quaternion.CreateFromAxisAngle(Vector3.UnitX, _nod)), _look);
+        Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Concatenate(
+            Q, _idleRot), _sleepRot), Quaternion.CreateFromAxisAngle(Vector3.UnitX, _nod));
 
     /// <summary>The cube's six faces in body space: outward normal and four corners.</summary>
     private static (Vector3 N, Vector3[] Q)[] CubeFaces(float h)
@@ -514,6 +513,8 @@ public sealed class ToyScene
         UpdateRoam(dt);
         UpdateIdle(dtD);
         UpdateLook(dt);
+        UpdateFace(dt);
+        UpdateEyes(dt);
 
         // Time-based blend from the captured pose to the live target: always lands exactly,
         // even while the body keeps moving.
@@ -1051,41 +1052,11 @@ public sealed class ToyScene
         }
     }
 
-    /// <summary>Lean toward a nearby cursor while at rest; ease back otherwise.</summary>
+    /// <summary>Count down a glance (at a new window or a peek at the cursor); drop it once disturbed or asleep.</summary>
     private void UpdateLook(float dt)
     {
-        var target = Quaternion.Identity;
         if (_glance > 0) _glance -= dt;
-        if (!Calm || _sleep > 0 || _sleepWanted)
-        {
-            _glance = 0;
-        }
-        else if (_glance > 0)
-        {
-            // A new window takes priority over the cursor: full lean toward it, however far.
-            var d = _glanceAt - P;
-            if (d.LengthSquared() > 1)
-                target = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new Vector3(-d.Y, d.X, 0)), LookAngle);
-        }
-        else if (Cursor is { } c)
-        {
-            var d = c - P;
-            float dist = d.Length();
-            if (dist > 1 && dist < LookRange)
-            {
-                float near = 1 - dist / LookRange;
-                near = near * near * (3 - 2 * near);
-                // Fade out when the cursor sits right on top of the shape (direction is unstable there).
-                near *= MathF.Min(1, dist / (BodyRadius * 1.5f));
-                // Rotate the viewer-facing side (+Z) toward the cursor direction.
-                var axis = Vector3.Normalize(new Vector3(-d.Y, d.X, 0));
-                target = Quaternion.CreateFromAxisAngle(axis, LookAngle * near);
-            }
-        }
-
-        _lookTarget = target;
-        _look = Quaternion.Slerp(_look, target, 1 - MathF.Exp(-5f * dt));
-        if (!LookMoving) _look = target;
+        if (!Calm || _sleep > 0 || _sleepWanted) _glance = 0;
     }
 
     /// <summary>
@@ -1451,6 +1422,7 @@ public sealed class ToyScene
             }
         }
         if (!liquidDrawn) DrawLiquid(r, liquid);
+        if (!broken) DrawEyes(r, deform);
         DrawDrops(r);
         r.Opacity = 1;
     }
