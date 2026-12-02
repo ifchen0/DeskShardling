@@ -17,7 +17,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Boredom: left alone it grows bored, so idle tricks and cursor visits come sooner; clicks, drags, swipes and visits settle it.
 - Typing: input while the cursor stays still counts as a keystroke, and each one makes it nod a little. Only input timing is read, never which keys.
 - New windows: when a sizeable window appears it glances toward it for a moment.
-- Roaming: at rest it drifts to a plain spot on screen (single colour, not changing between two captures), preferring its current monitor. On the primary monitor it works its way toward the edges; on other monitors any plain spot will do. If nothing is plain it stays put.
+- Roaming: at rest it drifts to a plain spot on screen (single colour, not changing between two captures): it keeps a plain spot, and from a busy one moves to the nearest plain spot, its current monitor first; if nothing is plain it stays put. After resting a few minutes (sooner when bored) it drifts to another plain spot on the same monitor, 120 to 600 DIPs away.
 - Visits: every few minutes when idle it flies over to rest beside the cursor (following it if it moves), says hello with a hop or spin, then returns home. It leaves early if the cursor moves away.
 - CPU glow: a soft yellow halo behind the cube whose strength follows overall CPU load (5 s average); invisible below about 30%, full past about 90%, fading between levels.
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.

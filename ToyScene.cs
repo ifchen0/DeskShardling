@@ -93,6 +93,9 @@ public sealed class ToyScene
     private const float RoamSpeed = 55f;                // DIPs per second
     private const float RoamStep = 40f;                 // spacing of the candidate grid
     private const double RecheckInterval = 30;          // seconds before re-judging a settled spot
+    private const double WanderMin = 120, WanderMax = 300;      // seconds settled before drifting to another spot
+    private const float WanderNear = 120, WanderFar = 600;      // DIPs: how far such a drift goes
+    private double _wanderAt = double.PositiveInfinity;
     private const float QuietLevel = 0.02f;             // max busyness for a spot to count as empty
     private Vector2? _roamTarget;                        // final destination
     private readonly Queue<Vector2> _roamPath = new();  // waypoints up to and including the destination
@@ -584,9 +587,9 @@ public sealed class ToyScene
     /// <summary>
     /// Pick where to drift, judged purely by what is on screen: a spot is "plain" when the
     /// area the toy would cover is a single colour and did not change between two captures.
-    /// On the primary monitor it prefers spots closest to an edge, then the nearest one; on other
-    /// monitors any plain spot will do. Stays put when the current spot is already as good, or
-    /// when nothing plain exists.
+    /// A plain spot is kept; from a busy one it moves to the nearest plain spot, this monitor first.
+    /// After resting a while it wanders to another plain spot on the same monitor. Stays put when
+    /// nothing plain exists.
     /// </summary>
     /// <param name="layout">Window rects (scene DIPs), only used to notice that the screen may have changed.</param>
     /// <param name="busyness">
@@ -598,56 +601,66 @@ public sealed class ToyScene
         // A nearby cursor means the user may be about to grab it: don't walk away.
         if (Cursor is { } cur && Vector2.Distance(cur, P) < LookRange) return;
 
-        // Settled here: only look again once windows moved, or after a while.
-        if (_settledAt == P && SameRects(_settledRects, layout) && _time - _settledTime < RecheckInterval)
+        // Settled here: only look again once windows moved, after a while, or when it's time to wander.
+        bool wander = _time >= _wanderAt;
+        if (!wander && _settledAt == P && SameRects(_settledRects, layout) && _time - _settledTime < RecheckInterval)
             return;
 
         if (Field == null) return;
         float m = Radius + 6, pad = Radius + 4;
         float Busy(Vector2 c) => busyness(c, pad);
-        // Rings of candidates counted inward from their monitor's edge: 0 = right at the edge.
-        // Only the primary monitor (area 0) prefers its edges; on the others every plain spot ranks
-        // the same, so a plain spot there is kept and a busy one moves to the nearest plain one.
-        int Ring(int area, Vector2 c)
-        {
-            if (area != 0) return 0;
-            var a = Field.Areas[area];
-            return (int)MathF.Round(MathF.Max(0, MathF.Min(
-                MathF.Min(c.X - ((float)a.Left + m), (float)a.Right - m - c.X),
-                MathF.Min(c.Y - ((float)a.Top + m), (float)a.Bottom - m - c.Y))) / RoamStep);
-        }
 
         // NaN: the probe has no earlier capture to compare against yet; decide on the next check.
         float hereBusy = Busy(P);
         if (float.IsNaN(hereBusy)) return;
         int home = Field.AreaFor(P);
-        int hereRing = hereBusy <= QuietLevel ? Ring(home, P) : int.MaxValue;
+        bool herePlain = hereBusy <= QuietLevel;
 
-        // While the current spot is plain, only a spot nearer the edge of this monitor beats it.
-        // Otherwise any plain spot will do, this monitor first.
-        var candidates = new List<(Vector2 c, int away, int ring, float d)>();
-        for (int k = 0; k < Field.Areas.Count; k++)
+        // Grid of candidate centres over a monitor, kept clear of its edges by the toy's size.
+        IEnumerable<Vector2> Grid(Rect a)
         {
-            if (k != home && hereRing != int.MaxValue) continue;
-            var a = Field.Areas[k];
             float l = (float)a.Left + m, r = (float)a.Right - m, t = (float)a.Top + m, bt = (float)a.Bottom - m;
-            if (l >= r || t >= bt) continue;
+            if (l >= r || t >= bt) yield break;
             for (float y = t; ; y = MathF.Min(y + RoamStep, bt))
             {
                 for (float x = l; ; x = MathF.Min(x + RoamStep, r))
                 {
-                    var c = new Vector2(x, y);
-                    int ring = Ring(k, c);
-                    if (ring < hereRing)
-                        candidates.Add((c, k == home ? 0 : 1, ring, Vector2.DistanceSquared(c, P)));
+                    yield return new Vector2(x, y);
                     if (x >= r) break;
                 }
                 if (y >= bt) break;
             }
         }
 
-        // This monitor first, then closest to an edge, then nearest; the first plain one wins.
-        foreach (var (c, _, _, d) in candidates.OrderBy(k => k.away).ThenBy(k => k.ring).ThenBy(k => k.d))
+        if (herePlain && !wander)
+        {
+            Settle(layout.ToList());                    // already on a plain spot: stay
+            return;
+        }
+
+        if (herePlain)
+        {
+            // Rested long enough: drift to another plain spot on this monitor, at random within a modest distance.
+            foreach (var c in Grid(Field.Areas[home])
+                         .Where(c => Vector2.Distance(c, P) is >= WanderNear and <= WanderFar)
+                         .OrderBy(_ => _rng.Next()))
+            {
+                if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+                System.Diagnostics.Debug.WriteLine("roam: wandering");
+                _wanderAt = double.PositiveInfinity;    // rescheduled when it settles there
+                _settleRectsOnArrival = layout.ToList();
+                return;
+            }
+            _wanderAt = double.PositiveInfinity;        // nowhere else to go: try again later
+            Settle(layout.ToList());
+            return;
+        }
+
+        // On a busy spot: the nearest plain one, this monitor first.
+        var candidates = Enumerable.Range(0, Field.Areas.Count)
+            .SelectMany(k => Grid(Field.Areas[k]).Select(c => (c, away: k == home ? 0 : 1, d: Vector2.DistanceSquared(c, P))))
+            .OrderBy(k => k.away).ThenBy(k => k.d);
+        foreach (var (c, _, d) in candidates)
         {
             if (d < 1 || Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
             // Settle on arrival: re-judging there would chase content that keeps changing.
@@ -655,8 +668,7 @@ public sealed class ToyScene
             return;
         }
 
-        // Already in the best kind of spot, or nothing plain anywhere: stay.
-        System.Diagnostics.Debug.WriteLine(hereRing != int.MaxValue ? "roam: staying on a plain spot" : "roam: screen too busy, staying put");
+        System.Diagnostics.Debug.WriteLine("roam: screen too busy, staying put");
         Settle(layout.ToList());
     }
 
@@ -665,6 +677,10 @@ public sealed class ToyScene
         _settledAt = P;
         _settledRects = layout;
         _settledTime = _time;
+        // Schedule the next wander once per stay: the periodic rechecks of a plain spot also land
+        // here and must not keep pushing it back. Bored, it moves on sooner.
+        if (double.IsPositiveInfinity(_wanderAt))
+            _wanderAt = _time + Rand((float)WanderMin, (float)WanderMax) * (1.3f - 0.6f * _boredom);
     }
 
     private static bool SameRects(List<Rect>? a, IReadOnlyList<Rect> b)
