@@ -111,6 +111,7 @@ internal sealed partial class ToyWindow : IDisposable
         WTSRegisterSessionNotification(_hwnd, NOTIFY_FOR_THIS_SESSION); // unlock: see KeepOnTop
         _gfx = TryCreateGraphics();
         InitQuotes();
+        RepairStartupPath();
     }
 
     /// <summary>
@@ -483,6 +484,7 @@ internal sealed partial class ToyWindow : IDisposable
         AddQuoteMenu(menu);
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddUpdateMenu(menu);
+        AddStartupMenu(menu);
         AppendMenu(menu, MF_STRING, MenuHelp, "Help...");
         AppendMenu(menu, MF_STRING, MenuExit, "Exit");
         GetCursorPos(out var pt);
@@ -494,6 +496,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (cmd == MenuExit) DestroyWindow(_hwnd);
         else if (cmd == MenuHelp) ShowHelp();
         else if (OnUpdateMenu(cmd)) { }
+        else if (OnStartupMenu(cmd)) { }
         else OnQuoteMenu(cmd);
     }
 

@@ -53,7 +53,8 @@ To see what a folder would yield: `DeskShardling.exe --dump-quotes <folder> <out
 
 Unzip `DeskShardling-win-x64.zip` anywhere and run `DeskShardling.exe`; nothing to install.
 Windows 10 (2004) or later, 64-bit. Right-click the cube for the menu; Exit is there too.
-To start it with Windows, put a shortcut to the exe in `shell:startup`.
+To start it with Windows, tick *Start with Windows* in the menu (it adds the exe to your user's
+Run key; moving the exe later is picked up on its next start).
 
 ## Updates
 
@@ -105,5 +106,6 @@ dotnet run -- --export-icon assets
 - `NoteQuotes.cs` — scans a notes folder in the background and pulls out short quotable lines.
 - `ToyWindow.Quotes.cs` — when to talk, the speech bubble's placement and fading, the quote menu items.
 - `Updater.cs`, `ToyWindow.Updates.cs` — update checks against GitHub releases, the notice and the self-swap.
+- `ToyWindow.Startup.cs` — the *Start with Windows* menu item (Run key, Task Manager's disable mark).
 - `Settings.cs` — settings file. `FolderPicker.cs` — the Windows folder picker.
 - `IconExport.cs` — renders the cube to `icon.png` and a multi-size `.ico` (`--export-icon`).
