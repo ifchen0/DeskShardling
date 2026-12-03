@@ -54,7 +54,7 @@ To see what a folder would yield: `DeskShardling.exe --dump-quotes <folder> <out
 Unzip `DeskShardling-win-x64.zip` anywhere and run `DeskShardling.exe`; nothing to install.
 Windows 10 (2004) or later, 64-bit. Right-click the cube for the menu; Exit is there too.
 To start it with Windows, tick *Start with Windows* in the menu (it adds the exe to your user's
-Run key; moving the exe later is picked up on its next start).
+Run key; if the exe is moved, the moved copy takes over on its next start).
 
 ## Updates
 

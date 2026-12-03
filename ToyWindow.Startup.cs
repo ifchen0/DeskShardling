@@ -38,8 +38,9 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>
-    /// At start: if registered for a different path (the exe was moved), point it here. Task Manager's
-    /// disable mark is kept separately under the same name, so a switched-off entry stays off.
+    /// At start: if registered for an exe that is gone (it was moved), point it here. A copy that still
+    /// exists is left alone, so running a second copy (say, a fresh build) doesn't take over startup.
+    /// Task Manager's disable mark is kept separately under the same name, so a switched-off entry stays off.
     /// </summary>
     private static void RepairStartupPath()
     {
@@ -48,7 +49,8 @@ internal sealed partial class ToyWindow
         {
             using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
             if (run?.GetValue(RunName) is not string cmd) return;
-            if (!string.Equals(cmd.Trim('"'), exe, StringComparison.OrdinalIgnoreCase))
+            string registered = cmd.Trim('"');
+            if (!string.Equals(registered, exe, StringComparison.OrdinalIgnoreCase) && !File.Exists(registered))
                 run.SetValue(RunName, $"\"{exe}\"");
         }
         catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
