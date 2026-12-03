@@ -192,8 +192,26 @@ internal sealed partial class ToyWindow : IDisposable
         return 0;
     }
 
+    // Exit from the menu plays a farewell (shatter and fade) before closing; other closes stay immediate.
+    private const double ExitTimeout = 3;               // close regardless after this long
+    private double _exitAt = -1;                        // clock time the farewell started, -1 if not leaving
+
+    private void BeginExit()
+    {
+        if (_exitAt >= 0) return;
+        DismissBubble(_clock.Elapsed.TotalSeconds);
+        _scene.Leave();
+        _exitAt = _clock.Elapsed.TotalSeconds;
+        _dirty = true;
+    }
+
     private void Update(double t, double dt)
     {
+        if (_exitAt >= 0 && (_scene.Left || t - _exitAt > ExitTimeout))
+        {
+            DestroyWindow(_hwnd);
+            return;
+        }
         if (_scene.Field == null) return;
 
         var cursor = ReadCursor();
@@ -505,7 +523,7 @@ internal sealed partial class ToyWindow : IDisposable
         DestroyMenu(menu); // also destroys the submenus
         UpdateClickThrough(ReadCursor());   // the cursor has likely left the shape while the menu was open
 
-        if (cmd == MenuExit) DestroyWindow(_hwnd);
+        if (cmd == MenuExit) BeginExit();
         else if (cmd == MenuHelp) ShowHelp();
         else if (OnUpdateMenu(cmd)) { }
         else if (OnStartupMenu(cmd)) { }

@@ -42,6 +42,8 @@ public sealed partial class ToyScene
     // somewhere else a few seconds later.
     private const float VanishChance = 0.4f;
     private const double FadeStart = 1.0, FadeTime = 1.0;   // after shattering: rest, then fade
+    private double _fadeStart = FadeStart;                  // shorter when leaving for good
+    private bool _leaving;                              // exiting: break, fade away, never come back
     private const double GoneMin = 3, GoneMax = 12;         // seconds unseen before turning up again
     private bool _vanishing;                            // this break ends in a fade and a reappearance
     private double _reappearAt;                         // state time of the reappearance
@@ -221,6 +223,9 @@ public sealed partial class ToyScene
 
     /// <summary>Faded away after shattering, waiting to reappear: nothing to draw.</summary>
     private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
+
+    /// <summary>Leaving and fully faded: the window can close.</summary>
+    public bool Left => _leaving && Gone;
 
     public bool IsActive => !Gone && (
         !Calm || _act != IdleAct.None || _roamTarget != null || GlowFading ||
@@ -560,7 +565,7 @@ public sealed partial class ToyScene
             BeginReform();
         else if (State == ToyState.Shattered && _vanishing)
         {
-            _shardFade = 1 - (float)Math.Clamp((_stateTime - FadeStart) / FadeTime, 0, 1);
+            _shardFade = MathF.Min(_shardFade, 1 - (float)Math.Clamp((_stateTime - _fadeStart) / FadeTime, 0, 1));
             if (_stateTime >= _reappearAt) Reappear();
         }
         // Pieces fade in while they come together: flying in from nowhere, or a fading break pulled back.
@@ -601,6 +606,7 @@ public sealed partial class ToyScene
     /// </summary>
     public void Intro()
     {
+        if (_leaving) return;
         Interrupt();
         Vel = Vector2.Zero;
         W = Vector3.Zero;
@@ -630,6 +636,7 @@ public sealed partial class ToyScene
     /// </summary>
     private void BeginReform()
     {
+        if (_leaving) return;
         _vanishing = false;                             // pulled back before it could vanish
         _fadeInTime = 0.3f;
         var center = Vector2.Zero;
@@ -1324,6 +1331,7 @@ public sealed partial class ToyScene
         _flash = 1;
         _level = 0; // the liquid is gone with the glass; it refills once whole again
         _vanishing = _rng.NextDouble() < VanishChance;
+        _fadeStart = FadeStart;
         if (_vanishing) _reappearAt = FadeStart + FadeTime + Rand((float)GoneMin, (float)GoneMax);
 
         var q = DisplayQ;
@@ -1389,9 +1397,36 @@ public sealed partial class ToyScene
         else StartAct(IdleAct.Hop);
     }
 
+    /// <summary>
+    /// Exit: burst apart and fade away for good (<see cref="Left"/> turns true once nothing is visible).
+    /// A shape already in pieces or still assembling just scatters from where its pieces are.
+    /// </summary>
+    public void Leave()
+    {
+        if (_leaving) return;
+        if (State == ToyState.Intact) Shatter(Vector2.Zero, 500);
+        else
+        {
+            Interrupt();
+            foreach (var s in _shards)
+            {
+                var outward = new Vector3(s.Pos.X - P.X, s.Pos.Y - P.Y, s.Pos.Z);
+                if (outward.LengthSquared() < 1) outward = new Vector3(Rand(-1, 1), Rand(-1, 1), 0);
+                s.Vel = Vector3.Normalize(outward) * Rand(150, 350);
+                s.Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 14);
+            }
+            SetState(ToyState.Shattered);
+        }
+        _leaving = true;
+        _vanishing = true;
+        _fadeStart = 0.4;
+        _reappearAt = double.MaxValue;
+    }
+
     /// <summary>A click: knock the shape away from the click point.</summary>
     public void Poke(Vector2 at)
     {
+        if (_leaving) return;
         if (State != ToyState.Intact)
         {
             // Clicking a broken shape pulls it back together; don't restart a reform in progress.
