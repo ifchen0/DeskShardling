@@ -1,3 +1,4 @@
+using System.Numerics;
 using static DeskShardling.Win32;
 
 namespace DeskShardling;
@@ -17,6 +18,12 @@ internal sealed partial class ToyWindow
     private bool _reportCheck;                          // "Check for updates" was picked: say the result
     private bool _oldCleaned;
     private Task<string?>? _install;
+    private float _installProgress;                     // written by the download's worker thread
+    private double _launchBy = -1;                      // installed: start the new exe once filled, or by this time
+    private bool _justUpdated;                          // this run follows an update: say so once settled
+
+    /// <summary>Where to assemble at start (the previous version's spot after an update), if not the usual place.</summary>
+    public Vector2? StartAt { get; init; }
 
     /// <summary>About once a second.</summary>
     private void UpdatesTick(double t)
@@ -44,16 +51,41 @@ internal sealed partial class ToyWindow
             RememberNotified(rel);
         }
 
+        if (_justUpdated && t > 2.5)                    // after the entrance
+        {
+            _justUpdated = false;
+            ShowQuote(new Quote($"Now on version {Updater.Current}.", "Update"), t);
+        }
+    }
+
+    /// <summary>
+    /// Every frame while updating: the water follows the download; once the new exe is in place and the
+    /// water is full, start it and leave (it assembles where this one broke apart).
+    /// </summary>
+    private void UpdateInstall(double t)
+    {
+        if (_install == null && _launchBy < 0) return;
+        _scene.SetProgress(Volatile.Read(ref _installProgress));
         if (_install is { IsCompleted: true } done)
         {
             _install = null;
-            if (done.Result == null) DestroyWindow(_hwnd);  // the new version is up: step down
-            else
-            {
-                ShowQuote(new Quote($"Update failed: {done.Result}. Opening the download page.", "Update"), t);
-                Updater.OpenReleasesPage();
-            }
+            if (done.Result == null) _launchBy = t + 4;
+            else UpdateFailed(done.Result, t);
         }
+        if (_launchBy >= 0 && (_scene.WorkFilled || t >= _launchBy))
+        {
+            _launchBy = -1;
+            var p = _scene.P;
+            if (Updater.Launch(FormattableString.Invariant($"--updated {p.X:R} {p.Y:R}")) is { } err) UpdateFailed(err, t);
+            else BeginExit();                           // the new version is up: step down
+        }
+    }
+
+    private void UpdateFailed(string why, double t)
+    {
+        _scene.EndWork();
+        ShowQuote(new Quote($"Update failed: {why}. Opening the download page.", "Update"), t);
+        Updater.OpenReleasesPage();
     }
 
     private void RememberNotified(Release r)
@@ -65,7 +97,7 @@ internal sealed partial class ToyWindow
     private void AddUpdateMenu(IntPtr menu)
     {
         if (_updater.Available is { } r)
-            AppendMenu(menu, MF_STRING | (_install != null ? MF_GRAYED : 0), MenuUpdate,
+            AppendMenu(menu, MF_STRING | (_install != null || _launchBy >= 0 ? MF_GRAYED : 0), MenuUpdate,
                        Updater.CanInstall ? $"Update to {r.Version}" : $"Get version {r.Version}...");
         AppendMenu(menu, MF_STRING | (_updater.Checking ? MF_GRAYED : 0), MenuCheckUpdates, "Check for updates");
     }
@@ -86,7 +118,9 @@ internal sealed partial class ToyWindow
                     return true;
                 }
                 ShowQuote(new Quote($"Downloading version {r.Version}...", "Update"), t);
-                _install = Updater.InstallAsync(r);
+                _installProgress = 0;
+                _scene.BeginWork();
+                _install = Updater.InstallAsync(r, p => Volatile.Write(ref _installProgress, p));
                 return true;
         }
         return false;

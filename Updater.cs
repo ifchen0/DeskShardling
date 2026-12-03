@@ -92,10 +92,11 @@ internal sealed class Updater
     }
 
     /// <summary>
-    /// Download <paramref name="release"/>, put it in place of this exe and start it. Returns null once
-    /// the new version is running (the caller should exit), or why it couldn't (nothing is left changed).
+    /// Download <paramref name="release"/> and put it in place of this exe, reporting the download's
+    /// progress (0..1, from a worker thread) to <paramref name="progress"/>. Returns null once the new
+    /// exe is in place (then call <see cref="Launch"/>), or why it couldn't (nothing is left changed).
     /// </summary>
-    public static async Task<string?> InstallAsync(Release release)
+    public static async Task<string?> InstallAsync(Release release, Action<float>? progress = null)
     {
         if (!CanInstall || Environment.ProcessPath is not { } exe) return "this copy can't update itself";
         string dir = Path.GetDirectoryName(exe)!;
@@ -103,8 +104,8 @@ internal sealed class Updater
         string old = Path.Combine(dir, "DeskShardling.old.exe");
         try
         {
-            byte[] zip = await Http.GetByteArrayAsync(release.ZipUrl);
-            using (var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read))
+            var zip = await DownloadAsync(release.ZipUrl, progress);
+            using (var archive = new ZipArchive(zip, ZipArchiveMode.Read))
             {
                 var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals("DeskShardling.exe", StringComparison.OrdinalIgnoreCase))
                             ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
@@ -116,27 +117,78 @@ internal sealed class Updater
             // Swap: this exe steps aside (allowed while running), the new one takes its name.
             if (File.Exists(old)) File.Delete(old);
             File.Move(exe, old);
-            try
-            {
-                File.Move(fresh, exe);
-                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = dir });
-            }
+            try { File.Move(fresh, exe); }
             catch
             {
-                // Put things back as they were.
-                if (File.Exists(exe)) File.Delete(exe);
-                File.Move(old, exe);
+                File.Move(old, exe);                    // put things back as they were
                 throw;
             }
             return null;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException
                                   or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
             try { if (File.Exists(fresh)) File.Delete(fresh); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             return e is UnauthorizedAccessException ? "no permission to write next to the program" : e.Message;
         }
     }
+
+    /// <summary>
+    /// The zip in memory, reading it in chunks so progress can be shown. The client's timeout only covers
+    /// the response headers here, so the body gets its own.
+    /// </summary>
+    private static async Task<MemoryStream> DownloadAsync(string url, Action<float>? progress)
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel.Token);
+        resp.EnsureSuccessStatusCode();
+        long total = resp.Content.Headers.ContentLength ?? 0;
+        var buf = new MemoryStream(total is > 0 and < int.MaxValue ? (int)total : 0);
+        await using var net = await resp.Content.ReadAsStreamAsync(cancel.Token);
+        var chunk = new byte[81920];
+        int n;
+        while ((n = await net.ReadAsync(chunk, cancel.Token)) > 0)
+        {
+            buf.Write(chunk, 0, n);
+            if (total > 0) progress?.Invoke(MathF.Min(1, (float)buf.Length / total));
+        }
+        progress?.Invoke(1);
+        buf.Position = 0;
+        return buf;
+    }
+
+    /// <summary>
+    /// Start the exe <see cref="InstallAsync"/> put in place, with <paramref name="args"/>. Null once it
+    /// is running (the caller should exit); otherwise the previous exe is put back and the reason returned.
+    /// </summary>
+    public static string? Launch(string args)
+    {
+        if (Environment.ProcessPath is not { } exe) return "this copy can't update itself";
+        string dir = Path.GetDirectoryName(exe)!;
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir });
+            return null;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            try
+            {
+                string old = Path.Combine(dir, "DeskShardling.old.exe");
+                if (File.Exists(old))
+                {
+                    File.Delete(exe);
+                    File.Move(old, exe);
+                }
+            }
+            catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
+            return e.Message;
+        }
+    }
+
+    /// <summary>Whether this run follows an update: the previous exe is still beside this one, not yet cleaned up.</summary>
+    public static bool JustUpdated =>
+        Environment.ProcessPath is { } exe && File.Exists(Path.Combine(Path.GetDirectoryName(exe)!, "DeskShardling.old.exe"));
 
     /// <summary>A plausible Windows program: starts with "MZ" and isn't tiny.</summary>
     private static bool LooksLikeExe(string path)

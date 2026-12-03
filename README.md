@@ -62,7 +62,8 @@ Run key; if the exe is moved, the moved copy takes over on its next start).
 A minute after start and then twice a day it reads the latest release on GitHub (nothing else is
 sent or downloaded). A newer version is mentioned once in a speech bubble and offered in the menu
 (*Update to x.y.z*); picking it downloads the zip, swaps the exe (the old one is renamed aside and
-deleted on the next start) and restarts. If that fails, for example without write access to the
+deleted on the next start) and restarts. Meanwhile the water drains and refills with the download;
+once full, the old copy breaks apart and the new one assembles in its place. If that fails, for example without write access to the
 folder, it opens the download page instead. *Check for updates* asks right away. Turn checks off
 with `"CheckForUpdates": false` in the settings.
 

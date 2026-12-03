@@ -532,6 +532,7 @@ public sealed partial class ToyScene
                 look = (at - P) / dist * (Edge * 0.12f * MathF.Min(1, dist / BodyRadius));
         }
         if (_nod > 0.02f) look = new Vector2(look.X * 0.5f, Edge * 0.12f);
+        if (_working && Calm) look = new Vector2(0, Edge * 0.12f);   // watching the level rise
         if (Vector2.DistanceSquared(look, _eyeLookTarget) > GazeStep * GazeStep || look == Vector2.Zero) _eyeLookTarget = look;
         _eyeLook += (_eyeLookTarget - _eyeLook) * (1 - MathF.Exp(-10f * dt));
         if (Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) <= 0.01f) _eyeLook = _eyeLookTarget;

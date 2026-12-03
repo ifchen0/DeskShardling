@@ -30,7 +30,13 @@ internal static class Program
             File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
             return 0;
         }
-        using var w = new ToyWindow();
+        // Started by the previous version's update: assemble where that one broke apart.
+        Vector2? at = null;
+        if (args.Length >= 3 && args[0] == "--updated" &&
+            float.TryParse(args[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float x) &&
+            float.TryParse(args[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float y))
+            at = new Vector2(x, y);
+        using var w = new ToyWindow { StartAt = at };
         return w.Run();
     }
 }
@@ -148,6 +154,12 @@ internal sealed partial class ToyWindow : IDisposable
     {
         BuildField();
         ResetPosition();
+        if (StartAt is { } at && _scene.Field != null)
+        {
+            _scene.P = _scene.Field.Confine(at, _scene.BodyRadius).p;
+            _scene.Intro();
+        }
+        _justUpdated = Updater.JustUpdated;             // before the old exe is cleaned up
         ShowWindow(_hwnd, SW_SHOWNA);
 
         while (!_quit)
@@ -212,6 +224,7 @@ internal sealed partial class ToyWindow : IDisposable
             DestroyWindow(_hwnd);
             return;
         }
+        UpdateInstall(t);
         if (_scene.Field == null) return;
 
         var cursor = ReadCursor();

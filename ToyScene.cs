@@ -244,8 +244,32 @@ public sealed partial class ToyScene
 
     private bool GlowFading => _glow != _glowTarget;
 
-    /// <summary>Set the liquid level from memory load (0..1), in 1% steps.</summary>
-    public void SetMemoryLoad(float load) => _levelTarget = MathF.Round(Math.Clamp(load, 0, 1) * 100) / 100;
+    /// <summary>Set the liquid level from memory load (0..1), in 1% steps. Ignored while updating.</summary>
+    public void SetMemoryLoad(float load)
+    {
+        if (!_working) _levelTarget = MathF.Round(Math.Clamp(load, 0, 1) * 100) / 100;
+    }
+
+    // Updating: the liquid drains, then fills with the download's progress instead of memory load;
+    // no tricks or trips meanwhile, and the eyes watch the level.
+    private bool _working, _drained;
+    private float _progress;
+
+    public void BeginWork()
+    {
+        Interrupt();
+        _working = true;
+        _drained = false;
+        _progress = 0;
+    }
+
+    public void SetProgress(float p) => _progress = Math.Clamp(p, 0, 1);
+
+    /// <summary>The update didn't go through: back to showing memory load (from its next reading).</summary>
+    public void EndWork() => _working = false;
+
+    /// <summary>Drained and filled up again to the full download.</summary>
+    public bool WorkFilled => _working && _drained && _progress >= 1 && _level >= 0.99f;
 
     /// <summary>Fill to <paramref name="level"/> at once, skipping the fade (for still renders).</summary>
     public void SetLevelNow(float level) => _level = _levelTarget = Math.Clamp(level, 0, 1);
@@ -442,7 +466,7 @@ public sealed partial class ToyScene
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
         Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None &&
-        _sleep == 0 && !_sleepWanted;
+        _sleep == 0 && !_sleepWanted && !_working;
 
     /// <summary>The user has been idle long enough that the toy may doze off; false wakes it.</summary>
     public void SetUserAway(bool away)
@@ -524,6 +548,11 @@ public sealed partial class ToyScene
         {
             _glow += (_glowTarget - _glow) * (1 - MathF.Exp(-6f * dt));
             if (MathF.Abs(_glowTarget - _glow) < 0.005f) _glow = _glowTarget;
+        }
+        if (_working)
+        {
+            if (!_drained && _level <= 0.01f) _drained = true;
+            _levelTarget = _drained ? _progress : 0;
         }
         // The liquid only fills while whole, so it visibly refills after reassembling.
         if (LevelMoving && State == ToyState.Intact)
@@ -700,7 +729,7 @@ public sealed partial class ToyScene
         if (_act == IdleAct.None)
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
-            if (_roamTarget != null || _sleep > 0 || _sleepWanted) return; // no tricks while travelling or dozing
+            if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working) return; // no tricks while travelling, dozing or updating
             _idleWait -= dt * (0.6 + 1.4 * _boredom); // bored: tricks come sooner
             if (_idleWait <= 0)
             {
