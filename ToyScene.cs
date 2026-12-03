@@ -126,9 +126,9 @@ public sealed partial class ToyScene
     private double _settledTime, _time;
     private List<Rect>? _settleRectsOnArrival;
 
-    // Load glow: a soft yellow halo whose strength follows how busy the machine is (CPU or GPU).
+    // Load glow: a soft amber halo (pale yellow vanished on white backgrounds) whose strength follows how busy the machine is (CPU or GPU).
     private const float GlowRadius = Radius * 1.6f;
-    private static readonly Rgb GlowColor = new(255, 225, 90);
+    private static readonly Rgb GlowColor = new(255, 140, 20);
     private const float GlowAlpha = 150 / 255f;          // center opacity at full strength
     private float _glow, _glowTarget;                   // current / target strength, 0..1
 

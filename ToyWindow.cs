@@ -541,7 +541,7 @@ internal sealed partial class ToyWindow : IDisposable
         "  \u2022 Lost it? Shake the mouse hard and it comes to the cursor.\n" +
         "\n" +
         "What it shows\n" +
-        "  \u2022 Yellow glow: how busy the CPU or GPU is.\n" +
+        "  \u2022 Amber glow: how busy the CPU or GPU is.\n" +
         "  \u2022 Liquid level: memory in use (colour: right-click > Water colour).\n" +
         "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, and closes them asleep.\n" +
         "\n" +
