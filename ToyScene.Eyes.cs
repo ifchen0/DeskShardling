@@ -41,7 +41,7 @@ public sealed partial class ToyScene
         return Vector3.Transform(u, RestQ).X >= 0 ? u : -u;
     }
 
-    private float _peekWait = 20;                       // seconds to the next look at the cursor
+    private float _peekWait = 20;                       // seconds to the next look at the cursor or elsewhere
     private double _faceCalm;                           // seconds calm, whole and not roaming
     private bool _turning;                              // righting itself or turning its heading this frame
 
@@ -157,7 +157,15 @@ public sealed partial class ToyScene
         if (awake && _glance <= 0 && (_peekWait -= dt) <= 0)
         {
             _peekWait = Rand(15, 40);
-            if (Cursor is { } c) { _glanceAt = c; _glance = GlanceTime; }
+            // Half the time a peek at the cursor, else a look off somewhere else (even with the cursor
+            // near), so it doesn't only ever stare at the cursor.
+            if (_rng.Next(2) == 0 && Cursor is { } c) { _glanceAt = c; _glance = GlanceTime; }
+            else
+            {
+                float a = Rand(0, MathF.Tau);
+                _glanceAt = P + new Vector2(MathF.Cos(a), MathF.Sin(a)) * Rand(LookRange * 0.8f, LookRange * 2);
+                _glance = Rand(1.2f, 2.5f);
+            }
         }
         if (!_haveHeading && _faceCalm >= FaceBackAfter)
         {
