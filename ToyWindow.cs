@@ -108,6 +108,7 @@ internal sealed partial class ToyWindow : IDisposable
             "DeskShardling", "DeskShardling", WS_POPUP, x, y, w, h, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
         // Layered + transparent is what lets clicks fall through to other apps; alpha stays opaque.
         SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
+        WTSRegisterSessionNotification(_hwnd, NOTIFY_FOR_THIS_SESSION); // unlock: see KeepOnTop
         _gfx = TryCreateGraphics();
         InitQuotes();
     }
@@ -231,6 +232,11 @@ internal sealed partial class ToyWindow : IDisposable
             if (_cpu.Average is { } load) _scene.SetLoad(MathF.Max(load, _gpuLoad));
             if (MemoryLoad.Read() is { } mem) _scene.SetMemoryLoad(mem);
             NoticeNewWindows();
+            if (t >= _topCheckAt)
+            {
+                _topCheckAt = t + TopCheckInterval;
+                KeepOnTop();
+            }
             QuotesTick(t);
             UpdatesTick(t);
             if (t >= _sizeSaveAt)
@@ -323,9 +329,46 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_SETTINGCHANGE:
                 if (wParam.ToInt64() == SPI_SETWORKAREA) OnDisplaysChanged(); // taskbar moved or resized
                 break;
-            case WM_DESTROY: PostQuitMessage(0); return IntPtr.Zero;
+            case WM_WTSSESSION_CHANGE:
+                if (wParam.ToInt64() is WTS_SESSION_UNLOCK or WTS_CONSOLE_CONNECT) TopCheckSoon();
+                break;
+            case WM_POWERBROADCAST:
+                if (wParam.ToInt64() == PBT_APMRESUMEAUTOMATIC) TopCheckSoon();
+                break;
+            case WM_DESTROY:
+                WTSUnRegisterSessionNotification(_hwnd);
+                PostQuitMessage(0);
+                return IntPtr.Zero;
         }
         return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    private double _topCheckAt;
+    private const double TopCheckInterval = 10;         // seconds between checks that it still floats on top
+    private const double TopCheckDelay = 2;             // after unlock/resume/display change: Windows may still be rearranging
+
+    /// <summary>
+    /// Put the window back in the topmost band if it has dropped out of it. After unlock, resume or a
+    /// monitor coming back, Windows can leave it among normal windows with WS_EX_TOPMOST still set,
+    /// so the style bit can't be trusted: it is demoted if any window above it is not topmost.
+    /// </summary>
+    private void KeepOnTop()
+    {
+        var h = _hwnd;
+        for (int i = 0; i < 1000; i++)                  // bounded: the z-order can change while walking it
+        {
+            h = GetWindow(h, GW_HWNDPREV);
+            if (h == IntPtr.Zero) return;               // reached the top: every window above is topmost
+            if ((GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64() & WS_EX_TOPMOST) == 0) break;
+        }
+        SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    /// <summary>Check now and once more shortly, for a rearrangement that lands after the event.</summary>
+    private void TopCheckSoon()
+    {
+        KeepOnTop();
+        _topCheckAt = _clock.Elapsed.TotalSeconds + TopCheckDelay;
     }
 
     private double _sizeSaveAt = double.PositiveInfinity;
@@ -491,6 +534,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (_scene.Field != null) _scene.P = _scene.Field.Confine(_scene.P, _scene.BodyRadius).p;
         _gfx?.ReleaseWide();                    // its size no longer matches
         _wasActive = _dirty = true;
+        TopCheckSoon();
     }
 
     // Monitor work areas in scene DIPs.
@@ -938,7 +982,12 @@ internal static class Win32
     public const long SPI_SETWORKAREA = 0x2F;
     public const uint MF_STRING = 0, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
     public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
-    public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+    public static readonly IntPtr HWND_TOPMOST = new(-1);
+    public const uint GW_HWNDPREV = 3;
+    public const uint WM_WTSSESSION_CHANGE = 0x2B1, WM_POWERBROADCAST = 0x218;
+    public const long WTS_CONSOLE_CONNECT = 0x1, WTS_SESSION_UNLOCK = 0x8, PBT_APMRESUMEAUTOMATIC = 0x12;
+    public const int NOTIFY_FOR_THIS_SESSION = 0;
     public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
 
     public delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -973,6 +1022,9 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
     [DllImport("user32.dll")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("wtsapi32.dll")] public static extern bool WTSRegisterSessionNotification(IntPtr h, int flags);
+    [DllImport("wtsapi32.dll")] public static extern bool WTSUnRegisterSessionNotification(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
