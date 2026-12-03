@@ -1,6 +1,6 @@
 # DeskShardling
 
-<img src="assets/icon.png" width="128" alt="The glass cube, half filled with blue liquid">
+<img src="assets/icon.png" width="128" alt="The glass cube with two eyes, half filled with blue liquid">
 
 A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 (3D triangles, rotated and projected each frame, rendered as vector polygons; no bitmaps).
