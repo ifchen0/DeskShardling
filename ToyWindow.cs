@@ -312,15 +312,19 @@ internal sealed partial class ToyWindow : IDisposable
         switch (msg)
         {
             case WM_MOUSEACTIVATE: return new IntPtr(MA_NOACTIVATE); // never steal focus from the app in use
+            // The window spans the whole desktop and only stops letting clicks through while the cursor
+            // is over the shape. That state can be stale (the loop was held up, say by the context menu),
+            // so a click that lands off the shape is ignored rather than grabbing it from afar.
             case WM_LBUTTONDOWN:
                 var p = FromClient(lParam);
-                if (BubbleHit(p) && !_scene.HitTest(p)) DismissBubble(_clock.Elapsed.TotalSeconds); // click the bubble away
-                else OnDown(p, doubleClick: false);
+                if (_scene.HitTest(p)) OnDown(p, doubleClick: false);
+                else if (BubbleHit(p)) DismissBubble(_clock.Elapsed.TotalSeconds); // click the bubble away
                 return IntPtr.Zero;
             case WM_LBUTTONDBLCLK:
                 var q = FromClient(lParam);
-                if (BubbleHit(q) && !_scene.HitTest(q)) DismissBubble(_clock.Elapsed.TotalSeconds);
-                else OnDown(q, doubleClick: true);
+                // The second click of a double-click on the shape counts even if it lands just off it.
+                if (_scene.HitTest(q) || _pendingPoke != null) OnDown(q, doubleClick: true);
+                else if (BubbleHit(q)) DismissBubble(_clock.Elapsed.TotalSeconds);
                 return IntPtr.Zero;
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
             case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
@@ -492,6 +496,7 @@ internal sealed partial class ToyWindow : IDisposable
         int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, _hwnd, IntPtr.Zero);
         PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
         DestroyMenu(menu); // also destroys the submenus
+        UpdateClickThrough(ReadCursor());   // the cursor has likely left the shape while the menu was open
 
         if (cmd == MenuExit) DestroyWindow(_hwnd);
         else if (cmd == MenuHelp) ShowHelp();
