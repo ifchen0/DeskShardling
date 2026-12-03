@@ -16,3 +16,28 @@ public readonly record struct Int32Rect(int X, int Y, int Width, int Height);
 
 /// <summary>Opaque colour, 0..255 per channel.</summary>
 public readonly record struct Rgb(byte R, byte G, byte B);
+
+public static class Hull
+{
+    /// <summary>Convex hull of points (x, y; z ignored), counter-clockwise, by monotone chain.</summary>
+    public static List<System.Numerics.Vector2> Of(IEnumerable<System.Numerics.Vector3> points)
+    {
+        var p = points.Select(v => new System.Numerics.Vector2(v.X, v.Y))
+                      .OrderBy(v => v.X).ThenBy(v => v.Y).ToList();
+        if (p.Count < 3) return p;
+        static float Cross(System.Numerics.Vector2 o, System.Numerics.Vector2 a, System.Numerics.Vector2 b) =>
+            (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        var h = new List<System.Numerics.Vector2>(p.Count + 1);
+        foreach (var pass in new[] { p, Enumerable.Reverse(p).ToList() })
+        {
+            int start = h.Count;
+            foreach (var v in pass)
+            {
+                while (h.Count >= start + 2 && Cross(h[^2], h[^1], v) <= 0) h.RemoveAt(h.Count - 1);
+                h.Add(v);
+            }
+            h.RemoveAt(h.Count - 1);                    // the last point starts the other chain
+        }
+        return h;
+    }
+}

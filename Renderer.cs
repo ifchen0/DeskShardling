@@ -66,6 +66,34 @@ public sealed class Renderer : IDisposable
         else _rt.DrawLine(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y), Brush(c, alpha), width);
     }
 
+    private static readonly Rgb ShadowColor = new(0, 0, 0);
+
+    // Rim strokes around the outline: widest and faintest first, so the shadow fades outward.
+    private static readonly (float Width, float Alpha)[] RimStrokes = { (7f, 0.14f), (4.5f, 0.18f), (2.4f, 0.24f) };
+
+    /// <summary>
+    /// A soft dark rim along a closed outline, so the white lines still read on a light background
+    /// (on a dark one it doesn't show). <paramref name="scale"/> widens the strokes.
+    /// </summary>
+    public void Rim(IReadOnlyList<Vector2> outline, float scale, float alpha)
+    {
+        if (outline.Count < 3) return;
+        using var geo = _factory.CreatePathGeometry();
+        using (var sink = geo.Open())
+        {
+            sink.BeginFigure(outline[0], FigureBegin.Hollow);
+            for (int i = 1; i < outline.Count; i++) sink.AddLine(outline[i]);
+            sink.EndFigure(FigureEnd.Closed);
+            sink.Close();
+        }
+        foreach (var (w, a) in RimStrokes)
+            _rt.DrawGeometry(geo, Brush(ShadowColor, a * alpha), w * scale, _roundJoins);
+    }
+
+    /// <summary>A dark round-capped underlay for a line, <paramref name="pad"/> wider on each side.</summary>
+    public void LineShadow(Vector3 a, Vector3 b, float alpha, float width, float pad) =>
+        _rt.DrawLine(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y), Brush(ShadowColor, alpha), width + 2 * pad, _roundCaps);
+
     public void FillRoundedRect(Vector2 topLeft, Vector2 size, float radius, Rgb c, float alpha = 1) =>
         _rt.FillRoundedRectangle(Rounded(topLeft, size, radius), Brush(c, alpha));
 

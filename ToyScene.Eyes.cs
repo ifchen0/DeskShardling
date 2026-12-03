@@ -567,26 +567,30 @@ public sealed partial class ToyScene
         float sep = Edge * 0.2f, hgt = Edge * 0.34f, y0 = -Edge * 0.05f, lw = Edge * 0.095f * s;
         var white = new Rgb(255, 255, 255);
 
+        var strokes = new List<(Vector3 A, Vector3 B)>(4);
         foreach (int side in new[] { -1, 1 })
         {
             float cx = side * sep + gx, cy = y0 + gy;
             Vector3 V(float x, float y) => Pt(cx + x, cy + y);
             if (_sleep > 0.4f)
-                r.Line(V(-hgt * 0.38f, hgt * 0.2f), V(hgt * 0.38f, hgt * 0.2f), white, alpha, lw, true);   // closed
+                strokes.Add((V(-hgt * 0.38f, hgt * 0.2f), V(hgt * 0.38f, hgt * 0.2f)));                // closed
             else if (_ouch > 0)
             {
-                float k = hgt * 0.4f;                                                                     // > <
-                r.Line(V(side * k, -k), V(-side * k * 0.25f, 0), white, alpha, lw, true);
-                r.Line(V(-side * k * 0.25f, 0), V(side * k, k), white, alpha, lw, true);
+                float k = hgt * 0.4f;                                                                   // > <
+                strokes.Add((V(side * k, -k), V(-side * k * 0.25f, 0)));
+                strokes.Add((V(-side * k * 0.25f, 0), V(side * k, k)));
             }
             else
             {
                 float open = _wide > 0 ? 1.3f : 1f;
                 if (_blink >= 0) open *= 1 - 0.85f * MathF.Sin(MathF.PI * _blink / BlinkTime);
                 float half = hgt / 2 * open;
-                if (half < lw * 0.3f) r.Line(V(-hgt * 0.16f, 0), V(hgt * 0.16f, 0), white, alpha, lw, true); // shut: a dash
-                else r.Line(V(0, -half), V(0, half), white, alpha, lw, true);
+                if (half < lw * 0.3f) strokes.Add((V(-hgt * 0.16f, 0), V(hgt * 0.16f, 0)));            // shut: a dash
+                else strokes.Add((V(0, -half), V(0, half)));
             }
         }
+        // A dark edge under the white strokes, so they read on light glass over a light background.
+        foreach (var (a, b) in strokes) r.LineShadow(a, b, alpha * 0.45f, lw, 1.5f * MathF.Sqrt(s));
+        foreach (var (a, b) in strokes) r.Line(a, b, white, alpha, lw, true);
     }
 }

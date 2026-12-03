@@ -1499,8 +1499,15 @@ public sealed partial class ToyScene
             polys = polys.Select(t => (t.s, t.w.Select(Shape).ToArray(), t.n, t.z)).ToList();
             liquid = liquid.Select(l => (l.Pts.Select(Shape).ToArray(), l.N, l.Cap)).ToList();
         }
+        var drawn = polys.ToList();
 
-        foreach (var (s, w, n, _) in polys)
+        // A soft dark rim around the outline, under the glass. The pieces get a thinner, fainter one:
+        // so many small outlines at full strength turn into dark clutter, and none at all would make
+        // the shape visibly change look the moment it breaks.
+        if (broken) foreach (var t in drawn) r.Rim(Hull.Of(t.w), lineScale * ShardRimWidth, ShardRimAlpha);
+        else r.Rim(Hull.Of(drawn.SelectMany(t => t.w)), lineScale, 1);
+
+        foreach (var (s, w, n, _) in drawn)
         {
             bool front = n.Z > 0;
             if (front && !liquidDrawn)
@@ -1536,6 +1543,7 @@ public sealed partial class ToyScene
     }
 
     private static readonly Rgb White = new(255, 255, 255);
+    private const float ShardRimWidth = 0.6f, ShardRimAlpha = 0.4f;   // the pieces' rim, relative to the whole shape's
 
     /// <summary>Each drop is a short round-capped streak along its motion, fading at the end of its life.</summary>
     private void DrawDrops(Renderer r)
