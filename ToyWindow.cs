@@ -41,7 +41,8 @@ internal static class Program
 /// the GPU (no per-frame copy back to memory as with layered windows). While whole, the shape is drawn
 /// into a small swap chain moved by the visual's offset; while pieces fly, into one covering the screen.
 /// The window catches the mouse only while the cursor is over the shape.
-/// Scene coordinates are DIPs from the virtual screen's top-left (the app is system-DPI aware).
+/// Scene coordinates are DIPs from the virtual screen's top-left, one scale (system DPI) on every monitor;
+/// the app is per-monitor DPI aware so all Win32 coordinates are physical pixels.
 /// </summary>
 internal sealed partial class ToyWindow : IDisposable
 {
@@ -331,6 +332,7 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_RBUTTONUP: ShowMenu(); return IntPtr.Zero;
             case WM_MOUSEWHEEL: OnWheel(wParam, lParam); return IntPtr.Zero;
             case WM_DISPLAYCHANGE: OnDisplaysChanged(); return IntPtr.Zero;
+            case WM_DPICHANGED: OnDisplaysChanged(); return IntPtr.Zero; // keep covering every monitor, ignore the suggested rect
             case WM_SETTINGCHANGE:
                 if (wParam.ToInt64() == SPI_SETWORKAREA) OnDisplaysChanged(); // taskbar moved or resized
                 ApplyWater();                           // the accent colour may have changed (one registry read)
@@ -1004,7 +1006,7 @@ internal static class Win32
     public const long WTS_CONSOLE_CONNECT = 0x1, WTS_SESSION_UNLOCK = 0x8, PBT_APMRESUMEAUTOMATIC = 0x12;
     public const int NOTIFY_FOR_THIS_SESSION = 0;
     public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
-    public const uint WM_DWMCOLORIZATIONCOLORCHANGED = 0x320;
+    public const uint WM_DWMCOLORIZATIONCOLORCHANGED = 0x320, WM_DPICHANGED = 0x2E0;
     public const int CC_RGBINIT = 0x1, CC_FULLOPEN = 0x2, CC_ANYCOLOR = 0x100;
 
     [StructLayout(LayoutKind.Sequential)]
