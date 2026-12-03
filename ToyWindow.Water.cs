@@ -10,7 +10,7 @@ namespace DeskShardling;
 /// </summary>
 internal sealed partial class ToyWindow
 {
-    private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32;
+    private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33;
 
     // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
     private static readonly IntPtr CustomSwatches = NewSwatches();
@@ -30,6 +30,8 @@ internal sealed partial class ToyWindow
         AppendMenu(sub, MF_STRING | (w == Settings.DefaultWater ? MF_CHECKED : 0), MenuWaterDefault, "Blue (default)");
         AppendMenu(sub, MF_STRING | (w == Settings.AccentWater ? MF_CHECKED : 0), MenuWaterAccent, "Windows accent colour");
         AppendMenu(sub, MF_STRING | (custom ? MF_CHECKED : 0), MenuWaterCustom, custom ? $"Custom ({w})…" : "Custom…");
+        AppendMenu(sub, MF_SEPARATOR, 0, null);
+        AppendMenu(sub, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque");
         AppendMenu(menu, MF_POPUP, sub, "Water colour");
     }
 
@@ -43,6 +45,11 @@ internal sealed partial class ToyWindow
             case MenuWaterCustom:
                 ForceClickThrough();                    // the dialog is modal: don't block the rest of the screen
                 if (PickColour(_scene.WaterColor) is { } c) SetWater(Settings.ToHex(c));
+                return true;
+            case MenuWaterOpaque:
+                _settings.OpaqueWater = !_settings.OpaqueWater;
+                SaveSettings();
+                ApplyWater();
                 return true;
         }
         return false;
@@ -60,6 +67,7 @@ internal sealed partial class ToyWindow
     {
         var c = _settings.WaterColor == Settings.AccentWater ? AccentWater() ?? ToyScene.DefaultWater
               : Settings.ParseHex(_settings.WaterColor) ?? ToyScene.DefaultWater;
+        _scene.OpaqueWater = _settings.OpaqueWater;
         if (c == _scene.WaterColor) return;
         _scene.WaterColor = c;
         _wasActive = true;                              // repaint

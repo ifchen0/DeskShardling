@@ -26,6 +26,9 @@ public sealed class Settings
 
     public const string DefaultWater = "Default", AccentWater = "Accent";
 
+    /// <summary>Draw the liquid fully opaque instead of see-through.</summary>
+    public bool OpaqueWater { get; set; }
+
     /// <summary>The colour in <paramref name="s"/> if it is "#RRGGBB", else null.</summary>
     public static Rgb? ParseHex(string? s) =>
         s is { Length: 7 } && s[0] == '#' && int.TryParse(s.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out int v)
