@@ -83,7 +83,7 @@ public sealed partial class ToyScene
 
     // Idle behaviour: occasional small acts.
     // They are display-only offsets layered on top of the physics pose (P, Q).
-    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch }
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour }
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
 
     public Vector2? Cursor;           // cursor position in scene DIPs, null if unknown
@@ -96,6 +96,13 @@ public sealed partial class ToyScene
     private Vector2 _idleOff;
     private Quaternion _idleRot = Quaternion.Identity;
     private float _glint, _glintX;
+
+    // Recolour trick: a few hops, the water taking a new colour at each, then a shake back to its own.
+    private const double RecolourHop = 0.6, RecolourHold = 0.45, RecolourShake = 0.6;
+    private Rgb[] _recolours = Array.Empty<Rgb>();
+    private int _recolourLanded;                        // hops landed so far
+    private Rgb _tintWater;                             // the colour shown over WaterColor...
+    private float _tintAmt;                             // ...and how much (fades out if interrupted)
 
     // Roaming: once at rest, drift to a plain (single-colour, unchanging) spot, edges first.
     private const double RoamDelay = 3;                 // seconds at rest before looking for a spot
@@ -145,6 +152,27 @@ public sealed partial class ToyScene
     public Rgb WaterColor { get; set; } = DefaultWater;
     /// <summary>Draw the liquid (and its drops) fully opaque instead of see-through.</summary>
     public bool OpaqueWater { get; set; }
+
+    /// <summary>The colour the liquid shows now: its own, or a passing one from the recolour trick.</summary>
+    private Rgb ShownWater => _tintAmt <= 0 ? WaterColor : Lerp(WaterColor, _tintWater, _tintAmt);
+
+    private static Rgb Lerp(Rgb a, Rgb b, float k) => new(
+        (byte)MathF.Round(a.R + (b.R - a.R) * k),
+        (byte)MathF.Round(a.G + (b.G - a.G) * k),
+        (byte)MathF.Round(a.B + (b.B - a.B) * k));
+
+    /// <summary>A colour from hue (degrees), saturation and value (0..1).</summary>
+    private static Rgb FromHsv(float h, float s, float v)
+    {
+        h = ((h % 360) + 360) % 360 / 60;
+        float c = v * s, x = c * (1 - MathF.Abs(h % 2 - 1)), m = v - c;
+        var (r, g, b) = (int)h switch
+        {
+            0 => (c, x, 0f), 1 => (x, c, 0f), 2 => (0f, c, x),
+            3 => (0f, x, c), 4 => (x, 0f, c), _ => (c, 0f, x),
+        };
+        return new((byte)MathF.Round((r + m) * 255), (byte)MathF.Round((g + m) * 255), (byte)MathF.Round((b + m) * 255));
+    }
     private float _level, _levelTarget;                 // current / target fill fraction, 0..1
     private Vector2 _tilt, _tiltVel;                    // surface tilt: X toward +x, Y toward +z (viewer)
     private Vector2 _prevP, _prevV;
@@ -408,7 +436,7 @@ public sealed partial class ToyScene
     /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
     /// </summary>
     public bool FullRate =>
-        State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null || _act != IdleAct.None ||
+        State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null || _act != IdleAct.None || _tintAmt > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
@@ -668,6 +696,7 @@ public sealed partial class ToyScene
 
     private void UpdateIdle(double dt)
     {
+        if (_act != IdleAct.Recolour && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
         if (_act == IdleAct.None)
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
@@ -675,7 +704,9 @@ public sealed partial class ToyScene
             _idleWait -= dt * (0.6 + 1.4 * _boredom); // bored: tricks come sooner
             if (_idleWait <= 0)
             {
-                if (_rng.Next(5) == 0) TossDie();       // as likely as each of the four acts
+                int pick = _rng.Next(6);                // the die and the recolour as likely as each of the four acts
+                if (pick == 0) TossDie();
+                else if (pick == 1) StartAct(IdleAct.Recolour);
                 else StartAct();
             }
             return;
@@ -692,24 +723,11 @@ public sealed partial class ToyScene
                 _idleRot = Quaternion.CreateFromAxisAngle(_spinAxis, 2 * MathF.PI * u * u * (3 - 2 * u));
                 break;
             case IdleAct.Hop:
-            {
-                // Crouch, spring up stretched, then come down stretched again; the landing squash
-                // comes from the spring when the act ends.
-                const float crouch = 0.2f;
-                if (u < crouch)
-                {
-                    float p = u / crouch;
-                    _idleOff = Vector2.Zero;
-                    _actSquash = 0.14f * MathF.Sin(MathF.PI * p) - 0.08f * Smooth(0.6f, 1, p);
-                }
-                else
-                {
-                    float q = (u - crouch) / (1 - crouch);
-                    _idleOff = new Vector2(0, -_hopHeight * 4 * q * (1 - q));
-                    _actSquash = -0.08f * MathF.Abs(1 - 2 * q);  // stretched while moving fast
-                }
+                HopPose(u, _hopHeight);
                 break;
-            }
+            case IdleAct.Recolour:
+                UpdateRecolour();
+                break;
             case IdleAct.Stretch:
                 // Waking up: stretch tall, hold it, then let go (the spring wobbles it back).
                 _actSquash = -0.18f * Smooth(0, 0.55f, u);
@@ -745,6 +763,20 @@ public sealed partial class ToyScene
             _hopHeight = Field == null ? 0 : MathF.Min(Edge * 1.3f * _size, P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top);
             if (_hopHeight < 4) _act = IdleAct.Spin; // no headroom under the top edge
         }
+        if (_act == IdleAct.Recolour)
+        {
+            // One to four new colours, each a fair way round the hue circle from the last.
+            _recolours = new Rgb[_rng.Next(1, 5)];
+            float hue = Rand(0, 360);
+            for (int i = 0; i < _recolours.Length; i++)
+            {
+                _recolours[i] = FromHsv(hue, Rand(0.75f, 1), 1);
+                hue += Rand(70, 290);
+            }
+            _recolourLanded = 0;
+            _hopHeight = Field == null ? 0 : MathF.Min(Edge * 0.6f * _size, P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top);
+            if (_hopHeight < 4) _hopHeight = 0;         // no headroom: bob in place
+        }
         if (_act == IdleAct.Spin)
             _spinAxis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-0.3f, 0.3f)) + new Vector3(0, 0.01f, 0));
 
@@ -754,8 +786,65 @@ public sealed partial class ToyScene
             IdleAct.Hop => 0.7,
             IdleAct.Stretch => 1.0,
             IdleAct.Shiver => 0.5,
+            IdleAct.Recolour => _recolours.Length * (RecolourHop + RecolourHold) + RecolourShake,
             _ => 0.8,
         };
+    }
+
+    /// <summary>
+    /// A hop at progress <paramref name="u"/>: crouch, spring up stretched, then come down stretched
+    /// again; the landing squash comes from the spring once the caller folds the shape back.
+    /// </summary>
+    private void HopPose(float u, float height)
+    {
+        const float crouch = 0.2f;
+        if (u < crouch)
+        {
+            float p = u / crouch;
+            _idleOff = Vector2.Zero;
+            _actSquash = 0.14f * MathF.Sin(MathF.PI * p) - 0.08f * Smooth(0.6f, 1, p);
+        }
+        else
+        {
+            float q = (u - crouch) / (1 - crouch);
+            _idleOff = new Vector2(0, -height * 4 * q * (1 - q));
+            _actSquash = -0.08f * MathF.Abs(1 - 2 * q);  // stretched while moving fast
+        }
+    }
+
+    /// <summary>
+    /// The recolour trick: hop, the water turning a new colour in the air; land and hold it a moment;
+    /// again for each colour; then a shake, the water going back to its own colour.
+    /// </summary>
+    private void UpdateRecolour()
+    {
+        const double step = RecolourHop + RecolourHold;
+        int n = _recolours.Length;
+        int i = (int)Math.Min(n, _actTime / step);
+        float s = (float)(_actTime - i * step);
+        _tintAmt = 1;
+        if (i < n)
+        {
+            float hop = (float)Math.Min(1, s / RecolourHop);
+            var from = i == 0 ? WaterColor : _recolours[i - 1];
+            _tintWater = Lerp(from, _recolours[i], Smooth(0.3f, 0.65f, hop));
+            if (hop < 1) HopPose(hop, _hopHeight);
+            else if (_recolourLanded <= i)
+            {
+                _recolourLanded = i + 1;
+                _idleOff = Vector2.Zero;
+                FoldActSquash();
+                _squashVel += 2.5f;                      // landing squash
+            }
+        }
+        else
+        {
+            float u = (float)Math.Min(1, s / RecolourShake);
+            _tintWater = Lerp(_recolours[n - 1], WaterColor, Smooth(0, 0.6f, u));
+            float wob = MathF.Sin(2 * MathF.PI * 12 * s) * (1 - u);
+            _idleOff = new Vector2(1.5f * wob, 0);
+            _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.12f * wob);
+        }
     }
 
     private void ClearIdleOffsets()
@@ -1573,7 +1662,7 @@ public sealed partial class ToyScene
             float fade = Math.Clamp((d.Life - d.Age) / 0.4f, 0, 1);
             var tail = d.Pos - d.Vel * 0.012f;
             // Match the liquid's front faces inside the cube, not a highlight.
-            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(WaterColor, 0.7f), (OpaqueWater ? 1 : 0.45f) * fade, d.R * 2, roundCaps: true);
+            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(ShownWater, 0.7f), (OpaqueWater ? 1 : 0.45f) * fade, d.R * 2, roundCaps: true);
         }
     }
 
@@ -1586,7 +1675,7 @@ public sealed partial class ToyScene
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 16) : 0;
             float alpha = OpaqueWater ? 1 : cap ? 0.5f + 0.3f * spec : front ? 0.35f + 0.15f * diffuse : 0.2f;
-            r.FillPolygon(pts, Shade(WaterColor, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec), alpha);
+            r.FillPolygon(pts, Shade(ShownWater, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec), alpha);
             if (cap) r.OutlinePolygon(pts, White, 0.55f, 0.6f);
         }
     }
