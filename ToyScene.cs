@@ -138,7 +138,9 @@ public sealed partial class ToyScene
     private const float SloshKick = 0.003f;             // tilt rate per DIP/s of velocity change
     private const float SloshDrag = 6f;                 // tilt force per rad/s of spin
     private const float MaxTilt = 0.9f;
-    private static readonly Rgb LiquidColor = new(60, 150, 255);
+    public static readonly Rgb DefaultWater = new(60, 150, 255);
+    /// <summary>The liquid's colour (and its drops'): the default blue, the Windows accent or the user's pick.</summary>
+    public Rgb WaterColor { get; set; } = DefaultWater;
     private float _level, _levelTarget;                 // current / target fill fraction, 0..1
     private Vector2 _tilt, _tiltVel;                    // surface tilt: X toward +x, Y toward +z (viewer)
     private Vector2 _prevP, _prevV;
@@ -1504,11 +1506,11 @@ public sealed partial class ToyScene
             float fade = Math.Clamp((d.Life - d.Age) / 0.4f, 0, 1);
             var tail = d.Pos - d.Vel * 0.012f;
             // Match the liquid's front faces inside the cube, not a highlight.
-            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(LiquidColor, 0.7f), 0.45f * fade, d.R * 2, roundCaps: true);
+            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(WaterColor, 0.7f), 0.45f * fade, d.R * 2, roundCaps: true);
         }
     }
 
-    private static void DrawLiquid(Renderer r, List<(Vector3[] Pts, Vector3 N, bool Cap)> liquid)
+    private void DrawLiquid(Renderer r, List<(Vector3[] Pts, Vector3 N, bool Cap)> liquid)
     {
         // Convex solid: back faces first, then front faces.
         foreach (var (pts, n, cap) in liquid.OrderBy(l => l.N.Z > 0))
@@ -1517,7 +1519,7 @@ public sealed partial class ToyScene
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 16) : 0;
             float alpha = cap ? 0.5f + 0.3f * spec : front ? 0.35f + 0.15f * diffuse : 0.2f;
-            r.FillPolygon(pts, Shade(LiquidColor, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec), alpha);
+            r.FillPolygon(pts, Shade(WaterColor, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec), alpha);
             if (cap) r.OutlinePolygon(pts, White, 0.55f, 0.6f);
         }
     }

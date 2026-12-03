@@ -46,6 +46,7 @@ internal sealed partial class ToyWindow
     {
         _quotes.SetSource(_settings.NotesFolder, _settings.Exclude);
         _scene.SetSize((float)_settings.Size);           // eases to an edited value
+        ApplyWater();
         ScheduleQuote(t, first: true);
     }
 
@@ -114,7 +115,7 @@ internal sealed partial class ToyWindow
     private void ShowQuote(Quote q, double t)
     {
         if (_gfx == null) return;
-        try { _bubbleSize = _gfx.StartBubble(q, _scene.Tint); }
+        try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor); }
         catch (SharpGenException) { return; }
         _scene.Speak();                                 // a little hop as it starts talking
         _bubble = q;

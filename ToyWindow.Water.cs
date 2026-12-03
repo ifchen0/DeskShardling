@@ -1,0 +1,107 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using static DeskShardling.Win32;
+
+namespace DeskShardling;
+
+/// <summary>
+/// Water colour: the default blue, the Windows accent colour (followed as it changes), or one picked
+/// in the standard colour dialog. Kept in the settings as "Default", "Accent" or "#RRGGBB".
+/// </summary>
+internal sealed partial class ToyWindow
+{
+    private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32;
+
+    // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
+    private static readonly IntPtr CustomSwatches = NewSwatches();
+
+    private static IntPtr NewSwatches()
+    {
+        var p = Marshal.AllocHGlobal(16 * sizeof(int));
+        for (int i = 0; i < 16; i++) Marshal.WriteInt32(p, i * sizeof(int), 0xFFFFFF);   // white
+        return p;
+    }
+
+    private void AddWaterMenu(IntPtr menu)
+    {
+        var sub = CreatePopupMenu();
+        string w = _settings.WaterColor;
+        bool custom = Settings.ParseHex(w) != null;
+        AppendMenu(sub, MF_STRING | (w == Settings.DefaultWater ? MF_CHECKED : 0), MenuWaterDefault, "Blue (default)");
+        AppendMenu(sub, MF_STRING | (w == Settings.AccentWater ? MF_CHECKED : 0), MenuWaterAccent, "Windows accent colour");
+        AppendMenu(sub, MF_STRING | (custom ? MF_CHECKED : 0), MenuWaterCustom, custom ? $"Custom ({w})…" : "Custom…");
+        AppendMenu(menu, MF_POPUP, sub, "Water colour");
+    }
+
+    /// <summary>Handle a water colour menu command; false if it isn't one.</summary>
+    private bool OnWaterMenu(int cmd)
+    {
+        switch (cmd)
+        {
+            case MenuWaterDefault: SetWater(Settings.DefaultWater); return true;
+            case MenuWaterAccent: SetWater(Settings.AccentWater); return true;
+            case MenuWaterCustom:
+                ForceClickThrough();                    // the dialog is modal: don't block the rest of the screen
+                if (PickColour(_scene.WaterColor) is { } c) SetWater(Settings.ToHex(c));
+                return true;
+        }
+        return false;
+    }
+
+    private void SetWater(string value)
+    {
+        _settings.WaterColor = value;
+        SaveSettings();
+        ApplyWater();
+    }
+
+    /// <summary>Show the water in the colour the settings ask for (also when the accent colour changes).</summary>
+    private void ApplyWater()
+    {
+        var c = _settings.WaterColor == Settings.AccentWater ? AccentWater() ?? ToyScene.DefaultWater
+              : Settings.ParseHex(_settings.WaterColor) ?? ToyScene.DefaultWater;
+        if (c == _scene.WaterColor) return;
+        _scene.WaterColor = c;
+        _wasActive = true;                              // repaint
+    }
+
+    /// <summary>
+    /// The Windows accent colour, brightened if needed: a dark accent (some themes use near-black)
+    /// would vanish in the glass, which is drawn see-through. Null if it can't be read.
+    /// </summary>
+    private static Rgb? AccentWater()
+    {
+        try
+        {
+            using var dwm = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (dwm?.GetValue("AccentColor") is not int abgr) return null;
+            var c = new Rgb((byte)abgr, (byte)(abgr >> 8), (byte)(abgr >> 16));
+            const int Floor = 170;                      // brightest channel at least this
+            int max = Math.Max(c.R, Math.Max(c.G, c.B));
+            if (max >= Floor) return c;
+            if (max == 0) return new Rgb(Floor, Floor, Floor);
+            float k = (float)Floor / max;
+            return new Rgb((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k));
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The standard Windows colour dialog, starting at <paramref name="start"/>; null if cancelled.</summary>
+    private Rgb? PickColour(Rgb start)
+    {
+        var cc = new CHOOSECOLOR
+        {
+            lStructSize = Marshal.SizeOf<CHOOSECOLOR>(),
+            hwndOwner = _hwnd,
+            rgbResult = start.R | start.G << 8 | start.B << 16,  // COLORREF: 0x00BBGGRR
+            lpCustColors = CustomSwatches,
+            Flags = CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR,
+        };
+        if (!ChooseColor(ref cc)) return null;
+        int v = cc.rgbResult;
+        return new Rgb((byte)v, (byte)(v >> 8), (byte)(v >> 16));
+    }
+}

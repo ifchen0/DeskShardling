@@ -21,6 +21,19 @@ public sealed class Settings
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;
 
+    /// <summary>Colour of the liquid: "Default" (blue), "Accent" (follows the Windows accent colour) or "#RRGGBB".</summary>
+    public string WaterColor { get; set; } = DefaultWater;
+
+    public const string DefaultWater = "Default", AccentWater = "Accent";
+
+    /// <summary>The colour in <paramref name="s"/> if it is "#RRGGBB", else null.</summary>
+    public static Rgb? ParseHex(string? s) =>
+        s is { Length: 7 } && s[0] == '#' && int.TryParse(s.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out int v)
+            ? new Rgb((byte)(v >> 16), (byte)(v >> 8), (byte)v)
+            : null;
+
+    public static string ToHex(Rgb c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+
     /// <summary>Look for a newer release on GitHub now and then (only reads the release list).</summary>
     public bool CheckForUpdates { get; set; } = true;
 
@@ -68,6 +81,10 @@ public sealed class Settings
         Size = Math.Clamp(Size, 0.5, 2);
         if (!Enum.IsDefined(Quotes)) Quotes = QuoteFrequency.Rare;
         if (string.IsNullOrWhiteSpace(NotesFolder)) NotesFolder = null;
+        WaterColor = WaterColor?.Trim() ?? DefaultWater;
+        if (WaterColor.Equals(AccentWater, StringComparison.OrdinalIgnoreCase)) WaterColor = AccentWater;
+        else if (ParseHex(WaterColor) is { } c) WaterColor = ToHex(c);
+        else WaterColor = DefaultWater;
         return this;
     }
 

@@ -333,6 +333,10 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_DISPLAYCHANGE: OnDisplaysChanged(); return IntPtr.Zero;
             case WM_SETTINGCHANGE:
                 if (wParam.ToInt64() == SPI_SETWORKAREA) OnDisplaysChanged(); // taskbar moved or resized
+                ApplyWater();                           // the accent colour may have changed (one registry read)
+                break;
+            case WM_DWMCOLORIZATIONCOLORCHANGED:
+                ApplyWater();
                 break;
             case WM_WTSSESSION_CHANGE:
                 if (wParam.ToInt64() is WTS_SESSION_UNLOCK or WTS_CONSOLE_CONNECT) TopCheckSoon();
@@ -486,6 +490,7 @@ internal sealed partial class ToyWindow : IDisposable
     {
         var menu = CreatePopupMenu();
         AddQuoteMenu(menu);
+        AddWaterMenu(menu);
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AddUpdateMenu(menu);
         AddStartupMenu(menu);
@@ -502,6 +507,7 @@ internal sealed partial class ToyWindow : IDisposable
         else if (cmd == MenuHelp) ShowHelp();
         else if (OnUpdateMenu(cmd)) { }
         else if (OnStartupMenu(cmd)) { }
+        else if (OnWaterMenu(cmd)) { }
         else OnQuoteMenu(cmd);
     }
 
@@ -516,7 +522,7 @@ internal sealed partial class ToyWindow : IDisposable
         "\n" +
         "What it shows\n" +
         "  \u2022 Yellow glow: how busy the CPU or GPU is.\n" +
-        "  \u2022 Liquid level: memory in use.\n" +
+        "  \u2022 Liquid level: memory in use (colour: right-click > Water colour).\n" +
         "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, and closes them asleep.\n" +
         "\n" +
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
@@ -904,9 +910,10 @@ internal sealed partial class ToyWindow : IDisposable
             _dc.Clear(new Color4(0, 0, 0, 0));
             _dc.Transform = Matrix3x2.Identity;
             _renderer.Opacity = 1;
-            // Dark glass tinted like the cube, with a light rim: readable on any background.
+            // Dark glass tinted like the water, with a light rim: readable on any background. The tint is
+            // kept faint, so even a white water colour leaves the box dark enough for the white text.
             _renderer.SpeechBubble(new Rect(0.5, top + 0.5, _bubbleBox.X - 1, _bubbleBox.Y - 1), 10, tailX, BubbleTail - 0.5f, tailDown,
-                                   new Rgb(20, 24, 30), 0.80f, _bubbleTint, 0.16f, new Rgb(255, 255, 255), 0.45f);
+                                   new Rgb(20, 24, 30), 0.80f, _bubbleTint, 0.20f, new Rgb(255, 255, 255), 0.45f);
             _renderer.Text(_bodyLayout, new Vector2(BubblePad, top + BubblePad), new Rgb(240, 243, 247), 1);
             if (caption)
                 _renderer.Text(_captionLayout, new Vector2(BubblePad, top + BubblePad + _bodyHeight + BubbleGapText), new Rgb(175, 183, 195), 0.55f);
@@ -997,6 +1004,21 @@ internal static class Win32
     public const long WTS_CONSOLE_CONNECT = 0x1, WTS_SESSION_UNLOCK = 0x8, PBT_APMRESUMEAUTOMATIC = 0x12;
     public const int NOTIFY_FOR_THIS_SESSION = 0;
     public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
+    public const uint WM_DWMCOLORIZATIONCOLORCHANGED = 0x320;
+    public const int CC_RGBINIT = 0x1, CC_FULLOPEN = 0x2, CC_ANYCOLOR = 0x100;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CHOOSECOLOR
+    {
+        public int lStructSize;
+        public IntPtr hwndOwner, hInstance;
+        public int rgbResult;
+        public IntPtr lpCustColors;
+        public int Flags;
+        public IntPtr lCustData, lpfnHook, lpTemplateName;
+    }
+
+    [DllImport("comdlg32.dll", EntryPoint = "ChooseColorW")] public static extern bool ChooseColor(ref CHOOSECOLOR cc);
 
     public delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
