@@ -48,6 +48,7 @@ public sealed partial class ToyScene
     private const float BlinkTime = 0.15f;
     private float _blink = -1, _blinkWait = 8;          // blink progress (<0: not blinking), seconds to next
     private float _ouch, _wide;                         // seconds left of a squint / wide-open look
+    private bool _meh;                                  // unimpressed "- -" after a swipe, until righted
     private Vector2 _eyeLook, _eyeLookTarget;           // gaze offset on screen, DIPs (unscaled)
 
     // Heading: the cube only ever turns about the vertical (yaw) and tips toward the viewer (pitch),
@@ -474,6 +475,8 @@ public sealed partial class ToyScene
             if (angle < 0.002f)
             {
                 _yaw = _toYaw; _pitch = _toPitch; _upright = true;
+                _meh = false;                           // righted: the unimpressed look from a swipe ends
+                _swipes = 0;
                 Q = _uprightQ = Posed(_yaw, _pitch);
                 return;
             }
@@ -580,6 +583,8 @@ public sealed partial class ToyScene
                 strokes.Add((V(side * k, -k), V(-side * k * 0.25f, 0)));
                 strokes.Add((V(-side * k * 0.25f, 0), V(side * k, k)));
             }
+            else if (_meh)
+                strokes.Add((V(-hgt * 0.32f, 0), V(hgt * 0.32f, 0)));                                  // - -
             else
             {
                 float open = _wide > 0 ? 1.3f : 1f;

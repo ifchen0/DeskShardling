@@ -164,6 +164,8 @@ public sealed partial class ToyScene
     private const double NudgeCooldown = 0.35;
     private Vector2? _prevCursor;
     private double _nudgeCooldown, _sinceDrag;
+    private const int SwipesBeforeMeh = 20;              // swipes since it last righted itself that only ever squint
+    private int _swipes;                                // swipes since it last righted itself
     private bool _cursorInside;                         // cursor over the body last step (to catch it on entry)
     private const float CatchMinSpeed = 40f;            // DIPs/s: drifting enough to be caught
     private const float CatchMinSpin = 1f;              // rad/s
@@ -344,6 +346,7 @@ public sealed partial class ToyScene
         _squashAxis = Vector2.Normalize(axis);
         _squashVel += kick;
         _ouch = 0.35f;                                  // squints at every knock
+        _meh = false;
     }
 
     /// <summary>An impact at <paramref name="speed"/> (DIPs/s) along <paramref name="axis"/>: harder flattens more.</summary>
@@ -809,6 +812,7 @@ public sealed partial class ToyScene
 
         if (speed > 1) Squash(Vel / speed, MathF.Min(speed / 900f, 1.5f));
         _ouch = 0;                                      // a soft catch, not a knock
+        _meh = false;
         _wide = MathF.Max(_wide, 0.6f);
         Vel = Vector2.Zero;
         W = Vector3.Zero;
@@ -841,7 +845,13 @@ public sealed partial class ToyScene
         Played();
         // Mostly a spin about the view axis, plus a little roll in the swipe direction.
         W += new Vector3(dir.Y, -dir.X, 0) * (mag * 0.3f) + new Vector3(0, 0, sign * mag);
-        if (d > 1) Squash(off / d, mag * 0.3f);          // brushed on the side the cursor passed
+        if (d > 1)
+        {
+            Squash(off / d, mag * 0.3f);                // brushed on the side the cursor passed
+            // Swiped again and again without a break: half the time unimpressed "- -" instead of
+            // "> <", kept until it has righted itself.
+            if (++_swipes > SwipesBeforeMeh && _rng.Next(2) == 0) { _meh = true; _ouch = 0; }
+        }
         _flash = Math.Max(_flash, 0.2);
         _nudgeCooldown = NudgeCooldown;
     }
