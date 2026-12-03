@@ -1511,6 +1511,14 @@ public sealed partial class ToyScene
         }
         var drawn = polys.ToList();
 
+        // Edges warm from white toward the glow colour with load: the halo alone fades into light backgrounds.
+        // Only halfway: on white the edges go from barely visible to drawn, so a full shift glares.
+        float warm = State != ToyState.Shattered ? _glow * 0.5f : 0;
+        var edgeColor = new Rgb(
+            (byte)(White.R + (GlowColor.R - White.R) * warm),
+            (byte)(White.G + (GlowColor.G - White.G) * warm),
+            (byte)(White.B + (GlowColor.B - White.B) * warm));
+
         // A soft dark rim around the outline, under the glass. The pieces get a thinner, fainter one:
         // so many small outlines at full strength turn into dark clutter, and none at all would make
         // the shape visibly change look the moment it breaks.
@@ -1541,8 +1549,8 @@ public sealed partial class ToyScene
             float edgeA = (front ? 0.85f : 0.3f) + flash * 0.15f;
             for (int i = 0; i < 3; i++)
             {
-                if (s.Edge[i]) r.Line(w[i], w[(i + 1) % 3], White, edgeA, (front ? 1.2f : 0.8f) * lineScale);
-                else if (broken) r.Line(w[i], w[(i + 1) % 3], White, edgeA * 0.4f, 0.6f * lineScale);
+                if (s.Edge[i]) r.Line(w[i], w[(i + 1) % 3], edgeColor, edgeA, (front ? 1.2f : 0.8f) * lineScale);
+                else if (broken) r.Line(w[i], w[(i + 1) % 3], edgeColor, edgeA * 0.4f, 0.6f * lineScale);
             }
         }
         if (!liquidDrawn) DrawLiquid(r, liquid);
