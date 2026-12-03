@@ -8,7 +8,7 @@
     <ApplicationIcon>assets\DeskShardling.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Bump before each release; the tag (vX.Y.Z) must match: update checks compare the two. -->
-    <Version>1.4.1</Version>
+    <Version>1.4.2</Version>
   </PropertyGroup>
 
   <!--
