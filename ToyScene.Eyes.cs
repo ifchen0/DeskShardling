@@ -64,13 +64,170 @@ public sealed partial class ToyScene
     private const float BehindRange = LookRange * 2;    // a cursor behind it (above) holds its attention further away
     private const double FaceBackAfter = 1.0;           // seconds calm before righting itself / turning back
     private const float RightingSpeed = 2.2f;           // rad/s, getting upright again after tumbling or travelling
-    private bool _upright;                              // Q is exactly Pose(_yaw, _pitch)
+    private bool _upright;                              // Q is exactly Posed(_yaw, _pitch)
     private Quaternion _uprightQ;
     private float _yaw = RestYaw, _pitch = RestPitch;   // current heading while upright
     private float _toYaw = RestYaw, _toPitch = RestPitch;
     private bool _haveHeading;                          // _toYaw is chosen for this calm spell
     private double _sinceLook;                          // seconds since it last had something to look at
     private bool _lookingBehind;                        // the cursor is far enough north to count as behind
+
+    // Gravity, like a die: once its spin has died down it falls onto whichever face is nearest the
+    // floor (any of the six), tipping over the edge or corner it rests on, and stops dead with a
+    // squash. The floor is the resting pose's: "down" is the body +Y of Pose(any yaw, RestPitch).
+    // Then the face looking most toward the viewer becomes the eye face (the eyes move there in a
+    // blink), so it never needs to turn over to face you.
+    private static readonly Vector3 Down = Vector3.Transform(Vector3.UnitY, Quaternion.CreateFromAxisAngle(Vector3.UnitX, RestPitch));
+    private static readonly Vector3[] Axes =
+        { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ };
+    private const float SettleSpin = 6f;                // rad/s: spinning faster it tumbles freely
+    private const float GravityPull = 100f;             // rad/s^2 tipping toward a face from nearly flat
+    private const float EdgeNudge = 0.3f;               // share of that pull left balanced on an edge
+    private const float DiceRollRate = 0.025f;          // rad/s of tumbling per DIP/s of travel
+    private const float DiceRollMax = 10f;              // rad/s
+    private Vector3 _diceWobble;                        // this trip's tumble off the plain rolling axis
+
+    /// <summary>A click sends it off: tumble across the desk like a thrown die, then land on a face.</summary>
+    private void StartDiceRoll()
+    {
+        _diceLanding = true;
+        _falling = false;
+        _dieHold = 0;
+        var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));
+        _diceWobble = r.LengthSquared() > 1e-4f ? Vector3.Normalize(r) * 0.35f : Vector3.Zero;
+    }
+
+    /// <summary>
+    /// Spin for rolling along the desk toward screen direction <paramref name="dir"/>: about the axis
+    /// lying on the desk across the way it goes (not the screen's), a little off it for a tumble.
+    /// </summary>
+    private Vector3 DiceRoll(Vector2 dir, float speed)
+    {
+        var up = -Down;
+        var along = new Vector3(dir, 0);
+        along -= up * Vector3.Dot(along, up);           // onto the desk
+        if (along.LengthSquared() < 1e-6f) return Vector3.Zero;
+        var axis = Vector3.Normalize(Vector3.Cross(up, Vector3.Normalize(along)) + _diceWobble);
+        return axis * MathF.Min(speed * DiceRollRate, DiceRollMax);
+    }
+    private const float LandAngle = 0.03f;              // rad from flat that counts as landed
+    private bool _landed = true;                        // resting flat on a face (UpdateFace may take over)
+    private bool _diceLanding;                          // clicked away: land like a die where it stops
+    private bool _falling;                              // falling onto a face (set once the free tumble slows)
+
+    // Which way the cube faces, as a symmetry of the cube: Q = Pose(yaw, pitch) after _base. The cube
+    // looks the same whichever symmetry it is; only the eyes tell (they sit on _eyeFace, in body axes).
+    private Quaternion _base = Quaternion.Identity;
+    private Vector3 _eyeFace = EyeFace, _eyeU = EyeU, _eyeV = EyeV;
+    private (Vector3 Face, Vector3 U, Vector3 V)? _eyesTo;  // the eyes' next face, taken at mid-blink
+
+    private Quaternion Posed(float yaw, float pitch) => Quaternion.Concatenate(_base, Pose(yaw, pitch));
+
+    private void ApplyGravity(float dt)
+    {
+        // Only after a click sends it rolling off; thrown, it rights itself the usual way (UpdateFace).
+        if (!_diceLanding || State != ToyState.Intact || Dragging) { _diceLanding = false; _landed = true; return; }
+        if (_roamTarget != null && !_falling) { _landed = false; return; }   // still rolling there
+        if (_landed && Calm) return;                    // UpdateFace has it: looking up or down is not a fall
+        // Spinning fast it tumbles freely; once slow enough it starts falling onto a face, and the spin
+        // the fall itself builds up doesn't count (or it would tumble past the face and start over).
+        if (!_falling)
+        {
+            if (W.Length() > SettleSpin) { _landed = false; return; }
+            _falling = true;
+        }
+
+        // The body axis nearest straight down, and how far it is off.
+        var bottom = Axes.MaxBy(a => Vector3.Dot(Vector3.Transform(a, Q), Down));
+        var down = Vector3.Transform(bottom, Q);
+        float tilt = MathF.Acos(Math.Clamp(Vector3.Dot(down, Down), -1, 1));
+        var tiltAxis = Vector3.Cross(down, Down);       // turning about this lowers that face onto the floor
+        tiltAxis = tiltAxis.LengthSquared() > 1e-8f ? Vector3.Normalize(tiltAxis) : Vector3.Zero;
+        var wTilt = W - Down * Vector3.Dot(W, Down);    // the part of the spin that tips (not the turn about the vertical)
+
+        if (tilt <= MathF.Max(LandAngle, wTilt.Length() * dt * 1.2f))
+        {
+            if (_landed) return;
+            Land(down, wTilt.Length());
+            return;
+        }
+        _landed = false;
+
+        // Tipping over the lowest edge or corner: the pull is strongest nearly flat and fades to a
+        // little nudge balanced on an edge (45 degrees), so it falls one way or the other.
+        float pull = GravityPull * MathF.Max(MathF.Sin(MathF.PI / 4 - tilt) / MathF.Sin(MathF.PI / 4), EdgeNudge);
+        W += tiltAxis * (pull * dt);
+
+        // Pivoting about that contact, not the centre: the centre rises and falls and shifts along.
+        float half = Edge / 2 * _size;
+        // The lowest corner (when two are level, that edge's middle).
+        Vector3 pivot = Vector3.Zero;
+        float lowest = float.MinValue, level = half * 0.02f;
+        foreach (var c in Corners)
+        {
+            var w = Vector3.Transform(c * half, Q);
+            float d = Vector3.Dot(w, Down);
+            if (d > lowest + level) { lowest = d; pivot = w; }
+            else if (d > lowest - level) pivot = (pivot + w) / 2;
+        }
+        var v = Vector3.Cross(wTilt, -pivot);           // the centre's velocity about the pivot
+        P += new Vector2(v.X, v.Y) * dt;
+    }
+
+    private static readonly Vector3[] Corners =
+    {
+        new(-1, -1, -1), new(1, -1, -1), new(-1, 1, -1), new(1, 1, -1),
+        new(-1, -1, 1), new(1, -1, 1), new(-1, 1, 1), new(1, 1, 1),
+    };
+
+    /// <summary>Flat on a face: stop dead, squash, pick the new front.</summary>
+    private void Land(Vector3 down, float impact)
+    {
+        Q = Quaternion.Normalize(Quaternion.Concatenate(Q, RotationBetween(down, Down)));
+        W = Vector3.Zero;                               // stops dead (and still calm, so a glide carries on)
+        if (impact > 0.5f) Squash(new Vector2(0, 1), MathF.Min(impact * 0.6f, 2.5f));
+        _landed = true;
+        _diceLanding = false;
+        _falling = false;
+        _dieHold = DieHoldTime;
+        _upright = false; _haveHeading = false;
+        ChooseBase();
+    }
+
+    /// <summary>
+    /// The cube symmetry that makes Pose(yaw, pitch) right for how it now lies: the face on the floor is
+    /// "bottom", the side face looking most toward the viewer is the eye face. Moves the eyes there.
+    /// </summary>
+    private void ChooseBase()
+    {
+        var bottom = Axes.MaxBy(a => Vector3.Dot(Vector3.Transform(a, Q), Down));
+        var front = Axes.Where(a => MathF.Abs(Vector3.Dot(a, bottom)) < 0.5f).MaxBy(a => Vector3.Transform(a, Q).Z);
+        // Rows are body axes; this maps bottom -> +Y and front -> EyeFace (the resting pose's).
+        var side = Vector3.Cross(bottom, front);
+        var from = new Matrix4x4(bottom.X, front.X, side.X, 0, bottom.Y, front.Y, side.Y, 0, bottom.Z, front.Z, side.Z, 0, 0, 0, 0, 1);
+        var to = new Matrix4x4(0, 1, 0, 0, EyeFace.X, EyeFace.Y, EyeFace.Z, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+        var toSide = Vector3.Cross(Vector3.UnitY, EyeFace);
+        to.M31 = toSide.X; to.M32 = toSide.Y; to.M33 = toSide.Z;
+        _base = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(from * to));
+
+        var inv = Quaternion.Inverse(_base);
+        var eyes = (Vector3.Transform(EyeFace, inv), Vector3.Transform(EyeU, inv), Vector3.Transform(EyeV, inv));
+        if (Vector3.DistanceSquared(eyes.Item1, _eyeFace) < 1e-4f && Vector3.DistanceSquared(eyes.Item3, _eyeV) < 1e-4f)
+        {
+            _eyesTo = null;
+            return;
+        }
+        if (_die > 0) { (_eyeFace, _eyeU, _eyeV) = eyes; _eyesTo = null; return; }   // hidden by the pips: move them now
+        _eyesTo = eyes;
+        if (_blink < 0) _blink = 0;                     // move them in a blink
+    }
+
+    private static Quaternion RotationBetween(Vector3 a, Vector3 b)
+    {
+        var axis = Vector3.Cross(a, b);
+        float s = axis.Length(), c = Vector3.Dot(a, b);
+        return s < 1e-6f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(axis / s, MathF.Atan2(s, c));
+    }
 
     private static Quaternion Pose(float yaw, float pitch) => Quaternion.Concatenate(
         Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch));
@@ -132,7 +289,81 @@ public sealed partial class ToyScene
     }
 
     private bool EyesChanging =>
-        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f;
+        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f ||
+        _die != (DieWanted ? 1 : 0);
+
+    // While it is a die (clicked away until a moment after it lands) the faces show pips instead of eyes.
+    private const float DieFadeTime = 0.2f;             // seconds to show or hide the pips
+    private const float DieHoldTime = 1.0f;             // seconds lying still as a die after landing
+    private float _die;                                 // 0 eyes .. 1 pips
+    private float _dieHold;                             // seconds left lying still after landing
+    private bool DieWanted => _diceLanding || _dieHold > 0;
+
+    private void UpdateDie(float dt)
+    {
+        if (_dieHold > 0 && _landed && _roamTarget == null) _dieHold = MathF.Max(0, _dieHold - dt);   // from where it stops
+        if (State != ToyState.Intact) _dieHold = 0;
+        float to = DieWanted ? 1 : 0;
+        _die = to > _die ? MathF.Min(to, _die + dt / DieFadeTime) : MathF.Max(to, _die - dt / DieFadeTime);
+    }
+
+    // Pips by body face, opposite faces adding up to seven. Positions on a -1..1 grid of the face.
+    private static readonly (Vector3 Face, Vector3 A, Vector3 B, Vector2[] Pips)[] DieFaces = MakeDieFaces();
+
+    private static (Vector3, Vector3, Vector3, Vector2[])[] MakeDieFaces()
+    {
+        Vector2[][] layouts =
+        {
+            new Vector2[] { new(0, 0) },
+            new Vector2[] { new(-1, -1), new(1, 1) },
+            new Vector2[] { new(-1, -1), new(0, 0), new(1, 1) },
+            new Vector2[] { new(-1, -1), new(1, -1), new(-1, 1), new(1, 1) },
+            new Vector2[] { new(-1, -1), new(1, -1), new(0, 0), new(-1, 1), new(1, 1) },
+            new Vector2[] { new(-1, -1), new(-1, 0), new(-1, 1), new(1, -1), new(1, 0), new(1, 1) },
+        };
+        (Vector3 n, int count)[] faces =
+        {
+            (Vector3.UnitX, 1), (-Vector3.UnitX, 6), (Vector3.UnitY, 2), (-Vector3.UnitY, 5), (Vector3.UnitZ, 3), (-Vector3.UnitZ, 4),
+        };
+        return faces.Select(f =>
+        {
+            var others = Axes.Where(a => MathF.Abs(Vector3.Dot(a, f.n)) < 0.5f && a.X + a.Y + a.Z > 0).ToArray();
+            return (f.n, others[0], others[1], layouts[f.count - 1]);
+        }).ToArray();
+    }
+
+    /// <summary>Draw the pips on all six faces, after the glass (faint on the faces turned away).</summary>
+    private void DrawPips(Renderer r, Matrix3x2 deform)
+    {
+        var q = DisplayQ;
+        float s = _size, half = Edge / 2 * s;
+        var c2 = DisplayP;
+        var white = new Rgb(255, 255, 255);
+        Vector3 Pt(Vector3 w)
+        {
+            var d = Vector2.Transform(new Vector2(w.X, w.Y), deform);
+            return new Vector3(c2.X + d.X, c2.Y + d.Y, w.Z);
+        }
+        var dot = new Vector3[8];
+        foreach (var (face, a, b, pips) in DieFaces)
+        {
+            var n = Vector3.Transform(face, q);
+            float alpha = (0.28f + 0.67f * Smooth(-0.15f, 0.2f, n.Z)) * _die;
+            var u = Vector3.Transform(a, q) * half;
+            var v = Vector3.Transform(b, q) * half;
+            var centre = n * half;
+            foreach (var p in pips)
+            {
+                var at = centre + u * (p.X * 0.5f) + v * (p.Y * 0.5f);
+                for (int i = 0; i < dot.Length; i++)
+                {
+                    float t = MathF.Tau * i / dot.Length;
+                    dot[i] = Pt(at + (u * MathF.Cos(t) + v * MathF.Sin(t)) * 0.17f);
+                }
+                r.FillPolygon(dot, white, alpha);
+            }
+        }
+    }
 
     /// <summary>
     /// While whole and at rest: turn (about the vertical only) toward the cursor when it comes near or
@@ -148,6 +379,9 @@ public sealed partial class ToyScene
             _faceCalm = 0; _upright = false; _haveHeading = false;
             return;
         }
+        // Still lying tilted (let go without a spin, say): gravity tips it onto a face first.
+        // A die lies still until the pips have gone.
+        if (!_landed || _die > 0) { _faceCalm = 0; return; }
         _faceCalm += dt;
         _sinceLook += dt;
         W = Vector3.Zero;                               // the heading drives the pose now: no residual drift
@@ -203,14 +437,14 @@ public sealed partial class ToyScene
 
         if (!_upright)
         {
-            var target = Pose(_toYaw, _toPitch);
+            var target = Posed(_toYaw, _toPitch);
             float dot = Quaternion.Dot(Q, target);
             if (dot < 0) target = Quaternion.Negate(target);
             float angle = 2 * MathF.Acos(Math.Clamp(MathF.Abs(dot), 0, 1));
             if (angle < 0.002f)
             {
                 _yaw = _toYaw; _pitch = _toPitch; _upright = true;
-                Q = _uprightQ = Pose(_yaw, _pitch);
+                Q = _uprightQ = Posed(_yaw, _pitch);
                 return;
             }
             Q = Quaternion.Normalize(Quaternion.Slerp(Q, target, MathF.Min(1, RightingSpeed * dt / angle)));
@@ -228,12 +462,13 @@ public sealed partial class ToyScene
             _pitch += dp * k;
             _turning = true;
         }
-        var q = Pose(_yaw, _pitch);
+        var q = Posed(_yaw, _pitch);
         if (q != _uprightQ) Q = _uprightQ = q;
     }
 
     private void UpdateEyes(float dt)
     {
+        UpdateDie(dt);
         if (_ouch > 0) _ouch = MathF.Max(0, _ouch - dt);
         if (_wide > 0) _wide = MathF.Max(0, _wide - dt);
 
@@ -246,6 +481,12 @@ public sealed partial class ToyScene
         else if (State == ToyState.Intact && _sleep == 0 && (_blinkWait -= dt) <= 0)
         {
             _blink = 0;
+        }
+        // Moving to another face after landing: switch while the eyes are shut (or closed asleep).
+        if (_eyesTo is { } to && (_blink < 0 || _blink >= BlinkTime / 2 || _sleep > 0.4f))
+        {
+            (_eyeFace, _eyeU, _eyeV) = to;
+            _eyesTo = null;
         }
 
         // Gaze: toward a new window, else a nearby cursor; down while typing.
@@ -264,7 +505,7 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Draw the eyes on the eye face, after the glass (faint when that face looks away).</summary>
-    private void DrawEyes(Renderer r, Matrix3x2 deform) => DrawEyes(r, deform, EyeFace, EyeU, EyeV);
+    private void DrawEyes(Renderer r, Matrix3x2 deform) => DrawEyes(r, deform, _eyeFace, _eyeU, _eyeV);
 
     private void DrawEyes(Renderer r, Matrix3x2 deform, Vector3 eyeFace, Vector3 eyeU, Vector3 eyeV)
     {
@@ -291,7 +532,8 @@ public sealed partial class ToyScene
 
         // Facing the viewer: solid; turned away: faint, seen through the glass.
         float facing = Smooth(-0.15f, 0.2f, n.Z);
-        float alpha = 0.28f + 0.67f * facing;
+        float alpha = (0.28f + 0.67f * facing) * (1 - _die);
+        if (alpha <= 0) return;
         float sep = Edge * 0.2f, hgt = Edge * 0.34f, y0 = -Edge * 0.05f, lw = Edge * 0.095f * s;
         var white = new Rgb(255, 255, 255);
 

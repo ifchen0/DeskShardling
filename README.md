@@ -5,7 +5,7 @@
 A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 (3D triangles, rotated and projected each frame, rendered as vector polygons; no bitmaps).
 
-- Click: it winds up (a quick squash), then glides off to another plain spot 150 to 600 DIPs away, on the side away from the cursor (or just steps away if there is none). It waits 0.2 s first, so a double-click can still catch it.
+- Click: it winds up (a quick squash), then tumbles off like a die to another plain spot 150 to 600 DIPs away, on the side away from the cursor (or just steps away if there is none). It waits 0.2 s first, so a double-click can still catch it. On the way its faces show die pips instead of eyes; as it slows, gravity drops it onto whichever face is nearest the floor, tipping over an edge, and it stops dead with a squash. It lies still as a die for a second, then the pips fade and the eyes come back on the face looking most toward you.
 - Multi-monitor: it moves freely across monitors that touch; outer edges and gaps are walls.
 - Drag and release: throw it, with spin following the drag direction. It slows to a stop with a steady friction rather than drifting on.
 - Catch: while it drifts or spins (thrown, knocked, swiped), moving the cursor onto it, or holding the cursor in its way, catches it: it stops dead with a little squash and wide eyes. No click needed. A cursor racing past still counts as a swipe, and the cursor that just let go of a throw does not catch it.

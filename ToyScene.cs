@@ -499,6 +499,7 @@ public sealed partial class ToyScene
             CollideBody();
         }
 
+        ApplyGravity(dt);
         W = Damp(W, 0.7f, SpinFriction, dt);
         Q = Integrate(Q, W, dt);
 
@@ -756,6 +757,7 @@ public sealed partial class ToyScene
         CancelRoam();
         _visit = VisitPhase.None;
         _sleepWanted = false; // anything that interrupts also wakes it
+        _falling = false;     // knocked or spun while landing as a die: tumble freely again first
         if (_act != IdleAct.None)
         {
             P += _idleOff;
@@ -966,7 +968,8 @@ public sealed partial class ToyScene
     private void UpdateRoam(float dt)
     {
         if (_roamTarget == null || _roamPath.Count == 0) return;
-        if (!Calm) { CancelRoam(); _visit = VisitPhase.None; return; }
+        // Falling onto a face as a die isn't a disturbance: it keeps gliding there meanwhile.
+        if (!Calm && !_falling) { CancelRoam(); _visit = VisitPhase.None; return; }
 
         var next = _roamPath.Peek();
         bool last = _roamPath.Count == 1;
@@ -1001,6 +1004,17 @@ public sealed partial class ToyScene
         }
         P = np;
         // Roll in the travel direction, capped so a fast trip doesn't turn into a blur.
+        if (_diceLanding)
+        {
+            // As a die: tumble until it slows, then hand the spin over to gravity, which drops it onto
+            // a face while it glides the rest of the way.
+            if (_falling) return;
+            var tumble = DiceRoll(dir, speed);
+            if (tumble.Length() < SettleSpin) { W = tumble; _falling = true; return; }
+            Q = Integrate(Q, tumble, dt);
+            return;
+        }
+        if (DieWanted) return;                          // landed as a die on the way: lies still
         var roll = new Vector3(dir.Y, -dir.X, 0) * MathF.Min(speed * 0.01f, 3f);
         Q = Integrate(Q, roll, dt);
     }
@@ -1358,10 +1372,12 @@ public sealed partial class ToyScene
             if (float.IsNaN(busy) || busy > QuietLevel || !SetRoamTarget(c, Speed)) continue;
             _settleRectsOnArrival = layout.ToList();
             _wanderAt = double.PositiveInfinity;        // a new stay starts there
+            StartDiceRoll();
             return;
         }
         // Nothing plain in reach: just step away from the cursor.
-        if (!SetRoamTarget(Field.Confine(P + away * Near, BodyRadius).p, Speed)) StartAct(IdleAct.Hop);
+        if (SetRoamTarget(Field.Confine(P + away * Near, BodyRadius).p, Speed)) StartDiceRoll();
+        else StartAct(IdleAct.Hop);
     }
 
     /// <summary>A click: knock the shape away from the click point.</summary>
@@ -1470,6 +1486,7 @@ public sealed partial class ToyScene
         }
         if (!liquidDrawn) DrawLiquid(r, liquid);
         if (!broken) DrawEyes(r, deform);
+        if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);
         r.Opacity = 1;
     }
