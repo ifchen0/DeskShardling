@@ -273,6 +273,7 @@ public sealed partial class ToyScene
     {
         const float Near = 220;                         // DIPs: close enough to just wave
         Played();
+        EndDie();                                       // called over: no longer a die
         if (State == ToyState.Intact && Vector2.Distance(cursor, DisplayP) < Near)
         {
             Interrupt();
@@ -948,6 +949,7 @@ public sealed partial class ToyScene
     {
         var path = Field?.Route(P, target, BodyRadius);
         if (path == null) return false;
+        EndDie();                                       // a new trip; a click's die trip starts again after this
         _roamPath.Clear();
         foreach (var w in path) _roamPath.Enqueue(w);
         _roamTarget = target;
@@ -1003,7 +1005,6 @@ public sealed partial class ToyScene
             return;
         }
         P = np;
-        // Roll in the travel direction, capped so a fast trip doesn't turn into a blur.
         if (_diceLanding)
         {
             // As a die: tumble until it slows, then hand the spin over to gravity, which drops it onto
@@ -1015,6 +1016,7 @@ public sealed partial class ToyScene
             return;
         }
         if (DieWanted) return;                          // landed as a die on the way: lies still
+        // Roll in the travel direction, capped so a fast trip doesn't turn into a blur.
         var roll = new Vector3(dir.Y, -dir.X, 0) * MathF.Min(speed * 0.01f, 3f);
         Q = Integrate(Q, roll, dt);
     }
@@ -1351,6 +1353,7 @@ public sealed partial class ToyScene
         const float Near = 150, Far = 600, Speed = 400;
         if (Field == null) return;
         Interrupt();
+        EndDie();                                       // starts again below if it rolls off
         Vel = Vector2.Zero;
         W = Vector3.Zero;
         var away = P - cursor;

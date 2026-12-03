@@ -98,6 +98,18 @@ public sealed partial class ToyScene
     }
 
     /// <summary>
+    /// No longer a die (called over, or off on another trip): the pips fade and the eyes come back.
+    /// A tilted cube then rights itself the usual way.
+    /// </summary>
+    private void EndDie()
+    {
+        _diceLanding = false;
+        _falling = false;
+        _dieHold = 0;
+        _landed = true;
+    }
+
+    /// <summary>
     /// Spin for rolling along the desk toward screen direction <paramref name="dir"/>: about the axis
     /// lying on the desk across the way it goes (not the screen's), a little off it for a tumble.
     /// </summary>
@@ -160,18 +172,21 @@ public sealed partial class ToyScene
 
         // Pivoting about that contact, not the centre: the centre rises and falls and shifts along.
         float half = Edge / 2 * _size;
-        // The lowest corner (when two are level, that edge's middle).
-        Vector3 pivot = Vector3.Zero;
+        // The lowest corner, or the middle of the corners level with it (an edge).
         float lowest = float.MinValue, level = half * 0.02f;
+        foreach (var c in Corners) lowest = MathF.Max(lowest, Vector3.Dot(Vector3.Transform(c * half, Q), Down));
+        Vector3 pivot = Vector3.Zero;
+        int n = 0;
         foreach (var c in Corners)
         {
             var w = Vector3.Transform(c * half, Q);
-            float d = Vector3.Dot(w, Down);
-            if (d > lowest + level) { lowest = d; pivot = w; }
-            else if (d > lowest - level) pivot = (pivot + w) / 2;
+            if (Vector3.Dot(w, Down) >= lowest - level) { pivot += w; n++; }
         }
+        pivot /= n;
         var v = Vector3.Cross(wTilt, -pivot);           // the centre's velocity about the pivot
         P += new Vector2(v.X, v.Y) * dt;
+        // Kept off the screen edges, or a glide ending by one would count as blocked and be given up.
+        if (Field != null) P = Field.Confine(P, BodyRadius).p;
     }
 
     private static readonly Vector3[] Corners =
