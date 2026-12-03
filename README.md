@@ -17,7 +17,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Squash and stretch: it flattens against walls it hits, when clicked and when brushed by a swipe, then wobbles back; hops crouch first and land with a squash; waking up, it stretches tall. Display only (collisions and clicks are unchanged), keeping its area.
 - Shake to find: shake the mouse hard back and forth (about 7 swings within 1.5 s, no button held) and it flies over to rest beside the cursor (about 1.5 s from anywhere, across monitors) and hops hello; if it is in pieces or there is no way across, it reassembles there instead. If it is already close it just hops and flashes.
 - Click while broken: pull the shards back together immediately.
-- Idle: when left alone it occasionally spins, hops, shivers or glints, and leans toward a nearby cursor.
+- Idle: when left alone it occasionally spins, hops, shivers, glints or rolls itself like a die where it stands (pips, a tumble, a landing on the nearest face, then its eyes come back), and leans toward a nearby cursor.
 - Sleep: after 5 minutes without input (1 minute between midnight and 6 am) it droops forward, dims and breathes slowly, redrawing at a low rate. Any input wakes it with a hop, and it soon comes over to say hello.
 - Boredom: left alone it grows bored, so idle tricks and cursor visits come sooner; clicks, drags, swipes and visits settle it.
 - Typing: input while the cursor stays still counts as a keystroke, and each one makes it nod a little. Only input timing is read, never which keys.

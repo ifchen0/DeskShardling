@@ -98,6 +98,21 @@ public sealed partial class ToyScene
     }
 
     /// <summary>
+    /// An idle trick: roll itself like a die where it stands. It flicks into a tumble about a random
+    /// axis, mostly one lying on the desk; the spin dies down, then gravity drops it onto a face.
+    /// </summary>
+    private void TossDie()
+    {
+        StartDiceRoll();
+        var up = -Down;
+        var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));
+        r -= up * (0.7f * Vector3.Dot(r, up));          // mostly tumbling over, a little turning about the vertical
+        W = (r.LengthSquared() > 1e-4f ? Vector3.Normalize(r) : Vector3.UnitX) * Rand(9, 12);
+        Squash(new Vector2(0, 1), 2f);                  // the flick
+        _idleWait = Rand(15, 40);
+    }
+
+    /// <summary>
     /// No longer a die (called over, or off on another trip): the pips fade and the eyes come back.
     /// A tilted cube then rights itself the usual way.
     /// </summary>

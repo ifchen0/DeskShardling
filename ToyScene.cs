@@ -661,7 +661,11 @@ public sealed partial class ToyScene
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
             if (_roamTarget != null || _sleep > 0 || _sleepWanted) return; // no tricks while travelling or dozing
             _idleWait -= dt * (0.6 + 1.4 * _boredom); // bored: tricks come sooner
-            if (_idleWait <= 0) StartAct();
+            if (_idleWait <= 0)
+            {
+                if (_rng.Next(5) == 0) TossDie();       // as likely as each of the four acts
+                else StartAct();
+            }
             return;
         }
 
