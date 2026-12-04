@@ -222,6 +222,38 @@ public sealed partial class ToyScene
     private readonly Queue<Vector2> _roamPath = new();  // waypoints up to and including the destination
     private float _roamSpeed = RoamSpeed;
 
+    // How a trip it sets off on by itself gets there: glide, tumble, hop or vanish, picked at random among
+    // the ones it can do from where it is. Visits, summons and click-away trips always glide.
+    private enum Travel { Glide, Tumble, Hop, Vanish }
+
+    // Vanishing: swell a touch, then shrink away to nothing while twirling about the vertical; a moment
+    // later pop up at the destination (straight there, whatever lies between), overshooting a little.
+    private const double VanishOut = 0.4, VanishGone = 0.3, VanishIn = 0.45;    // seconds
+    private const float VanishMin = 0.01f;              // shrink factor while gone (drawn, but too small to see)
+    private double _vanishT;
+    private Travel _travel;
+
+    // Tumbling: edge over edge, face after face. Each roll goes whichever of the four ways its sides
+    // face brings it nearest the next waypoint, so the route is a staircase on the cube's own grid;
+    // the last bit (under half a roll) glides.
+    private const double TumbleFirst = 0.55, TumbleStep = 0.42;     // seconds: the first roll (from rest), the rest
+    private const float TumbleThud = 1.2f;              // squash kick at each landing
+    private bool _tumbleFirst;                          // the next roll starts from rest
+
+    // Hopping: straight at the next waypoint in hops of about two cubes. Each hop crouches and springs,
+    // leans into the hop on the way up and stretches with its speed; the landing's squash flows into
+    // the next crouch. Heights vary a little. The last hop stretches to land right on the waypoint.
+    private const float HopLength = 2.2f, HopRise = 0.8f;           // in cube edges
+    private const double HopTime = 0.45;                            // seconds in the air (a full hop)
+    private const double HopCrouchFirst = 0.22, HopCrouch = 0.13;   // seconds crouching: from rest, between hops
+    private const float HopThud = 2f;                               // squash kick at landing
+    private Vector2 _hopFrom, _hopTo;
+    private Vector3 _hopAxis;                           // leaning about this tips the top forward
+    private float _hopArc;                              // this hop's height, DIPs
+    private bool _hopFirst;                             // the next hop starts from rest
+    private double _hopT = -1, _hopDur;                 // seconds into this hop, crouch included (< 0: none yet)
+    private double _tumbleT = -1, _tumbleDur;           // seconds into the current roll (< 0: between rolls)
+
     // Visits: now and then, drift over to rest beside a still cursor, greet it, then go home.
     private enum VisitPhase { None, Going, Staying, Returning }
     private const float VisitSpeed = 140f;              // DIPs per second
@@ -936,7 +968,7 @@ public sealed partial class ToyScene
         if (_act != IdleAct.Recolour && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
         if (_drowsy > 0 && _act != IdleAct.Doze && !(_act == IdleAct.Roll && _rollLanded))
             _drowsy = MathF.Max(0, _drowsy - (float)dt / 0.35f);
-        if (_act != IdleAct.Shrink && _shrink != 1)
+        if (_act != IdleAct.Shrink && _travel != Travel.Vanish && _shrink != 1)
             _shrink = _shrink < 1 ? MathF.Min(1, _shrink + (float)dt / 0.25f) : MathF.Max(1, _shrink - (float)dt / 0.25f);
         if (_act == IdleAct.None)
         {
@@ -1394,6 +1426,12 @@ public sealed partial class ToyScene
                 a = _rollPeak * (p < top ? MathF.Sin(MathF.PI / 2 * p / top) : 1 - f * f);
             }
         }
+        RollPose(a);
+    }
+
+    /// <summary>Tipped <paramref name="a"/> rad over the bottom edge toward _rollAlong: the centre swings about that edge.</summary>
+    private void RollPose(float a)
+    {
         float h = Edge / 2 * _size;
         var up = -Down;
         float sin = MathF.Sin(a), cos = MathF.Cos(a);
@@ -1405,14 +1443,19 @@ public sealed partial class ToyScene
     /// <summary>Landed on the next face: make the roll the real pose, and let the eyes move to the new front.</summary>
     private void EndRoll()
     {
-        float h = Edge / 2 * _size;
-        var off = _rollAlong * (2 * h);
+        CommitRoll();
+        _upright = false; _haveHeading = false;
+        ChooseBase();
+    }
+
+    /// <summary>A full roll done: move the body one cube's width along and turn it onto the new face.</summary>
+    private void CommitRoll()
+    {
+        var off = _rollAlong * (Edge * _size);
         P += new Vector2(off.X, off.Y);
         Q = Quaternion.Normalize(Quaternion.Concatenate(Q, Quaternion.CreateFromAxisAngle(_rollAxis, MathF.PI / 2)));
         _idleOff = Vector2.Zero;
         _idleRot = Quaternion.Identity;
-        _upright = false; _haveHeading = false;
-        ChooseBase();
     }
 
     /// <summary>Let the bubbles out one by one over the spawn time, from the middle of the liquid surface.</summary>
@@ -1719,6 +1762,7 @@ public sealed partial class ToyScene
                 System.Diagnostics.Debug.WriteLine("roam: wandering");
                 _wanderAt = double.PositiveInfinity;    // rescheduled when it settles there
                 _settleRectsOnArrival = layout.ToList();
+                PickTravel();
                 return;
             }
             _wanderAt = double.PositiveInfinity;        // nowhere else to go: try again later
@@ -1736,6 +1780,7 @@ public sealed partial class ToyScene
             // Settle on arrival: re-judging there would chase content that keeps changing.
             _settleRectsOnArrival = layout.ToList();
             _wanderAt = double.PositiveInfinity;        // a new stay starts there
+            PickTravel();
             return;
         }
 
@@ -1769,6 +1814,7 @@ public sealed partial class ToyScene
         var path = Field?.Route(P, target, BodyRadius);
         if (path == null) return false;
         EndDie();                                       // a new trip; a click's die trip starts again after this
+        StopTravel();                                   // glides unless the caller says otherwise
         _roamPath.Clear();
         foreach (var w in path) _roamPath.Enqueue(w);
         _roamTarget = target;
@@ -1780,6 +1826,7 @@ public sealed partial class ToyScene
 
     private void CancelRoam()
     {
+        StopTravel();
         _roamTarget = null;
         _roamPath.Clear();
         _settleRectsOnArrival = null;
@@ -1791,6 +1838,7 @@ public sealed partial class ToyScene
         if (_roamTarget == null || _roamPath.Count == 0) return;
         // Falling onto a face as a die isn't a disturbance: it keeps gliding there meanwhile.
         if (!Calm && !_falling) { CancelRoam(); _visit = VisitPhase.None; return; }
+        if (_travel == Travel.Vanish && UpdateVanish(dt)) return;
 
         var next = _roamPath.Peek();
         bool last = _roamPath.Count == 1;
@@ -1801,6 +1849,7 @@ public sealed partial class ToyScene
             P = next;
             _roamPath.Dequeue();
             if (!last) return;
+            StopTravel();
             _roamTarget = null;
             if (_settleRectsOnArrival != null)
             {
@@ -1810,6 +1859,8 @@ public sealed partial class ToyScene
             OnRoamArrived();
             return;
         }
+        if (_travel == Travel.Tumble && UpdateTumble(dt, next)) return;
+        if (_travel == Travel.Hop && UpdateHopTravel(dt, next)) return;
 
         // Ease out near the end; roll slightly in the travel direction.
         float speed = last ? MathF.Min(_roamSpeed, dist * 2.5f + 5) : _roamSpeed;
@@ -1834,10 +1885,232 @@ public sealed partial class ToyScene
             Q = Integrate(Q, tumble, dt);
             return;
         }
-        if (DieWanted) return;                          // landed as a die on the way: lies still
+        if (DieWanted || _travel != Travel.Glide) return;   // landed as a die on the way: lies still; tumbling or hopping: stays square
         // Roll in the travel direction, capped so a fast trip doesn't turn into a blur.
         var roll = new Vector3(dir.Y, -dir.X, 0) * MathF.Min(speed * 0.01f, 3f);
         Q = Integrate(Q, roll, dt);
+    }
+
+    /// <summary>
+    /// One frame of a vanishing trip. Once gone it is put down at the destination, so when it has
+    /// grown back (false) the caller finds it arrived.
+    /// </summary>
+    private bool UpdateVanish(float dt)
+    {
+        double before = _vanishT;
+        _vanishT += dt;
+        var up = -Down;
+        if (_vanishT < VanishOut)
+        {
+            // A little swell, then away faster and faster, twirling up to a full turn.
+            float p = (float)(_vanishT / VanishOut);
+            _shrink = MathF.Max(VanishMin, (1 - p) * (1 - p) * (1 + 3 * p));
+            _idleRot = Quaternion.CreateFromAxisAngle(up, MathF.Tau * p * p);
+            return true;
+        }
+        if (before < VanishOut)
+        {
+            // Gone: straight to the destination.
+            var end = _roamPath.Last();
+            _roamPath.Clear();
+            _roamPath.Enqueue(end);
+            P = end;
+            _shrink = VanishMin;
+            _idleRot = Quaternion.Identity;
+        }
+        double t = _vanishT - VanishOut - VanishGone;
+        if (t < 0) return true;
+        if (t < VanishIn)
+        {
+            // Back: pop up past full size and settle (an overshooting ease), unwinding the same way round.
+            float p = (float)(t / VanishIn), q = p - 1;
+            const float c = 1.70158f;
+            _shrink = MathF.Max(VanishMin, 1 + (c + 1) * q * q * q + c * q * q);
+            _idleRot = Quaternion.CreateFromAxisAngle(up, MathF.Tau * (1 - q * q));
+            return true;
+        }
+        _shrink = 1;
+        _idleRot = Quaternion.Identity;
+        return false;
+    }
+
+    /// <summary>
+    /// Pick how the trip just planned gets there: glide, tumble (only sitting square on a face), hop
+    /// (only with room above) or vanish, equally likely among those it can do.
+    /// </summary>
+    private void PickTravel()
+    {
+        var ways = new List<Travel> { Travel.Glide };
+        if (_die == 0 && !_diceLanding) ways.Add(Travel.Vanish);
+        bool square = _upright && _landed && _die == 0 && !_diceLanding && MathF.Abs(_pitch - RestPitch) < 1e-3f;
+        if (square) ways.Add(Travel.Tumble);
+        if (_die == 0 && !_diceLanding && HopHeadroom(P) >= 4) ways.Add(Travel.Hop);
+        _travel = ways[_rng.Next(ways.Count)];
+        _tumbleFirst = true;
+        _tumbleT = _hopT = -1;
+        _hopFirst = true;
+        _vanishT = 0;
+    }
+
+    /// <summary>
+    /// One frame of a tumbling trip toward waypoint <paramref name="to"/>. False when no roll gets it
+    /// any closer: the caller glides the rest of the way there.
+    /// </summary>
+    private bool UpdateTumble(float dt, Vector2 to)
+    {
+        if (_tumbleT < 0)
+        {
+            if (!NextTumble(to)) return false;
+            _tumbleT = 0;
+        }
+        _tumbleT += dt;
+        float u = (float)Math.Min(1, _tumbleT / _tumbleDur);
+        float a;
+        if (_tumbleFirst) a = MathF.PI / 2 * MathF.Pow(u, 1.6f);   // from rest: slow to tip, falling faster
+        else
+        {
+            // Carried over from the last roll: quick off the face, slowest balanced on the edge, quick down.
+            float x = 2 * u - 1;
+            a = MathF.PI / 4 * (1 + 0.4f * x + 0.6f * x * x * x);
+        }
+        RollPose(a);
+        if (u >= 1)
+        {
+            CommitRoll();
+            _tumbleT = -1;
+            _tumbleFirst = false;
+            _squashVel += TumbleThud;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Pick the next roll: of the four ways the side faces point (along the desk), the one landing
+    /// nearest <paramref name="to"/>, if it lands closer than now and clear of the screen edges.
+    /// </summary>
+    private bool NextTumble(Vector2 to)
+    {
+        if (Field == null) return false;
+        var up = -Down;
+        float step = Edge * _size, best = Vector2.Distance(P, to);
+        Vector3? pick = null;
+        foreach (var axis in Axes)
+        {
+            var n = Vector3.Transform(axis, Q);
+            if (MathF.Abs(Vector3.Dot(n, up)) > 0.5f) continue;    // top or bottom
+            n = Vector3.Normalize(n - up * Vector3.Dot(n, up));
+            var land = P + new Vector2(n.X, n.Y) * step;
+            float d = Vector2.Distance(land, to);
+            if (d >= best || Vector2.DistanceSquared(Field.Confine(land, BodyRadius).p, land) > 0.25f) continue;
+            best = d;
+            pick = n;
+        }
+        if (pick is not { } along) return false;
+        _rollAlong = along;
+        _rollAxis = Vector3.Cross(up, along);           // turning about this tips the top toward _rollAlong
+        _tumbleDur = _tumbleFirst ? TumbleFirst : TumbleStep;
+        return true;
+    }
+
+    /// <summary>How far it can rise at <paramref name="at"/> before its top meets the top of the screen.</summary>
+    private float HopHeadroom(Vector2 at) =>
+        Field == null ? 0 : at.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(at)].Top;
+
+    /// <summary>
+    /// One frame of a hopping trip toward waypoint <paramref name="to"/>. False when it can't hop there
+    /// (a wall in the way): the caller glides instead, which gives up at the wall.
+    /// </summary>
+    private bool UpdateHopTravel(float dt, Vector2 to)
+    {
+        if (_hopT < 0)
+        {
+            if (!NextHop(to)) { FoldActSquash(); return false; }
+            _hopT = 0;
+        }
+        _hopT += dt;
+        float crouch = (float)(_hopFirst ? HopCrouchFirst : HopCrouch);
+        float t = (float)_hopT;
+        if (t < crouch)
+        {
+            // Crouch, then spring: squash down (deeper from rest, or still absorbing the last landing),
+            // and come out of it already stretching upward.
+            float p = t / crouch;
+            float depth = _hopFirst ? 0.16f : 0.12f;
+            _actSquash = depth * MathF.Sin(MathF.PI * MathF.Pow(p, 0.7f)) - 0.09f * Smooth(0.6f, 1, p);
+            _idleOff = Vector2.Zero;
+            _idleRot = Quaternion.CreateFromAxisAngle(_hopAxis, -0.06f * MathF.Sin(MathF.PI * p));  // a little wind-up back
+            return true;
+        }
+        float u = MathF.Min(1, (t - crouch) / (float)_hopDur);
+        // Along the ground at an even pace (the body is really there, for the walls and the cursor);
+        // the rise is a display offset like an idle hop's. Stretched while fast (leaving, landing),
+        // round at the top; leaning into the hop on the way up, level again to land.
+        P = Vector2.Lerp(_hopFrom, _hopTo, u);
+        _idleOff = new Vector2(0, -_hopArc * 4 * u * (1 - u));
+        _actSquash = -0.09f * MathF.Pow(MathF.Abs(1 - 2 * u), 1.5f);
+        float lean = 0.22f * MathF.Sin(MathF.PI * MathF.Min(1, u * 1.15f));
+        _idleRot = Quaternion.CreateFromAxisAngle(_hopAxis, lean);
+        if (u >= 1)
+        {
+            _idleOff = Vector2.Zero;
+            _idleRot = Quaternion.Identity;
+            _hopT = -1;
+            _hopFirst = false;
+            // Land: the stretch goes to the spring with a thump; the next hop's crouch takes it from there.
+            FoldActSquash();
+            _squashVel += HopThud * (0.7f + 0.3f * _hopArc / (HopRise * Edge * _size));
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Aim the next hop straight at <paramref name="to"/>: a full hop, or all the way there when what
+    /// would be left after it is short. False if it would land against a screen edge.
+    /// </summary>
+    private bool NextHop(Vector2 to)
+    {
+        if (Field == null) return false;
+        float full = HopLength * Edge * _size;
+        var d = to - P;
+        float dist = d.Length();
+        if (dist < 0.5f) return false;
+        float len = dist <= full * 1.4f ? dist : full;
+        var land = P + d / dist * len;
+        if (Vector2.DistanceSquared(Field.Confine(land, BodyRadius).p, land) > 0.25f) return false;
+        _hopFrom = P;
+        _hopTo = land;
+        // Each hop a little higher or lower than the last; a higher one stays up longer, as it would.
+        float k = MathF.Min(1, len / full);
+        float rise = HopRise * Edge * _size * (0.5f + 0.5f * k) * Rand(0.8f, 1.15f);
+        _hopArc = MathF.Max(0, MathF.Min(rise, MathF.Min(HopHeadroom(P), HopHeadroom(land))));
+        _hopDur = HopTime * (0.6f + 0.4f * k) * MathF.Sqrt(MathF.Max(0.3f, _hopArc / (HopRise * Edge * _size)));
+        // Lean about the axis lying on the desk across the way it goes, so the top tips forward.
+        var up = -Down;
+        var along = new Vector3(d / dist, 0);
+        along -= up * Vector3.Dot(along, up);
+        _hopAxis = along.LengthSquared() > 1e-6f ? Vector3.Normalize(Vector3.Cross(up, Vector3.Normalize(along))) : Vector3.UnitZ;
+        return true;
+    }
+
+    /// <summary>
+    /// The trip is over (arrived, disturbed or sent elsewhere); the next one glides unless told otherwise.
+    /// A roll or hop under way becomes the real pose so nothing jumps. After tumbling, the face now on the
+    /// floor is its bottom, the eyes moving to the new front.
+    /// </summary>
+    private void StopTravel()
+    {
+        var was = _travel;
+        _travel = Travel.Glide;
+        if (was == Travel.Glide) return;
+        _tumbleT = _hopT = -1;
+        P += _idleOff;
+        Q = Quaternion.Normalize(Quaternion.Concatenate(Q, _idleRot));
+        _idleOff = Vector2.Zero;
+        _idleRot = Quaternion.Identity;
+        FoldActSquash();
+        if (was != Travel.Tumble) return;
+        _upright = false; _haveHeading = false;
+        ChooseBase();
     }
 
     // ---------------------------------------------------------------- visits
