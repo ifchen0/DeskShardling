@@ -2242,7 +2242,7 @@ public sealed partial class ToyScene
         }
         // Nothing plain in reach: just step away from the cursor.
         if (SetRoamTarget(Field.Confine(P + away * Near, BodyRadius).p, Speed)) StartDiceRoll();
-        else StartAct(IdleAct.Hop);
+        else TossDie();                                 // nowhere to go: roll the die where it stands
     }
 
     /// <summary>
