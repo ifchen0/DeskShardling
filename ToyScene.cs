@@ -41,7 +41,7 @@ public sealed partial class ToyScene
     // Accident: now and then a die (clicked away, or tossed as an idle trick) breaks as it lands. The pieces fall under
     // the die's own gravity (Down, the tilted desk) onto the desk plane it landed on, bounce a little
     // and slide to a stop; the water spills onto the same desk. They lie there a while, then reform.
-    private const double DieBreakChance = 1.0 / 8;
+    private const double DieBreakChance = 1.0 / 16;
     private const float DeskGravity = 900f;             // DIPs/s^2 along Down
     private const float DeskBounce = 0.3f;              // share of the speed into the desk kept as bounce
     private const double DeskBrokenTime = 2.4;          // seconds lying in pieces before reforming
