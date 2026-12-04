@@ -492,11 +492,46 @@ public sealed partial class ToyScene
             }
         }
 
+        // Pieces still on screen: they fly over from where they are, rather than jumping to the spot.
+        if (State != ToyState.Intact && _shardFade > 0 && !_leaving)
+        {
+            GatherAt(spot);
+            return;
+        }
+
         P = spot;
         Vel = Vector2.Zero;
         W = Vector3.Zero;
         _drops.Clear();
         Intro();                                        // shards fly in from around the new spot
+    }
+
+    /// <summary>
+    /// Reform at <paramref name="spot"/> from the pieces' current poses, each setting off with a small
+    /// random delay; the flight takes longer the farther the pieces are. A fading break fades back in.
+    /// </summary>
+    private void GatherAt(Vector2 spot)
+    {
+        Interrupt();
+        _vanishing = false;
+        _onDesk = false;
+        _fadeInTime = 0.3f;
+        var center = Vector2.Zero;
+        foreach (var s in _shards) center += new Vector2(s.Pos.X, s.Pos.Y);
+        float dist = Vector2.Distance(center / _shards.Length, spot);
+        double stagger = 0.2;
+        foreach (var s in _shards)
+        {
+            s.FromPos = s.Pos;
+            s.FromRot = s.Rot;
+            s.Delay = Rand(0, (float)stagger);
+        }
+        _reformDur = Math.Clamp(dist / 1500, 0.5, 1.3);
+        _reformStagger = stagger;
+        P = spot;
+        Vel = Vector2.Zero;
+        W = Vector3.Zero;
+        SetState(ToyState.Reforming);
     }
 
     private bool _summoned;                             // flying to the cursor after a shake
