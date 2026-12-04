@@ -307,6 +307,9 @@ public sealed partial class ToyScene
     private const float CatchMinSpeed = 40f;            // DIPs/s: drifting enough to be caught
     private const float CatchMinSpin = 1f;              // rad/s
     private const float CatchMaxCursorSpeed = 600f;     // DIPs/s: faster is a swipe, not a catch
+    // A flick carries the cursor on past the release, often ahead of the shape, where it stops and
+    // gets run into: the throwing hand can't catch for a moment after letting go.
+    private const double CatchAfterThrow = 0.5;         // seconds
 
     // Sleep: while the user is away it droops forward, dims and breathes slowly; input wakes it.
     private const float FallAsleepTime = 3f;            // seconds to doze off
@@ -1518,7 +1521,7 @@ public sealed partial class ToyScene
     /// </summary>
     private void TryCatch(Vector2 a, Vector2 b, float dt)
     {
-        if (_roamTarget != null || _nudgeCooldown > 0) return;
+        if (_roamTarget != null || _nudgeCooldown > 0 || _sinceDrag < CatchAfterThrow) return;
         float speed = Vel.Length();
         if (speed < CatchMinSpeed && W.Length() < CatchMinSpin) return;
         if ((b - a).Length() / dt > CatchMaxCursorSpeed) return;
