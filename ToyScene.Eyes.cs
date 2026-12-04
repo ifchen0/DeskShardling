@@ -320,7 +320,7 @@ public sealed partial class ToyScene
     }
 
     private bool EyesChanging =>
-        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f ||
+        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || _drowsy is > 0 and < 1 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f ||
         _die != (DieWanted ? 1 : 0);
 
     // While it is a die (clicked away until a moment after it lands) the faces show pips instead of eyes.
@@ -410,6 +410,7 @@ public sealed partial class ToyScene
             _faceCalm = 0; _upright = false; _haveHeading = false;
             return;
         }
+        if (_act == IdleAct.Roll) return;               // the roll drives the pose; righting waits until it's over
         // Still lying tilted (let go without a spin, say): gravity tips it onto a face first.
         // A die lies still until the pips have gone.
         if (!_landed || _die > 0) { _faceCalm = 0; return; }

@@ -104,6 +104,18 @@ public sealed partial class ToyScene
     private Quaternion _idleRot = Quaternion.Identity;
     private float _glint, _glintX;
 
+    // Each act draws its own variety when it starts: a variant (a different shape of the act, 0 the
+    // plain one) and a strength and a rate around the plain values, so no two look quite alike.
+    private int _variant;
+    private float _amp = 1, _rate = 1;
+    private int _actStep;                               // act-specific progress counter (hops landed, looks taken...)
+
+    // Spin: one or two turns, or (variant 1) a half turn and back.
+    private float _spinTurns = 1;
+
+    // Hop variants: 1 two hops, the second lower; 2 a turn in the air.
+    private const int HopDouble = 1, HopTwirl = 2;
+
     // Recolour trick: a few hops, the water taking a new colour at each, then a shake back to its own.
     private const double RecolourHop = 0.6, RecolourHold = 0.45, RecolourShake = 0.6;
     private Rgb[] _recolours = Array.Empty<Rgb>();
@@ -111,36 +123,50 @@ public sealed partial class ToyScene
     private Rgb _tintWater;                             // the colour shown over WaterColor...
     private float _tintAmt;                             // ...and how much (fades out if interrupted)
 
-    // Shrink trick: shrink to the smallest size, stay small a while, then pop back.
-    // A display-only factor on top of the user's size, applied through Deform().
+    // Shrink trick: shrink to the smallest size, stay small a while, then pop back; or (variant 1)
+    // puff up big for a moment instead. A display-only factor on top of the user's size, applied
+    // through Deform().
     private const double ShrinkIn = 0.6, ShrinkOut = 0.45;
-    private const double ShrinkHoldMin = 6, ShrinkHoldMax = 15;
+    private const int ShrinkPuff = 1;
     private double _shrinkHold;
     private float _shrinkTo = 1;                        // factor to hold at
     private float _shrink = 1;                          // current factor (eases back to 1 if interrupted)
 
-    // Look around: glance off to one side, then the other (through the usual glance heading).
-    private const double LookStep = 0.85;
-    private int _lookCount, _actStep;
+    // Look around: glance off to one side, then the other (through the usual glance heading);
+    // variant 1 ends on the cursor, eyes wide, as if just noticing it.
+    private const int LookFindCursor = 1;
+    private double _lookStep;
+    private int _lookCount;
     private float _lookSide;
 
     // Slosh: rock from side to side, driving the liquid surface at its own swing rate.
-    private const double SloshTime = 2.2;
     private const float SloshRate = 10f;                // rad/s, the surface spring's natural rate
     private Vector2 _sloshPush;                         // extra force on the surface tilt while rocking
 
-    // Doze: nod off where it stands, then jerk awake.
-    private const double DozeTime = 3.2;
-    private const float DozeWake = 0.75f;               // share of the act spent drooping
+    // Doze: nod off where it stands, then jerk awake; or (variant 1) come round slowly and shake it off.
+    private const int DozeGentle = 1;
+    private const double DozeSnap = 0.15, DozeAfterSnap = 0.25;     // jerk awake, then settle
+    private const double DozeLift = 0.8, DozeShake = 0.45;          // gentle: lift the head, then shake
+    private double _dozeDroop;                          // seconds spent drooping
+    private double _dozeHold;                           // then seconds fast asleep, quite still
+    private int _dozeNods;                              // little sags on the way down
+    private bool _dozeWoke;
     private float _drowsy;                              // 0 eyes open .. 1 shut
 
     // Roll: tip over its bottom edge onto the next face, one cube's width to the side.
-    private const double RollTime = 0.75;
+    // Variant 1 rolls back again ("never mind"); variant 2 tips part way and falls back.
+    private const int RollBack = 1, RollFail = 2;
     private Vector3 _rollAlong, _rollAxis;
+    private float _rollPeak;                            // how far a failed roll gets, rad
+    private double _rollHold;                           // seconds lying on the new face before looking round
+    private bool _rollLanded;
 
     // Bubbles: a few rise from the liquid surface and float up out of the top, popping before
     // they leave the drawn area (so they never need the full-screen view drops do).
-    private const double BubbleSpawnTime = 1.6;
+    // Variant 1 lets out one big slow one among them.
+    private const int BubblesBig = 1;
+    private double _bubbleSpawn;                        // seconds over which they come out
+    private int _bubbleTotal, _bigBubble;
     private sealed class Bubble
     {
         public Vector2 Pos;
@@ -149,8 +175,9 @@ public sealed partial class ToyScene
     private readonly List<Bubble> _bubbles = new();
     private int _bubbleCount;
 
-    /// <summary>Small and still: nothing changes, so nothing needs redrawing.</summary>
-    private bool ShrinkHolding => _act == IdleAct.Shrink && _actTime >= ShrinkIn && _actTime < ShrinkIn + _shrinkHold;
+    /// <summary>Holding still mid-act (shrunk, or fast asleep in a doze): nothing changes, so nothing needs redrawing.</summary>
+    private bool HoldingStill => _act == IdleAct.Shrink && _actTime >= ShrinkIn && _actTime < ShrinkIn + _shrinkHold ||
+        _act == IdleAct.Doze && _actTime >= _dozeDroop && _actTime < _dozeDroop + _dozeHold;
 
     // Roaming: once at rest, drift to a plain (single-colour, unchanging) spot, edges first.
     private const double RoamDelay = 3;                 // seconds at rest before looking for a spot
@@ -332,7 +359,7 @@ public sealed partial class ToyScene
     public bool Left => _leaving && Gone;
 
     public bool IsActive => !Gone && (
-        !Calm || (_act != IdleAct.None && !ShrinkHolding) || _shrink != 1 && _act == IdleAct.None ||
+        !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging);
 
@@ -510,7 +537,7 @@ public sealed partial class ToyScene
     /// </summary>
     public bool FullRate =>
         State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null ||
-        (_act != IdleAct.None && !ShrinkHolding) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 || _bubbles.Count > 0 ||
+        (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 || _bubbles.Count > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
@@ -777,7 +804,10 @@ public sealed partial class ToyScene
     private void UpdateIdle(double dt)
     {
         if (_act != IdleAct.Recolour && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
-        if (_act != IdleAct.Shrink && _shrink != 1) _shrink = MathF.Min(1, _shrink + (float)dt / 0.25f);
+        if (_drowsy > 0 && _act != IdleAct.Doze && !(_act == IdleAct.Roll && _rollLanded))
+            _drowsy = MathF.Max(0, _drowsy - (float)dt / 0.35f);
+        if (_act != IdleAct.Shrink && _shrink != 1)
+            _shrink = _shrink < 1 ? MathF.Min(1, _shrink + (float)dt / 0.25f) : MathF.Max(1, _shrink - (float)dt / 0.25f);
         if (_act == IdleAct.None)
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
@@ -800,10 +830,13 @@ public sealed partial class ToyScene
         switch (_act)
         {
             case IdleAct.Spin:
-                _idleRot = Quaternion.CreateFromAxisAngle(_spinAxis, 2 * MathF.PI * u * u * (3 - 2 * u));
+                float turn = _variant == 1
+                    ? 0.5f * (Smooth(0, 0.4f, u) - Smooth(0.6f, 1, u))     // half round and back
+                    : _spinTurns * u * u * (3 - 2 * u);
+                _idleRot = Quaternion.CreateFromAxisAngle(_spinAxis, 2 * MathF.PI * turn);
                 break;
             case IdleAct.Hop:
-                HopPose(u, _hopHeight);
+                UpdateHop(u);
                 break;
             case IdleAct.Recolour:
                 UpdateRecolour();
@@ -813,7 +846,7 @@ public sealed partial class ToyScene
                 _actSquash = -0.18f * Smooth(0, 0.55f, u);
                 break;
             case IdleAct.Shiver:
-                float wob = MathF.Sin(2 * MathF.PI * 14 * t) * (1 - u);
+                float wob = MathF.Sin(2 * MathF.PI * 14 * _rate * t) * (1 - u) * _amp;
                 _idleOff = new Vector2(1.5f * wob, 0);
                 _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.12f * wob);
                 break;
@@ -821,49 +854,64 @@ public sealed partial class ToyScene
                 UpdateShrink();
                 break;
             case IdleAct.LookAround:
-                int step = (int)(_actTime / LookStep);
-                if (step < _lookCount && step >= _actStep)
-                {
-                    // Off to one side, then the other: a point well out, a little above or below.
-                    _actStep = step + 1;
-                    float side = step % 2 == 0 ? _lookSide : -_lookSide;
-                    _glanceAt = P + new Vector2(side * LookRange * Rand(0.8f, 1.3f), Rand(-0.6f, 0.4f) * LookRange);
-                    _glance = LookStep + 0.2;
-                }
+                UpdateLookAround();
                 break;
             case IdleAct.Slosh:
                 float env = MathF.Sin(MathF.PI * u);
                 float sway = MathF.Sin(SloshRate * t) * env;
-                RockOnBottom(0.12f * sway);
-                _sloshPush = new Vector2(14f * MathF.Cos(SloshRate * t) * env, 0);
+                RockOnBottom(0.12f * _amp * sway);
+                _sloshPush = new Vector2(14f * _amp * MathF.Cos(SloshRate * t) * env, 0);
                 break;
             case IdleAct.Jiggle:
                 // Plop: a jelly wobble, quick at first and dying out.
-                float decay = (1 - u) * (1 - u);
-                _actSquash = 0.17f * MathF.Sin(2 * MathF.PI * 3.5f * t) * decay;
-                _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.05f * MathF.Sin(2 * MathF.PI * 1.75f * t) * decay);
+                float decay = (1 - u) * (1 - u) * _amp;
+                _actSquash = 0.17f * MathF.Sin(2 * MathF.PI * 3.5f * _rate * t) * decay;
+                _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.05f * MathF.Sin(2 * MathF.PI * 1.75f * _rate * t) * decay);
                 break;
             case IdleAct.Doze:
-                UpdateDoze(u);
+                UpdateDoze();
                 break;
             case IdleAct.Roll:
-                UpdateRoll(u);
+                if (!_rollLanded) UpdateRoll(u);
+                if (u >= 1 && _variant != RollFail)
+                {
+                    // Landed: settle on the new face at once (the eyes move there while shut), then lie
+                    // there a moment, eyes closed, before opening them, righting and looking round.
+                    if (!_rollLanded)
+                    {
+                        _rollLanded = true;
+                        EndRoll();
+                        _drowsy = 1;
+                        _squashVel += 3f;
+                    }
+                    if (_actTime < _actDur + _rollHold) u = 0.999f;
+                }
                 break;
             case IdleAct.Bubbles:
                 // Ends once all are out and the last has popped.
                 SpawnBubbles();
-                u = _actTime >= BubbleSpawnTime && _bubbles.Count == 0 ? 1 : 0;
+                u = _actTime >= _bubbleSpawn && _bubbles.Count == 0 ? 1 : 0;
                 break;
             case IdleAct.Glint:
                 _glint = MathF.Sin(MathF.PI * u);
-                _glintX = -1 + 2 * u;
+                _glintX = _amp * (-1 + 2 * u);          // _amp is the sweep direction here
                 break;
         }
 
         if (u >= 1)
         {
-            bool landed = _act == IdleAct.Hop;
-            if (_act == IdleAct.Roll) { EndRoll(); landed = true; }
+            if (_act == IdleAct.Roll && _variant == RollBack && _actStep == 0)
+            {
+                // Never mind: roll straight back the way it came.
+                _actStep = 1;
+                _rollAlong = -_rollAlong;
+                _rollAxis = -_rollAxis;
+                _actTime = 0;
+                _rollLanded = false;
+                _rollHold = Rand(0.6f, 1);
+                return;
+            }
+            bool landed = _act == IdleAct.Hop || _act == IdleAct.Roll && _variant == RollFail;
             if (_act == IdleAct.LookAround) _glance = 0;
             // Every act ends on its start pose, so clearing the offsets is seamless.
             ClearIdleOffsets();
@@ -877,60 +925,137 @@ public sealed partial class ToyScene
     {
         _act = pick ?? RandomActs[_rng.Next(RandomActs.Length)];
         _actTime = 0;
+        _actStep = 0;
+        _variant = 0;
+        _amp = _rate = 1;
 
-        if (_act == IdleAct.Hop)
-        {
-            _hopHeight = Field == null ? 0 : MathF.Min(Edge * 1.3f * _size, P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top);
-            if (_hopHeight < 4) _act = IdleAct.Spin; // no headroom under the top edge
-        }
-        if (_act == IdleAct.Recolour)
-        {
-            // One to four new colours, each a fair way round the hue circle from the last.
-            _recolours = new Rgb[_rng.Next(1, 5)];
-            float hue = Rand(0, 360);
-            for (int i = 0; i < _recolours.Length; i++)
-            {
-                _recolours[i] = FromHsv(hue, Rand(0.75f, 1), 1);
-                hue += Rand(70, 290);
-            }
-            _recolourLanded = 0;
-            _hopHeight = Field == null ? 0 : MathF.Min(Edge * 0.6f * _size, P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top);
-            if (_hopHeight < 4) _hopHeight = 0;         // no headroom: bob in place
-        }
+        // Acts that can't be done here fall back to one that can.
+        float headroom = Field == null ? 0 : P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top;
+        if (_act == IdleAct.Hop && MathF.Min(Edge * 1.3f * _size, headroom) < 4) _act = IdleAct.Spin;
         if (_act == IdleAct.Roll && !StartRoll()) _act = IdleAct.Spin;      // no room, or not sitting square
         if (_act == IdleAct.Bubbles && LiquidSolid() == null) _act = IdleAct.Glint;   // nothing to bubble
-        if (_act == IdleAct.LookAround)
-        {
-            _lookCount = _rng.Next(2, 4);
-            _lookSide = _rng.Next(2) == 0 ? -1 : 1;
-            _actStep = 0;
-        }
-        if (_act == IdleAct.Bubbles) { _bubbleCount = 0; _actStep = _rng.Next(3, 7); }
-        if (_act == IdleAct.Shrink)
-        {
-            // Down to the smallest size, or a good bit smaller if already there.
-            _shrinkTo = MathF.Min(MinSize, _size * 0.6f) / _size;
-            _shrinkHold = Rand((float)ShrinkHoldMin, (float)ShrinkHoldMax);
-        }
-        if (_act == IdleAct.Spin)
-            _spinAxis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-0.3f, 0.3f)) + new Vector3(0, 0.01f, 0));
 
-        _actDur = _act switch
+        switch (_act)
         {
-            IdleAct.Spin => 1.0,
-            IdleAct.Hop => 0.7,
-            IdleAct.Stretch => 1.0,
-            IdleAct.Shiver => 0.5,
-            IdleAct.Shrink => ShrinkIn + _shrinkHold + ShrinkOut,
-            IdleAct.LookAround => _lookCount * LookStep,
-            IdleAct.Slosh => SloshTime,
-            IdleAct.Jiggle => 1.4,
-            IdleAct.Doze => DozeTime,
-            IdleAct.Roll => RollTime,
-            IdleAct.Bubbles => double.PositiveInfinity,
-            IdleAct.Recolour => _recolours.Length * (RecolourHop + RecolourHold) + RecolourShake,
-            _ => 0.8,
-        };
+            case IdleAct.Spin:
+                _spinAxis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-0.3f, 0.3f)) + new Vector3(0, 0.01f, 0));
+                _variant = _rng.Next(3) == 0 ? 1 : 0;
+                _spinTurns = _rng.Next(3) == 0 ? 2 : 1;
+                _actDur = _variant == 1 ? Rand(1.2f, 1.6f) : Rand(0.8f, 1.1f) * (_spinTurns == 2 ? 1.5f : 1);
+                break;
+            case IdleAct.Hop:
+                float maxHop = MathF.Min(Edge * 1.3f * _size, headroom);
+                _variant = _rng.Next(4) switch { 2 => HopDouble, 3 => HopTwirl, _ => 0 };
+                if (_variant == HopTwirl && maxHop < 12) _variant = 0;     // too low to turn in the air
+                _hopHeight = _variant == HopTwirl ? maxHop : maxHop * Rand(0.55f, 1);
+                if (_variant == HopTwirl) _spinAxis = Vector3.UnitY * (_rng.Next(2) == 0 ? -1 : 1);
+                _actDur = _variant switch { HopDouble => 2 * Rand(0.5f, 0.65f), HopTwirl => 0.85, _ => Rand(0.55f, 0.8f) };
+                break;
+            case IdleAct.Recolour:
+                // One to four new colours, each a fair way round the hue circle from the last.
+                _recolours = new Rgb[_rng.Next(1, 5)];
+                float hue = Rand(0, 360);
+                for (int i = 0; i < _recolours.Length; i++)
+                {
+                    _recolours[i] = FromHsv(hue, Rand(0.75f, 1), 1);
+                    hue += Rand(70, 290);
+                }
+                _recolourLanded = 0;
+                _hopHeight = MathF.Min(Edge * 0.6f * _size, headroom);
+                if (_hopHeight < 4) _hopHeight = 0;     // no headroom: bob in place
+                _actDur = _recolours.Length * (RecolourHop + RecolourHold) + RecolourShake;
+                break;
+            case IdleAct.Stretch:
+                _actDur = 1.0;
+                break;
+            case IdleAct.Shiver:
+                _amp = Rand(0.7f, 1.3f);
+                _rate = Rand(0.75f, 1.15f);
+                _actDur = Rand(0.4f, 0.8f);
+                break;
+            case IdleAct.Glint:
+                _amp = _rng.Next(2) == 0 ? -1 : 1;
+                _actDur = Rand(0.6f, 1.1f);
+                break;
+            case IdleAct.Shrink:
+                _variant = _rng.Next(3) == 0 ? ShrinkPuff : 0;
+                if (_variant == ShrinkPuff)
+                {
+                    _shrinkTo = Rand(1.3f, 1.45f);
+                    _shrinkHold = Rand(1.5f, 3);
+                }
+                else
+                {
+                    // Down to the smallest size, or a good bit smaller if already there.
+                    _shrinkTo = MathF.Min(MinSize, _size * 0.6f) / _size;
+                    _shrinkHold = Rand(6, 15);
+                }
+                _actDur = ShrinkIn + _shrinkHold + ShrinkOut;
+                break;
+            case IdleAct.LookAround:
+                _lookCount = _rng.Next(2, 4);
+                _lookSide = _rng.Next(2) == 0 ? -1 : 1;
+                _lookStep = Rand(0.6f, 1.1f);
+                if (Cursor != null && _rng.Next(3) == 0) { _variant = LookFindCursor; _lookCount++; }
+                _actDur = _lookCount * _lookStep + (_variant == LookFindCursor ? 0.4 : 0);
+                break;
+            case IdleAct.Slosh:
+                _amp = Rand(0.7f, 1.25f);
+                _actDur = Rand(1.4f, 3);
+                break;
+            case IdleAct.Jiggle:
+                _amp = Rand(0.7f, 1.2f);
+                _rate = Rand(0.85f, 1.3f);
+                _actDur = Rand(1, 1.8f);
+                break;
+            case IdleAct.Doze:
+                _variant = _rng.Next(3) == 0 ? DozeGentle : 0;
+                _dozeDroop = Rand(2.4f, 3.6f);
+                _dozeHold = Rand(2.5f, 4);
+                _dozeNods = _rng.Next(1, 5);
+                _dozeWoke = false;
+                _actDur = _dozeDroop + _dozeHold + (_variant == DozeGentle ? DozeLift + DozeShake : DozeSnap + DozeAfterSnap);
+                break;
+            case IdleAct.Roll:
+                _variant = _rng.Next(4) switch { 2 => RollBack, 3 => RollFail, _ => 0 };
+                _rollPeak = Rand(0.45f, 0.65f);
+                _rollHold = _variant == RollBack ? Rand(0.4f, 0.7f) : Rand(0.6f, 1);
+                _rollLanded = false;
+                _actDur = _variant == RollFail ? Rand(0.9f, 1.2f) : Rand(0.6f, 0.9f);
+                break;
+            case IdleAct.Bubbles:
+                _variant = _rng.Next(3) == 0 ? BubblesBig : 0;
+                _bubbleTotal = _rng.Next(3, 7);
+                _bigBubble = _rng.Next(_bubbleTotal);
+                _bubbleSpawn = Rand(1, 2.2f);
+                _bubbleCount = 0;
+                _actDur = double.PositiveInfinity;
+                break;
+            default:
+                _actDur = 0.8;
+                break;
+        }
+    }
+
+    /// <summary>A hop, two hops (the second lower), or a hop with a turn in the air.</summary>
+    private void UpdateHop(float u)
+    {
+        if (_variant == HopDouble)
+        {
+            if (u < 0.5f) { HopPose(u * 2, _hopHeight); return; }
+            if (_actStep == 0)
+            {
+                _actStep = 1;
+                _idleOff = Vector2.Zero;
+                FoldActSquash();
+                _squashVel += 2.5f;                      // first landing, straight into the next hop
+            }
+            HopPose(u * 2 - 1, _hopHeight * 0.55f);
+            return;
+        }
+        HopPose(u, _hopHeight);
+        if (_variant == HopTwirl)
+            _idleRot = Quaternion.CreateFromAxisAngle(_spinAxis, 2 * MathF.PI * Smooth(0.25f, 0.9f, u));
     }
 
     /// <summary>
@@ -990,8 +1115,8 @@ public sealed partial class ToyScene
     }
 
     /// <summary>
-    /// The shrink trick: ease down to the small size, stay there, then grow back past full size
-    /// and settle (an overshoot, so it pops rather than inflates).
+    /// The shrink trick: ease to the held size (small, or big for a puff), stay there, then go back
+    /// past full size and settle (an overshoot, so it pops rather than inflates or deflates).
     /// </summary>
     private void UpdateShrink()
     {
@@ -1010,29 +1135,78 @@ public sealed partial class ToyScene
     }
 
     /// <summary>
-    /// Nodding off: droop forward like falling asleep, eyes closing, sagging a little lower with
-    /// each small nod; then a jerk awake, eyes wide.
+    /// Glance off to one side, then the other, a little above or below each time; when finding the
+    /// cursor, the last look goes to it with the eyes wide.
     /// </summary>
-    private void UpdateDoze(float u)
+    private void UpdateLookAround()
     {
-        if (u < DozeWake)
+        int step = (int)(_actTime / _lookStep);
+        if (step >= _lookCount || step < _actStep) return;
+        _actStep = step + 1;
+        if (_variant == LookFindCursor && step == _lookCount - 1 && Cursor is { } c)
         {
-            float d = Smooth(0, DozeWake, u);
-            float bob = MathF.Sin(MathF.PI * 3 * u / DozeWake) * d;   // three little sags on the way down
+            _glanceAt = c;
+            _glance = _lookStep + 0.6;
+            _wide = 0.8f;                               // oh, there you are
+            return;
+        }
+        float side = step % 2 == 0 ? _lookSide : -_lookSide;
+        _glanceAt = P + new Vector2(side * LookRange * Rand(0.8f, 1.3f), Rand(-0.6f, 0.4f) * LookRange);
+        _glance = _lookStep + 0.2;
+    }
+
+    /// <summary>
+    /// Nodding off: droop forward like falling asleep, eyes closing, sagging a little lower with
+    /// each small nod; then a jerk awake, eyes wide, or (gentle) a slow lift of the head and a shake.
+    /// </summary>
+    private void UpdateDoze()
+    {
+        double t = _actTime;
+        if (t < _dozeDroop)
+        {
+            float p = (float)(t / _dozeDroop);
+            float d = Smooth(0, 1, p);
+            float bob = MathF.Sin(MathF.PI * _dozeNods * p) * d;
             _drowsy = MathF.Min(1, d * 1.2f);
             _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.22f * d + 0.04f * bob);
             _idleOff = new Vector2(0, 1.5f * d + 0.8f * bob);
             return;
         }
-        if (_drowsy > 0)
+        t -= _dozeDroop;
+        if (t < _dozeHold)
         {
+            // Fast asleep: hold the drooped pose, eyes shut.
+            _drowsy = 1;
+            _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.22f);
+            _idleOff = new Vector2(0, 1.5f);
+            return;
+        }
+        t -= _dozeHold;
+        if (_variant == DozeGentle)
+        {
+            float back = 1 - Smooth(0, 1, (float)Math.Min(1, t / DozeLift));
+            _drowsy = back;
+            _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.22f * back);
+            _idleOff = new Vector2(0, 1.5f * back);
+            if (t > DozeLift)
+            {
+                float s = (float)Math.Min(1, (t - DozeLift) / DozeShake);
+                float wob = MathF.Sin(2 * MathF.PI * 12 * (float)(t - DozeLift)) * (1 - s);
+                _idleOff = new Vector2(1.5f * wob, 0);
+                _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.12f * wob);
+            }
+            return;
+        }
+        if (!_dozeWoke)
+        {
+            _dozeWoke = true;
             _drowsy = 0;
             _wide = 0.9f;                               // startled
             _squashVel -= 3f;                           // a jolt upright, stretching
         }
-        float back = 1 - Smooth(DozeWake, DozeWake + 0.05f, u);
-        _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.22f * back);
-        _idleOff = new Vector2(0, 1.5f * back);
+        float k = 1 - Smooth(0, 1, (float)Math.Min(1, t / DozeSnap));
+        _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.22f * k);
+        _idleOff = new Vector2(0, 1.5f * k);
     }
 
     /// <summary>
@@ -1070,13 +1244,24 @@ public sealed partial class ToyScene
     /// <summary>
     /// Tipping over the bottom edge on the side it rolls to: a little rock back first, then over,
     /// faster as it falls. The centre swings about that edge, rising and landing a cube's width along.
+    /// A failed roll rises part way, slowing, and falls back.
     /// </summary>
     private void UpdateRoll(float u)
     {
         const float rock = 0.2f;
-        float a = u < rock
-            ? -0.12f * MathF.Sin(MathF.PI * u / rock)
-            : MathF.PI / 2 * MathF.Pow((u - rock) / (1 - rock), 1.6f);
+        float a;
+        if (u < rock) a = -0.12f * MathF.Sin(MathF.PI * u / rock);
+        else
+        {
+            float p = (u - rock) / (1 - rock);
+            if (_variant != RollFail) a = MathF.PI / 2 * MathF.Pow(p, 1.6f);
+            else
+            {
+                const float top = 0.55f;
+                float f = (p - top) / (1 - top);
+                a = _rollPeak * (p < top ? MathF.Sin(MathF.PI / 2 * p / top) : 1 - f * f);
+            }
+        }
         float h = Edge / 2 * _size;
         var up = -Down;
         float sin = MathF.Sin(a), cos = MathF.Cos(a);
@@ -1101,15 +1286,16 @@ public sealed partial class ToyScene
     /// <summary>Let the bubbles out one by one over the spawn time, from the middle of the liquid surface.</summary>
     private void SpawnBubbles()
     {
-        int due = (int)Math.Min(_actStep, Math.Ceiling(_actTime / BubbleSpawnTime * _actStep));
+        int due = (int)Math.Min(_bubbleTotal, Math.Ceiling(_actTime / _bubbleSpawn * _bubbleTotal));
         if (_bubbleCount >= due || LiquidSolid() is not var (_, _, o)) return;
+        bool big = _variant == BubblesBig && _bubbleCount == _bigBubble;
         _bubbleCount++;
         float h = Edge / 2 * _size;
         _bubbles.Add(new Bubble
         {
             Pos = new Vector2(o.X + Rand(-0.4f, 0.4f) * h, o.Y),
-            Rise = Rand(18, 30) * _size,
-            R = Rand(1.1f, 2.2f) * MathF.Sqrt(_size),
+            Rise = Rand(18, 30) * _size * (big ? 0.5f : 1),
+            R = Rand(1.1f, 2.2f) * MathF.Sqrt(_size) * (big ? 2.2f : 1),
             Phase = Rand(0, MathF.Tau),
         });
     }
@@ -1158,7 +1344,6 @@ public sealed partial class ToyScene
         _idleRot = Quaternion.Identity;
         _glint = 0;
         _sloshPush = Vector2.Zero;
-        _drowsy = 0;
     }
 
     /// <summary>
@@ -1874,7 +2059,7 @@ public sealed partial class ToyScene
 
         // CPU glow behind the shape (not while the pieces are scattered).
         if (_glow > 0.005f && State != ToyState.Shattered)
-            r.Glow(DisplayP, GlowRadius * _size * _shrink, GlowColor, GlowAlpha * _glow);
+            r.Glow(DisplayP, GlowRadius * _size * MathF.Min(_shrink, 1), GlowColor, GlowAlpha * _glow);
 
         var polys = _shards.Select(s =>
         {
