@@ -83,7 +83,7 @@ public sealed partial class ToyScene
 
     // Idle behaviour: occasional small acts.
     // They are display-only offsets layered on top of the physics pose (P, Q).
-    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour }
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink }
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
 
     public Vector2? Cursor;           // cursor position in scene DIPs, null if unknown
@@ -103,6 +103,17 @@ public sealed partial class ToyScene
     private int _recolourLanded;                        // hops landed so far
     private Rgb _tintWater;                             // the colour shown over WaterColor...
     private float _tintAmt;                             // ...and how much (fades out if interrupted)
+
+    // Shrink trick: shrink to the smallest size, stay small a while, then pop back.
+    // A display-only factor on top of the user's size, applied through Deform().
+    private const double ShrinkIn = 0.6, ShrinkOut = 0.45;
+    private const double ShrinkHoldMin = 6, ShrinkHoldMax = 15;
+    private double _shrinkHold;
+    private float _shrinkTo = 1;                        // factor to hold at
+    private float _shrink = 1;                          // current factor (eases back to 1 if interrupted)
+
+    /// <summary>Small and still: nothing changes, so nothing needs redrawing.</summary>
+    private bool ShrinkHolding => _act == IdleAct.Shrink && _actTime >= ShrinkIn && _actTime < ShrinkIn + _shrinkHold;
 
     // Roaming: once at rest, drift to a plain (single-colour, unchanging) spot, edges first.
     private const double RoamDelay = 3;                 // seconds at rest before looking for a spot
@@ -284,8 +295,8 @@ public sealed partial class ToyScene
     public bool Left => _leaving && Gone;
 
     public bool IsActive => !Gone && (
-        !Calm || _act != IdleAct.None || _roamTarget != null || GlowFading ||
-        LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
+        !Calm || (_act != IdleAct.None && !ShrinkHolding) || _shrink != 1 && _act == IdleAct.None ||
+        _roamTarget != null || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
@@ -431,6 +442,7 @@ public sealed partial class ToyScene
         var m = Matrix3x2.Identity;
         if (_squash != 0) m *= AxisScale(_squashAxis, _squash);
         if (_actSquash != 0) m *= AxisScale(Vector2.UnitY, _actSquash);
+        if (_shrink != 1) m *= Matrix3x2.CreateScale(_shrink);
         return m;
     }
 
@@ -460,7 +472,8 @@ public sealed partial class ToyScene
     /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
     /// </summary>
     public bool FullRate =>
-        State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null || _act != IdleAct.None || _tintAmt > 0 ||
+        State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null ||
+        (_act != IdleAct.None && !ShrinkHolding) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
@@ -726,6 +739,7 @@ public sealed partial class ToyScene
     private void UpdateIdle(double dt)
     {
         if (_act != IdleAct.Recolour && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
+        if (_act != IdleAct.Shrink && _shrink != 1) _shrink = MathF.Min(1, _shrink + (float)dt / 0.25f);
         if (_act == IdleAct.None)
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
@@ -733,9 +747,10 @@ public sealed partial class ToyScene
             _idleWait -= dt * (0.6 + 1.4 * _boredom); // bored: tricks come sooner
             if (_idleWait <= 0)
             {
-                int pick = _rng.Next(6);                // the die and the recolour as likely as each of the four acts
+                int pick = _rng.Next(7);                // the die, the recolour and the shrink as likely as each of the four acts
                 if (pick == 0) TossDie();
                 else if (pick == 1) StartAct(IdleAct.Recolour);
+                else if (pick == 2) StartAct(IdleAct.Shrink);
                 else StartAct();
             }
             return;
@@ -766,6 +781,9 @@ public sealed partial class ToyScene
                 _idleOff = new Vector2(1.5f * wob, 0);
                 _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.12f * wob);
                 break;
+            case IdleAct.Shrink:
+                UpdateShrink();
+                break;
             case IdleAct.Glint:
                 _glint = MathF.Sin(MathF.PI * u);
                 _glintX = -1 + 2 * u;
@@ -777,6 +795,7 @@ public sealed partial class ToyScene
             bool landed = _act == IdleAct.Hop;
             // Every act ends on its start pose, so clearing the offsets is seamless.
             ClearIdleOffsets();
+            _shrink = 1;
             if (landed) _squashVel += 3f;               // landing squash
             _idleWait = Rand(15, 40);
         }
@@ -806,6 +825,12 @@ public sealed partial class ToyScene
             _hopHeight = Field == null ? 0 : MathF.Min(Edge * 0.6f * _size, P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top);
             if (_hopHeight < 4) _hopHeight = 0;         // no headroom: bob in place
         }
+        if (_act == IdleAct.Shrink)
+        {
+            // Down to the smallest size, or a good bit smaller if already there.
+            _shrinkTo = MathF.Min(MinSize, _size * 0.6f) / _size;
+            _shrinkHold = Rand((float)ShrinkHoldMin, (float)ShrinkHoldMax);
+        }
         if (_act == IdleAct.Spin)
             _spinAxis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-0.3f, 0.3f)) + new Vector3(0, 0.01f, 0));
 
@@ -815,6 +840,7 @@ public sealed partial class ToyScene
             IdleAct.Hop => 0.7,
             IdleAct.Stretch => 1.0,
             IdleAct.Shiver => 0.5,
+            IdleAct.Shrink => ShrinkIn + _shrinkHold + ShrinkOut,
             IdleAct.Recolour => _recolours.Length * (RecolourHop + RecolourHold) + RecolourShake,
             _ => 0.8,
         };
@@ -874,6 +900,26 @@ public sealed partial class ToyScene
             _idleOff = new Vector2(1.5f * wob, 0);
             _idleRot = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.12f * wob);
         }
+    }
+
+    /// <summary>
+    /// The shrink trick: ease down to the small size, stay there, then grow back past full size
+    /// and settle (an overshoot, so it pops rather than inflates).
+    /// </summary>
+    private void UpdateShrink()
+    {
+        double t = _actTime;
+        if (t < ShrinkIn)
+        {
+            _shrink = 1 + (_shrinkTo - 1) * Smooth(0, 1, (float)(t / ShrinkIn));
+            return;
+        }
+        t -= ShrinkIn + _shrinkHold;
+        if (t < 0) { _shrink = _shrinkTo; return; }
+        float p = (float)Math.Min(1, t / ShrinkOut) - 1;
+        const float back = 2.2f;                        // overshoot strength (ease-out-back)
+        float k = 1 + p * p * ((back + 1) * p + back);
+        _shrink = _shrinkTo + (1 - _shrinkTo) * k;
     }
 
     private void ClearIdleOffsets()
@@ -1580,7 +1626,7 @@ public sealed partial class ToyScene
     /// <summary>Whether a point (scene DIPs) is on the shape or one of its pieces: where clicks are caught.</summary>
     public bool HitTest(Vector2 p)
     {
-        if (State == ToyState.Intact) return Vector2.Distance(p, DisplayP) < BodyRadius;
+        if (State == ToyState.Intact) return Vector2.Distance(p, DisplayP) < BodyRadius * _shrink;
         if (_shardFade < 0.5f) return false;            // mostly faded: nothing left to click
         float r = Edge * 0.3f * _size;
         foreach (var s in _shards)
@@ -1598,7 +1644,7 @@ public sealed partial class ToyScene
 
         // CPU glow behind the shape (not while the pieces are scattered).
         if (_glow > 0.005f && State != ToyState.Shattered)
-            r.Glow(DisplayP, GlowRadius * _size, GlowColor, GlowAlpha * _glow);
+            r.Glow(DisplayP, GlowRadius * _size * _shrink, GlowColor, GlowAlpha * _glow);
 
         var polys = _shards.Select(s =>
         {
@@ -1616,7 +1662,7 @@ public sealed partial class ToyScene
         bool liquidDrawn = liquid.Count == 0;
 
         bool broken = State != ToyState.Intact;
-        float lineScale = MathF.Sqrt(_size);
+        float lineScale = MathF.Sqrt(_size * _shrink);
         var deform = broken ? Matrix3x2.Identity : Deform();
         var centre = DisplayP;
         Vector3 Shape(Vector3 v)
