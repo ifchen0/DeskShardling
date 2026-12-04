@@ -99,7 +99,8 @@ internal sealed partial class ToyWindow
         if (_updater.Available is { } r)
             AppendMenu(menu, MF_STRING | (_install != null || _launchBy >= 0 ? MF_GRAYED : 0), MenuUpdate,
                        Updater.CanInstall ? $"Update to {r.Version}" : $"Get version {r.Version}...");
-        AppendMenu(menu, MF_STRING | (_updater.Checking ? MF_GRAYED : 0), MenuCheckUpdates, "Check for updates");
+        else                                            // an offer already says what a check would
+            AppendMenu(menu, MF_STRING | (_updater.Checking ? MF_GRAYED : 0), MenuCheckUpdates, "Check for updates");
     }
 
     private bool OnUpdateMenu(int cmd)
