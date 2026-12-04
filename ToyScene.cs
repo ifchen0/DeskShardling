@@ -97,11 +97,12 @@ public sealed partial class ToyScene
     // They are display-only offsets layered on top of the physics pose (P, Q).
     private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles }
 
-    /// <summary>The acts picked at random when idle, all equally likely (Stretch only follows waking up).</summary>
+    /// <summary>The acts picked at random when idle, all equally likely (Stretch also follows waking up).</summary>
     private static readonly IdleAct[] RandomActs =
     {
         IdleAct.Spin, IdleAct.Hop, IdleAct.Shiver, IdleAct.Glint, IdleAct.Recolour, IdleAct.Shrink,
         IdleAct.LookAround, IdleAct.Slosh, IdleAct.Jiggle, IdleAct.Doze, IdleAct.Roll, IdleAct.Bubbles,
+        IdleAct.Stretch,
     };
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
 
@@ -858,7 +859,7 @@ public sealed partial class ToyScene
                 break;
             case IdleAct.Stretch:
                 // Waking up: stretch tall, hold it, then let go (the spring wobbles it back).
-                _actSquash = -0.18f * Smooth(0, 0.55f, u);
+                _actSquash = -0.18f * _amp * Smooth(0, 0.55f, u);
                 break;
             case IdleAct.Shiver:
                 float wob = MathF.Sin(2 * MathF.PI * 14 * _rate * t) * (1 - u) * _amp;
@@ -981,7 +982,8 @@ public sealed partial class ToyScene
                 _actDur = _recolours.Length * (RecolourHop + RecolourHold) + RecolourShake;
                 break;
             case IdleAct.Stretch:
-                _actDur = 1.0;
+                _amp = Rand(0.75f, 1.1f);           // past 1.1 the hand-over to the spring would clip at MaxSquash
+                _actDur = Rand(0.8f, 1.4f);
                 break;
             case IdleAct.Shiver:
                 _amp = Rand(0.7f, 1.3f);
