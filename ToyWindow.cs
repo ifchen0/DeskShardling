@@ -565,7 +565,8 @@ internal sealed partial class ToyWindow : IDisposable
         "when you are away, and now and then says a line from your notes\n" +
         "(right-click > Notes folder..., .md or .txt files).\n" +
         "\n" +
-        "Settings: %APPDATA%\\DeskShardling\\settings.json";
+        "Settings: %APPDATA%\\DeskShardling\\settings.json\n" +
+        "GitHub: https://github.com/" + Updater.Repo;
 
     /// <summary>A plain message box listing what it does. Modal, so the overlay lets clicks through first.</summary>
     private void ShowHelp()
