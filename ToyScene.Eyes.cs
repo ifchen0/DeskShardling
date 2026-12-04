@@ -111,6 +111,7 @@ public sealed partial class ToyScene
         _falling = false;
         _dieHold = 0;
         _dieBreak = _rng.NextDouble() < DieBreakChance;         // now and then it breaks as it lands
+        _idleToss = false;                                      // TossDie says so when it is one
         var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));
         _diceWobble = r.LengthSquared() > 1e-4f ? Vector3.Normalize(r) * 0.35f : Vector3.Zero;
     }
@@ -118,10 +119,12 @@ public sealed partial class ToyScene
     /// <summary>
     /// An idle trick: roll itself like a die where it stands. It flicks into a tumble about a random
     /// axis, mostly one lying on the desk; the spin dies down, then gravity drops it onto a face.
+    /// Also the fallback when a click finds nowhere to go (<paramref name="idle"/> false).
     /// </summary>
-    private void TossDie()
+    private void TossDie(bool idle = false)
     {
         StartDiceRoll();
+        _idleToss = idle;
         var up = -Down;
         var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));
         r -= up * (0.7f * Vector3.Dot(r, up));          // mostly tumbling over, a little turning about the vertical

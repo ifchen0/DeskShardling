@@ -40,13 +40,23 @@ public sealed partial class ToyScene
 
     // Accident: now and then a die (clicked away, or tossed as an idle trick) breaks as it lands. The pieces fall under
     // the die's own gravity (Down, the tilted desk) onto the desk plane it landed on, bounce a little
-    // and slide to a stop; the water spills onto the same desk. They lie there a while, then reform.
+    // and slide to a stop; the water spills onto the same desk. They lie there a while, then reform
+    // (from an idle toss, only once found: see _keepBroken).
     private const double DieBreakChance = 1.0 / 16;
     private const float DeskGravity = 900f;             // DIPs/s^2 along Down
     private const float DeskBounce = 0.3f;              // share of the speed into the desk kept as bounce
     private const double DeskBrokenTime = 2.4;          // seconds lying in pieces before reforming
     private bool _dieBreak;                             // this toss breaks on landing
     private bool _onDesk;                               // the pieces are on the desk (gravity, a floor)
+    // Broken by a die it tossed itself (nobody watching), the pieces stay on the desk until the user
+    // finds them: the cursor coming near makes them start and pull together; a click or a summon also
+    // brings it back. Once still they stop being redrawn.
+    private const float FoundRange = 60f;               // DIPs from the nearest piece that counts as found
+    private const double FoundStart = 0.35;             // seconds the pieces jump before pulling together
+    private bool _idleToss;                             // this die was tossed as an idle trick
+    private bool _keepBroken;                           // lying in pieces until found
+    private bool _piecesStill;                          // ...and settled: nothing moves, nothing to draw
+    private double _foundAt = -1;                       // state time the pieces were found, -1 if not yet
     private Vector3 _deskPoint;                         // a point on the desk plane (normal Down)
     private float? _dropFloor;                          // screen y the spilled drops stop at
 
@@ -436,7 +446,7 @@ public sealed partial class ToyScene
     /// <summary>Leaving and fully faded: the window can close.</summary>
     public bool Left => _leaving && Gone;
 
-    public bool IsActive => !Gone && (
+    public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging);
@@ -839,6 +849,7 @@ public sealed partial class ToyScene
                     break;
 
                 case ToyState.Shattered:
+                    if (_piecesStill) break;
                     if (_onDesk) s.Vel += Down * (DeskGravity * dt);
                     s.Vel *= MathF.Exp(-1.4f * dt);
                     s.Spin *= MathF.Exp(-0.6f * dt);
@@ -862,7 +873,8 @@ public sealed partial class ToyScene
         UpdateBubbles(dt);
         UpdateFizz(dt);
 
-        if (State == ToyState.Shattered && !_vanishing && _stateTime > (_onDesk ? DeskBrokenTime : BrokenTime))
+        if (State == ToyState.Shattered && _keepBroken && !_vanishing) UpdateKeptBroken();
+        else if (State == ToyState.Shattered && !_vanishing && _stateTime > (_onDesk ? DeskBrokenTime : BrokenTime))
             BeginReform();
         else if (State == ToyState.Shattered && _vanishing)
         {
@@ -978,7 +990,7 @@ public sealed partial class ToyScene
             if (_idleWait <= 0)
             {
                 int pick = _rng.Next(RandomActs.Length + 1);   // the die as likely as each act
-                if (pick == 0) TossDie();
+                if (pick == 0) TossDie(idle: true);
                 else StartAct(RandomActs[pick - 1]);
             }
             return;
@@ -2419,6 +2431,7 @@ public sealed partial class ToyScene
         // Where the desk plane crosses the screen plane (z = 0): the line the drops stop at.
         _dropFloor = _deskPoint.Y - Down.Z * _deskPoint.Z / Down.Y;
         _vanishing = false;                             // an accident: it pulls itself together where it fell
+        _keepBroken = _idleToss;                        // nobody saw it fall: it lies there until found
         foreach (var s in _shards) s.Vel += -Down * Rand(30, 120);  // a little hop up off the desk
     }
 
@@ -2433,6 +2446,44 @@ public sealed partial class ToyScene
     {
         State = s;
         _stateTime = 0;
+        _piecesStill = false;
+        _keepBroken = false;                            // set again by the break that wants it
+        _foundAt = -1;
+    }
+
+    /// <summary>
+    /// Lying in pieces until found. Once everything has come to rest the pieces freeze (no physics, no
+    /// redraws). The cursor coming near one makes them jump, and a moment later pull back together.
+    /// </summary>
+    private void UpdateKeptBroken()
+    {
+        if (_foundAt >= 0)
+        {
+            if (_stateTime - _foundAt >= FoundStart) BeginReform();
+            return;
+        }
+        if (Cursor is { } c)
+        {
+            float r2 = (FoundRange * _size) * (FoundRange * _size);
+            foreach (var s in _shards)
+            {
+                if (Vector2.DistanceSquared(c, new Vector2(s.Pos.X, s.Pos.Y)) > r2) continue;
+                // Found: a startled little jump off the desk, all at once.
+                _piecesStill = false;
+                _foundAt = _stateTime;
+                foreach (var p in _shards)
+                {
+                    p.Vel += -Down * Rand(60, 130);
+                    p.Spin += new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(2, 6);
+                }
+                return;
+            }
+        }
+        if (_piecesStill || _stateTime < DeskBrokenTime || _drops.Count > 0) return;
+        foreach (var s in _shards)
+            if (s.Vel.LengthSquared() > 4 || s.Spin.LengthSquared() > 0.04f) return;
+        foreach (var s in _shards) { s.Vel = Vector3.Zero; s.Spin = Vector3.Zero; }
+        _piecesStill = true;
     }
 
     private float Rand(float a, float b) => a + (float)_rng.NextDouble() * (b - a);
