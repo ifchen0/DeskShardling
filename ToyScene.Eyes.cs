@@ -49,6 +49,22 @@ public sealed partial class ToyScene
     private float _blink = -1, _blinkWait = 8;          // blink progress (<0: not blinking), seconds to next
     private float _ouch, _wide;                         // seconds left of a squint / wide-open look
     private bool _meh;                                  // unimpressed "- -" after a swipe, until righted
+
+    // A doubtful look: one eye narrowed for a moment. Eases in and out, and
+    // only the easing repaints; the held look costs nothing.
+    private const float SkewEase = 0.15f;               // seconds to narrow the eye, and to open it again
+    private float _skew, _skewDur;                      // seconds left of the doubtful look, and its length
+    private int _skewSide = 1;                          // the narrowed eye: -1 left, 1 right
+    private float _skewDrawn;                           // how doubtful the last frame drew it
+
+    private float SkewAmount => _skew <= 0 ? 0 : MathF.Min(1, MathF.Min(_skewDur - _skew, _skew) / SkewEase);
+
+    private void LookDoubtful(float seconds)
+    {
+        if (_skew > 0) return;
+        _skew = _skewDur = seconds;
+        _skewSide = _rng.Next(2) == 0 ? -1 : 1;
+    }
     private Vector2 _eyeLook, _eyeLookTarget;           // gaze offset on screen, DIPs (unscaled)
 
     // Heading: the cube only ever turns about the vertical (yaw) and tips toward the viewer (pitch),
@@ -322,7 +338,7 @@ public sealed partial class ToyScene
     }
 
     private bool EyesChanging =>
-        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || _drowsy is > 0 and < 1 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f ||
+        _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || SkewAmount != _skewDrawn || _drowsy is > 0 and < 1 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f ||
         _die != (DieWanted ? 1 : 0);
 
     // While it is a die (clicked away until a moment after it lands) the faces show pips instead of eyes.
@@ -427,7 +443,11 @@ public sealed partial class ToyScene
             _peekWait = Rand(15, 40);
             // Half the time a peek at the cursor, else a look off somewhere else (even with the cursor
             // near), so it doesn't only ever stare at the cursor.
-            if (_rng.Next(2) == 0 && Cursor is { } c) { _glanceAt = c; _glance = GlanceTime; }
+            if (_rng.Next(2) == 0 && Cursor is { } c)
+            {
+                _glanceAt = c; _glance = GlanceTime;
+                if (_rng.Next(4) == 0) LookDoubtful((float)GlanceTime);   // now and then a doubtful one
+            }
             else
             {
                 float a = Rand(0, MathF.Tau);
@@ -507,6 +527,8 @@ public sealed partial class ToyScene
         UpdateDie(dt);
         if (_ouch > 0) _ouch = MathF.Max(0, _ouch - dt);
         if (_wide > 0) _wide = MathF.Max(0, _wide - dt);
+        if (_skew > 0) _skew = _sleep > 0 ? 0 : MathF.Max(0, _skew - dt);
+        if (State != ToyState.Intact) _skew = _skewDrawn = 0;  // eyes not drawn while broken
 
         // Blink now and then while awake; each blink is a few frames.
         if (_blink >= 0)
@@ -546,6 +568,7 @@ public sealed partial class ToyScene
 
     private void DrawEyes(Renderer r, Matrix3x2 deform, Vector3 eyeFace, Vector3 eyeU, Vector3 eyeV)
     {
+        float skew = _skewDrawn = SkewAmount;
         var q = DisplayQ;
         var n = Vector3.Transform(eyeFace, q);
         float s = _size;
@@ -580,7 +603,7 @@ public sealed partial class ToyScene
             float cx = side * sep + gx, cy = y0 + gy;
             Vector3 V(float x, float y) => Pt(cx + x, cy + y);
             if (_sleep > 0.4f || _drowsy > 0.9f)
-                strokes.Add((V(-hgt * 0.38f, hgt * 0.2f), V(hgt * 0.38f, hgt * 0.2f)));                // closed
+                strokes.Add((V(-hgt * 0.38f, hgt / 2), V(hgt * 0.38f, hgt / 2)));                      // closed, on the eyes' bottom
             else if (_ouch > 0)
             {
                 float k = hgt * 0.4f;                                                                   // > <
@@ -592,11 +615,13 @@ public sealed partial class ToyScene
             else
             {
                 float open = _wide > 0 ? 1.3f : 1f;
+                if (side == _skewSide) open *= 1 - 0.5f * skew;                     // doubtful: one eye narrowed
                 if (_blink >= 0) open *= 1 - 0.85f * MathF.Sin(MathF.PI * _blink / BlinkTime);
                 open *= 1 - 0.8f * _drowsy;
-                float half = hgt / 2 * open;
-                if (half < lw * 0.3f) strokes.Add((V(-hgt * 0.16f, 0), V(hgt * 0.16f, 0)));            // shut: a dash
-                else strokes.Add((V(0, -half), V(0, half)));
+                // Standing on its bottom end (v points down): opening less only lowers the top.
+                float half = hgt / 2 * open, bottom = hgt / 2;
+                if (half < lw * 0.3f) strokes.Add((V(-hgt * 0.16f, bottom), V(hgt * 0.16f, bottom)));  // shut: a dash
+                else strokes.Add((V(0, bottom - 2 * half), V(0, bottom)));
             }
         }
         // A dark edge under the white strokes, so they read on light glass over a light background.

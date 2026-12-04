@@ -302,6 +302,8 @@ public sealed partial class ToyScene
     private const int SwipesBeforeMeh = 20;              // swipes since it last righted itself that only ever squint
     private int _swipes;                                // swipes since it last righted itself
     private bool _cursorInside;                         // cursor over the body last step (to catch it on entry)
+    private const float RestDoubtAfter = 3f;            // seconds the cursor rests on it before a doubtful look
+    private float _cursorRest;                          // seconds the cursor has rested on it, -1 once looked
     private const float CatchMinSpeed = 40f;            // DIPs/s: drifting enough to be caught
     private const float CatchMinSpin = 1f;              // rad/s
     private const float CatchMaxCursorSpeed = 600f;     // DIPs/s: faster is a swipe, not a catch
@@ -1193,7 +1195,8 @@ public sealed partial class ToyScene
         {
             _glanceAt = c;
             _glance = _lookStep + 0.6;
-            _wide = 0.8f;                               // oh, there you are
+            if (_rng.Next(3) == 0) LookDoubtful((float)_glance);   // oh, it's you
+            else _wide = 0.8f;                          // oh, there you are
             return;
         }
         float side = step % 2 == 0 ? _lookSide : -_lookSide;
@@ -1496,6 +1499,13 @@ public sealed partial class ToyScene
         _prevCursor = Cursor;
         bool wasInside = _cursorInside;
         _cursorInside = Cursor is { } cur && Vector2.Distance(cur, P) < BodyRadius * 0.9f;
+        // The cursor left resting on it: after a while, half the time, a doubtful look (once per stay).
+        if (!_cursorInside || Dragging) _cursorRest = 0;
+        else if (_cursorRest >= 0 && (_cursorRest += dt) >= RestDoubtAfter)
+        {
+            _cursorRest = -1;
+            if (State == ToyState.Intact && Calm && _sleep == 0 && !_sleepWanted && _rng.Next(2) == 0) LookDoubtful(1.6f);
+        }
         if (State != ToyState.Intact || Dragging || Cursor is not { } b || prev is not { } a || dt < 1e-4f) return;
         TryNudge(a, b, dt);
         if (_cursorInside && !wasInside) TryCatch(a, b, dt);

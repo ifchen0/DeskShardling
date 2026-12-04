@@ -559,7 +559,7 @@ internal sealed partial class ToyWindow : IDisposable
         "What it shows\n" +
         "  \u2022 Amber glow: how busy the CPU or GPU is.\n" +
         "  \u2022 Liquid level: memory in use (colour: right-click > Water colour).\n" +
-        "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, and closes them asleep.\n" +
+        "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, eyes the cursor doubtfully now and then, and closes them asleep.\n" +
         "\n" +
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
         "when you are away, and now and then says a line from your notes\n" +
