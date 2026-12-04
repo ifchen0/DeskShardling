@@ -38,6 +38,18 @@ public sealed partial class ToyScene
     private const float ShatterSpeed = 2600f;
     private const double BrokenTime = 1.1;              // seconds before reforming starts
 
+    // Accident: now and then a die (clicked away, or tossed as an idle trick) breaks as it lands. The pieces fall under
+    // the die's own gravity (Down, the tilted desk) onto the desk plane it landed on, bounce a little
+    // and slide to a stop; the water spills onto the same desk. They lie there a while, then reform.
+    private const double DieBreakChance = 1.0 / 8;
+    private const float DeskGravity = 900f;             // DIPs/s^2 along Down
+    private const float DeskBounce = 0.3f;              // share of the speed into the desk kept as bounce
+    private const double DeskBrokenTime = 2.4;          // seconds lying in pieces before reforming
+    private bool _dieBreak;                             // this toss breaks on landing
+    private bool _onDesk;                               // the pieces are on the desk (gravity, a floor)
+    private Vector3 _deskPoint;                         // a point on the desk plane (normal Down)
+    private float? _dropFloor;                          // screen y the spilled drops stop at
+
     // Sometimes, instead of reforming on the spot, the pieces fade away and the toy turns up again
     // somewhere else a few seconds later.
     private const float VanishChance = 0.4f;
@@ -681,10 +693,12 @@ public sealed partial class ToyScene
                     break;
 
                 case ToyState.Shattered:
+                    if (_onDesk) s.Vel += Down * (DeskGravity * dt);
                     s.Vel *= MathF.Exp(-1.4f * dt);
                     s.Spin *= MathF.Exp(-0.6f * dt);
                     s.Pos += s.Vel * dt;
                     s.Rot = Integrate(s.Rot, s.Spin, dt);
+                    if (_onDesk) CollideDesk(s, dt);
                     CollideShard(s);
                     break;
 
@@ -701,7 +715,7 @@ public sealed partial class ToyScene
         UpdateDrops(dt);
         UpdateBubbles(dt);
 
-        if (State == ToyState.Shattered && !_vanishing && _stateTime > BrokenTime)
+        if (State == ToyState.Shattered && !_vanishing && _stateTime > (_onDesk ? DeskBrokenTime : BrokenTime))
             BeginReform();
         else if (State == ToyState.Shattered && _vanishing)
         {
@@ -778,6 +792,7 @@ public sealed partial class ToyScene
     {
         if (_leaving) return;
         _vanishing = false;                             // pulled back before it could vanish
+        _onDesk = false;
         _fadeInTime = 0.3f;
         var center = Vector2.Zero;
         var vel = Vector2.Zero;
@@ -1777,6 +1792,12 @@ public sealed partial class ToyScene
             d.Vel.Y += DropGravity * dt;
             d.Vel *= MathF.Exp(-0.8f * dt);
             d.Pos += d.Vel * dt;
+            if (_dropFloor is { } floor && d.Pos.Y > floor - d.R)
+            {
+                // Spilled on the desk: splat and slide, as on the screen's bottom edge.
+                d.Pos.Y = floor - d.R;
+                if (d.Vel.Y > 0) { d.Vel.Y *= -0.15f; d.Vel.X *= 0.6f; }
+            }
             if (Field == null) continue;
             var (p, nx, ny) = Field.Confine(d.Pos, d.R);
             d.Pos = p;
@@ -1894,6 +1915,40 @@ public sealed partial class ToyScene
         if (ny != 0) s.Vel.Y = MathF.Abs(s.Vel.Y) * ny * 0.7f;
     }
 
+    /// <summary>
+    /// The desk under a die that broke as it landed: a piece reaching the plane is put back on it,
+    /// keeps a little of its speed into it as a bounce, and slides to a stop with friction.
+    /// </summary>
+    private void CollideDesk(Shard s, float dt)
+    {
+        float r = Edge * 0.136f * _size;
+        float into = Vector3.Dot(s.Pos - _deskPoint, Down) + r;   // > 0: through the desk
+        if (into <= 0) return;
+        s.Pos -= Down * into;
+        float vn = Vector3.Dot(s.Vel, Down);
+        if (vn > 0) s.Vel -= Down * (vn * (1 + DeskBounce));
+        var along = s.Vel - Down * Vector3.Dot(s.Vel, Down);
+        s.Vel -= along * (1 - MathF.Exp(-5f * dt));     // friction
+        s.Spin *= MathF.Exp(-8f * dt);                  // stops tumbling once down
+    }
+
+    /// <summary>
+    /// The accident: break on landing, gently (a crack, not a burst), the pieces falling onto the
+    /// desk the die just landed on and the water spilling there too.
+    /// </summary>
+    private void BreakOnDesk()
+    {
+        float h = Edge / 2 * _size;
+        var centre = new Vector3(P, 0);
+        _deskPoint = centre + Down * h;                 // the middle of the bottom face
+        Shatter(Vector2.Zero, 140);
+        _onDesk = true;
+        // Where the desk plane crosses the screen plane (z = 0): the line the drops stop at.
+        _dropFloor = _deskPoint.Y - Down.Z * _deskPoint.Z / Down.Y;
+        _vanishing = false;                             // an accident: it pulls itself together where it fell
+        foreach (var s in _shards) s.Vel += -Down * Rand(30, 120);  // a little hop up off the desk
+    }
+
     private void Impact(float speed)
     {
         if (speed < 200) return;
@@ -1916,6 +1971,8 @@ public sealed partial class ToyScene
     {
         if (State != ToyState.Intact) return;
         Interrupt();
+        _onDesk = false;
+        _dropFloor = null;
         SpawnDrops(push, power); // before the state change: the liquid is only defined while whole
         SetState(ToyState.Shattered);
         _hueIndex = (_hueIndex + 1) % Tints.Length;

@@ -94,6 +94,7 @@ public sealed partial class ToyScene
         _diceLanding = true;
         _falling = false;
         _dieHold = 0;
+        _dieBreak = _rng.NextDouble() < DieBreakChance;         // now and then it breaks as it lands
         var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));
         _diceWobble = r.LengthSquared() > 1e-4f ? Vector3.Normalize(r) * 0.35f : Vector3.Zero;
     }
@@ -223,6 +224,7 @@ public sealed partial class ToyScene
         _dieHold = DieHoldTime;
         _upright = false; _haveHeading = false;
         ChooseBase();
+        if (_dieBreak) { _dieBreak = false; BreakOnDesk(); }   // the accident
     }
 
     /// <summary>
