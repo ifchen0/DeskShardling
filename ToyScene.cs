@@ -50,9 +50,10 @@ public sealed partial class ToyScene
     private bool _onDesk;                               // the pieces are on the desk (gravity, a floor)
     // Broken by a die it tossed itself (nobody watching), the pieces stay on the desk until the user
     // finds them: the cursor coming near makes them start and pull together; a click or a summon also
-    // brings it back. Once still they stop being redrawn.
+    // brings it back, and after a while unfound it reforms anyway. Once still they stop being redrawn.
     private const float FoundRange = 60f;               // DIPs from the nearest piece that counts as found
     private const double FoundStart = 0.35;             // seconds the pieces jump before pulling together
+    private const double KeepBrokenMax = 600;           // seconds unfound before it pulls itself together anyway
     private bool _idleToss;                             // this die was tossed as an idle trick
     private bool _keepBroken;                           // lying in pieces until found
     private bool _piecesStill;                          // ...and settled: nothing moves, nothing to draw
@@ -2462,6 +2463,8 @@ public sealed partial class ToyScene
             if (_stateTime - _foundAt >= FoundStart) BeginReform();
             return;
         }
+        // Nobody came: don't leave it lying there for whoever comes back much later.
+        if (_stateTime >= KeepBrokenMax) { BeginReform(); return; }
         if (Cursor is { } c)
         {
             float r2 = (FoundRange * _size) * (FoundRange * _size);
