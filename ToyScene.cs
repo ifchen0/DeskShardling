@@ -565,11 +565,54 @@ public sealed partial class ToyScene
         if (speed > 150) Squash(axis, MathF.Min(speed / 600f, 4f));
     }
 
+    // Held and dragged, the body stretches along its motion: the spring's rest point moves to a stretch
+    // that grows with drag speed, so starting, stopping and turning overshoot and wobble like jelly.
+    private const float DragStretchPerSpeed = 0.12f / 2000f; // stretch per DIP/s of drag speed
+    private const float MaxDragStretch = 0.12f;
+    // Held, the body doesn't stick to the cursor: a springy leash pulls it after the grab point, so it
+    // trails behind on the way and overshoots a little when the cursor stops.
+    private const float LeashStiffness = 250f;          // (rad/s)^2, about 2.5 Hz
+    private const float LeashDamping = 16f;             // one overshoot, then settled
+    /// <summary>Where the dragging hand holds the body's centre; the body follows it on the leash.</summary>
+    public Vector2 DragTarget;
+    private Vector2 _dragVel;
+    private bool _dragTracked;
+
+    private void FollowDrag(float dt)
+    {
+        if (!_dragTracked) { _dragTracked = true; _dragVel = Vector2.Zero; }
+        // Small steps keep the spring steady when frames are few and far between.
+        int n = Math.Clamp((int)MathF.Ceiling(dt * 120), 1, 8);
+        float h = dt / n;
+        for (int i = 0; i < n; i++)
+        {
+            _dragVel += (LeashStiffness * (DragTarget - P) - LeashDamping * _dragVel) * h;
+            P += _dragVel * h;
+        }
+    }
+
+    /// <summary>The stretch the spring rests at this frame: 0 unless being dragged.</summary>
+    private float DragStretch(float dt)
+    {
+        if (!Dragging || dt < 1e-4f) return 0;
+        float speed = _dragVel.Length();
+        if (speed > 100)
+        {
+            // Turn the axis toward the motion gradually (either end will do), so the shape never snaps.
+            var dir = _dragVel / speed;
+            if (Vector2.Dot(dir, _squashAxis) < 0) dir = -dir;
+            var axis = Vector2.Lerp(_squashAxis, dir, 1 - MathF.Exp(-12f * dt));
+            if (axis.LengthSquared() > 1e-6f) _squashAxis = Vector2.Normalize(axis);
+        }
+        return -MathF.Min(speed * DragStretchPerSpeed, MaxDragStretch);
+    }
+
     private void UpdateSquash(float dt)
     {
         if (State != ToyState.Intact) { _squash = _squashVel = _actSquash = 0; return; }
-        if (_squash == 0 && _squashVel == 0) return;
-        _squashVel += (-SquashStiffness * _squash - SquashDamping * _squashVel) * dt;
+        float rest = DragStretch(dt);
+        if (_squash == 0 && _squashVel == 0 && rest == 0) return;
+        _squashVel += (-SquashStiffness * (_squash - rest) - SquashDamping * _squashVel) * dt;
         _squash = Math.Clamp(_squash + _squashVel * dt, -MaxSquash, MaxSquash);
         if (MathF.Abs(_squash) < 1e-3f && MathF.Abs(_squashVel) < 1e-2f) _squash = _squashVel = 0;
     }
@@ -726,6 +769,8 @@ public sealed partial class ToyScene
             P += Vel * dt;
             CollideBody();
         }
+        if (Dragging && State != ToyState.Shattered) FollowDrag(dt);
+        else _dragTracked = false;
 
         ApplyGravity(dt);
         W = Damp(W, 0.7f, SpinFriction, dt);

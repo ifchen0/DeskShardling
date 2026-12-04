@@ -464,7 +464,7 @@ internal sealed partial class ToyWindow : IDisposable
         }
         if (!_scene.Dragging) return;
 
-        _scene.P = p + _grabOffset;
+        _scene.DragTarget = p + _grabOffset;           // the body follows on a springy leash
         _trail.Enqueue((t, p));
         while (_trail.Count > 2 && t - _trail.Peek().t > 0.08) _trail.Dequeue();
 
