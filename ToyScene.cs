@@ -188,6 +188,23 @@ public sealed partial class ToyScene
     private readonly List<Bubble> _bubbles = new();
     private int _bubbleCount;
 
+    // Paging fizz: while the machine keeps reading pages back from disk (hard faults), small bubbles
+    // rise inside the liquid and pop at its surface, more of them the heavier the paging. Unlike the
+    // idle Bubbles act they never leave the liquid, so the two don't read as the same thing.
+    // Thresholds are the published rules of thumb for "\Memory\Pages Input/sec", not tuned per machine:
+    // about 20/s is where guidance says to start watching, about 300/s is "investigate" even on a fast disk.
+    private const float FizzStart = 20, FizzFull = 300;
+    private const float FizzMinRate = 1.5f, FizzMaxRate = 14;   // bubbles per second, just past start / at full
+    private const int FizzMax = 30;                             // cap on bubbles alive at once
+    private sealed class FizzBubble
+    {
+        public Vector3 Rel;                             // offset from the cube centre
+        public float Left, Rise, R, Age, Phase;         // Left: distance still to rise before the surface
+    }
+    private readonly List<FizzBubble> _fizzBubbles = new();
+    private float _fizz;                                // strength, 0..1
+    private float _fizzDue;                             // fractional bubbles owed to the spawn rate
+
     /// <summary>Holding still mid-act (shrunk, or fast asleep in a doze): nothing changes, so nothing needs redrawing.</summary>
     private bool HoldingStill => _act == IdleAct.Shrink && _actTime >= ShrinkIn && _actTime < ShrinkIn + _shrinkHold ||
         _act == IdleAct.Doze && _actTime >= _dozeDroop && _actTime < _dozeDroop + _dozeHold;
@@ -332,6 +349,17 @@ public sealed partial class ToyScene
 
     private bool GlowFading => _glow != _glowTarget;
 
+    /// <summary>
+    /// Set the fizz from paging (pages read in from disk per second, already averaged over a few seconds):
+    /// none up to <see cref="FizzStart"/>, full at <see cref="FizzFull"/>, on a log scale between, since the
+    /// rate spans orders of magnitude.
+    /// </summary>
+    public void SetPagingRate(float pagesPerSec)
+    {
+        float s = pagesPerSec <= FizzStart ? 0 : MathF.Log(pagesPerSec / FizzStart) / MathF.Log(FizzFull / FizzStart);
+        _fizz = MathF.Round(Math.Clamp(s, 0, 1) * 20) / 20;
+    }
+
     /// <summary>Set the liquid level from memory load (0..1), in 1% steps. Ignored while updating.</summary>
     public void SetMemoryLoad(float load)
     {
@@ -373,7 +401,7 @@ public sealed partial class ToyScene
 
     public bool IsActive => !Gone && (
         !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
-        _roamTarget != null || _bubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
+        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
@@ -715,6 +743,7 @@ public sealed partial class ToyScene
         UpdateSlosh(dt);
         UpdateDrops(dt);
         UpdateBubbles(dt);
+        UpdateFizz(dt);
 
         if (State == ToyState.Shattered && !_vanishing && _stateTime > (_onDesk ? DeskBrokenTime : BrokenTime))
             BeginReform();
@@ -1338,18 +1367,94 @@ public sealed partial class ToyScene
         var pts = new Vector3[10];
         var water = Shade(ShownWater, 0.85f);
         foreach (var b in _bubbles)
+            DrawBubbleDisc(r, pts, b.Pos, b.R, water, Math.Clamp(b.Age / 0.15f, 0, 1));
+    }
+
+    /// <summary>A faint disc of <paramref name="water"/> with a light rim and a glint; <paramref name="pts"/> is scratch space.</summary>
+    private void DrawBubbleDisc(Renderer r, Vector3[] pts, Vector2 pos, float radius, Rgb water, float fade)
+    {
+        for (int i = 0; i < pts.Length; i++)
         {
-            float fade = Math.Clamp(b.Age / 0.15f, 0, 1);
-            for (int i = 0; i < pts.Length; i++)
+            float a = MathF.Tau * i / pts.Length;
+            pts[i] = new Vector3(pos.X + MathF.Cos(a) * radius, pos.Y + MathF.Sin(a) * radius, 0);
+        }
+        r.FillPolygon(pts, water, (OpaqueWater ? 0.8f : 0.4f) * fade);
+        for (int i = 0; i < pts.Length; i++)
+            r.Line(pts[i], pts[(i + 1) % pts.Length], White, 0.55f * fade, 0.6f);
+        var g = new Vector3(pos.X - radius * 0.35f, pos.Y - radius * 0.35f, 0);
+        r.Line(g, g + new Vector3(0.01f, 0, 0), White, 0.8f * fade, radius * 0.5f, roundCaps: true);
+    }
+
+    /// <summary>
+    /// Spawn fizz at the paging rate and float it up to the surface. Only while whole, filled with memory
+    /// (not mid-update) and awake: asleep means nobody is watching, and every bubble costs redraws.
+    /// </summary>
+    private void UpdateFizz(float dt)
+    {
+        bool on = _fizz > 0 && State == ToyState.Intact && !_working && !Dozing && _level >= 0.05f;
+        if (!on)
+        {
+            _fizzDue = 0;
+            if (State != ToyState.Intact || _working) _fizzBubbles.Clear();
+        }
+        else
+        {
+            _fizzDue += (FizzMinRate + (FizzMaxRate - FizzMinRate) * _fizz) * dt;
+            if (_fizzDue >= 1)
             {
-                float a = MathF.Tau * i / pts.Length;
-                pts[i] = new Vector3(b.Pos.X + MathF.Cos(a) * b.R, b.Pos.Y + MathF.Sin(a) * b.R, 0);
+                _fizzDue -= 1;
+                if (_fizzBubbles.Count < FizzMax) SpawnFizz();
             }
-            r.FillPolygon(pts, water, (OpaqueWater ? 0.8f : 0.4f) * fade);
-            for (int i = 0; i < pts.Length; i++)
-                r.Line(pts[i], pts[(i + 1) % pts.Length], White, 0.55f * fade, 0.6f);
-            var g = new Vector3(b.Pos.X - b.R * 0.35f, b.Pos.Y - b.R * 0.35f, 0);
-            r.Line(g, g + new Vector3(0.01f, 0, 0), White, 0.8f * fade, b.R * 0.5f, roundCaps: true);
+        }
+
+        for (int i = _fizzBubbles.Count - 1; i >= 0; i--)
+        {
+            var b = _fizzBubbles[i];
+            float d = b.Rise * dt;
+            b.Age += dt;
+            b.Rel.Y -= d;
+            b.Left -= d;
+            if (b.Left <= 0) _fizzBubbles.RemoveAt(i);
+        }
+    }
+
+    /// <summary>One fizz bubble at a random point inside the liquid, set to pop where rising straight up meets the surface.</summary>
+    private void SpawnFizz()
+    {
+        if (LiquidSolid() is not var (_, up, o)) return;
+        var q = DisplayQ;
+        var c = new Vector3(DisplayP, 0);
+        float h = Edge / 2 * _size;
+        for (int tries = 0; tries < 8; tries++)
+        {
+            var w = c + Vector3.Transform(new Vector3(Rand(-0.8f, 0.8f), Rand(-0.8f, 0.8f), Rand(-0.8f, 0.8f)) * h, q);
+            float below = -Vector3.Dot(up, w - o);  // distance under the surface along its normal
+            if (below < 1) continue;
+            _fizzBubbles.Add(new FizzBubble
+            {
+                Rel = w - c,
+                Left = below / MathF.Max(-up.Y, 0.3f),  // up.Y < 0: screen up is out of the liquid
+                Rise = Rand(9, 15) * _size,
+                R = Rand(0.6f, 1.2f) * MathF.Sqrt(_size),
+                Phase = Rand(0, MathF.Tau),
+            });
+            return;
+        }
+    }
+
+    /// <summary>Fizz inside the liquid, under the front glass; fades in, and shrinks as it reaches the surface.</summary>
+    private void DrawFizz(Renderer r, Func<Vector3, Vector3> shape)
+    {
+        if (_fizzBubbles.Count == 0) return;
+        var pts = new Vector3[8];
+        var water = Shade(ShownWater, 1.1f);
+        var c = new Vector3(DisplayP, 0);
+        foreach (var b in _fizzBubbles)
+        {
+            var p = shape(c + b.Rel + new Vector3(MathF.Sin(b.Age * 9 + b.Phase) * 0.8f * _size, 0, 0));
+            float fade = Math.Clamp(b.Age / 0.12f, 0, 1);
+            float radius = b.R * Math.Clamp(b.Left / 2 + 0.3f, 0.3f, 1);
+            DrawBubbleDisc(r, pts, new Vector2(p.X, p.Y), radius, water, fade);
         }
     }
 
@@ -2171,6 +2276,7 @@ public sealed partial class ToyScene
             if (front && !liquidDrawn)
             {
                 DrawLiquid(r, liquid);
+                DrawFizz(r, Shape);
                 liquidDrawn = true;
             }
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
@@ -2193,7 +2299,11 @@ public sealed partial class ToyScene
                 else if (broken) r.Line(w[i], w[(i + 1) % 3], edgeColor, edgeA * 0.4f, 0.6f * lineScale);
             }
         }
-        if (!liquidDrawn) DrawLiquid(r, liquid);
+        if (!liquidDrawn)
+        {
+            DrawLiquid(r, liquid);
+            DrawFizz(r, Shape);
+        }
         if (!broken) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);

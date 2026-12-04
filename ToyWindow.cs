@@ -67,6 +67,7 @@ internal sealed partial class ToyWindow : IDisposable
     private readonly Queue<(double t, Vector2 p)> _trail = new();
     private readonly CpuLoad _cpu = new();
     private readonly GpuLoad _gpu = new();
+    private readonly PagingLoad _paging = new();
     private const double GpuInterval = 10;              // seconds between GPU utilisation reads
     private double _lastGpuSample = double.NegativeInfinity;
     private float _gpuLoad;
@@ -264,6 +265,8 @@ internal sealed partial class ToyWindow : IDisposable
             }
             if (_cpu.Average is { } load) _scene.SetLoad(MathF.Max(load, _gpuLoad));
             if (MemoryLoad.Read() is { } mem) _scene.SetMemoryLoad(mem);
+            _paging.Sample();
+            if (_paging.Average is { } paging) _scene.SetPagingRate(paging);
             NoticeNewWindows();
             if (t >= _topCheckAt)
             {
@@ -744,6 +747,7 @@ internal sealed partial class ToyWindow : IDisposable
     {
         _gfx?.Dispose();
         _gpu.Dispose();
+        _paging.Dispose();
         if (_hwnd != IntPtr.Zero && IsWindow(_hwnd)) DestroyWindow(_hwnd);
     }
 
