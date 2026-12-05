@@ -10,8 +10,9 @@ namespace DeskShardling;
 
 /// <summary>
 /// What Claude Code is doing where the user can't see it, shown in the speech bubble. Background agents
-/// (subagents) never show their steps in the chat, so theirs always come through; the main session's
-/// only while the window it runs in is hidden or mostly covered. Fed by hooks through <see cref="ClaudeFeed"/>.
+/// (subagents) never show their steps in the chat, so theirs always come through. Their start and end,
+/// which the chat does show, come through like the main session's steps: only while the window the
+/// session runs in is hidden or mostly covered. Fed by hooks through <see cref="ClaudeFeed"/>.
 /// </summary>
 internal sealed partial class ToyWindow
 {
@@ -120,7 +121,8 @@ internal sealed partial class ToyWindow
                 string name = _agentLaunch is { } l && l.type == type ? l.desc : type;
                 _agentLaunch = null;
                 _agentNames[agent] = name;
-                Queue($"Started: {name}", $"{type} · {project}", t);
+                // The launch shows in the chat too: only worth a line when that is out of view.
+                if (!ClaudeOnScreen(project, t)) Queue($"Started: {name}", $"{type} · {project}", t);
                 break;
             }
 
@@ -128,7 +130,7 @@ internal sealed partial class ToyWindow
             {
                 string name = _agentNames.TryGetValue(agent, out var n) ? n : Str(e, "agent_type") ?? "agent";
                 _agentNames.Remove(agent);
-                Queue($"Done: {name}", $"{Str(e, "agent_type") ?? "agent"} · {project}", t);
+                if (!ClaudeOnScreen(project, t)) Queue($"Done: {name}", $"{Str(e, "agent_type") ?? "agent"} · {project}", t);
                 break;
             }
 
