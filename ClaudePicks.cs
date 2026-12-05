@@ -12,11 +12,11 @@ namespace DeskShardling;
 /// <summary>
 /// Lines for today, chosen by Claude: candidate quotes from the notes go to the Claude Code CLI with the
 /// date and a few recent events on the user's interests, and back come the quotes that fit today, each
-/// with a short remark, plus the toy's own take on an event or two. Runs rarely (when the user comes back
-/// to the computer, or on request), in the background, isolated from the user's own Claude Code setup:
-/// its own working folder whose settings are the only ones loaded (so none of the user's hooks, and no
-/// CLAUDE.md), no MCP servers, no saved session; only the fetcher, which knows nothing about the user,
-/// may search the web.
+/// with a short remark, plus the toy's own take on a few events. Runs rarely (when the user comes back
+/// to the computer, when the stock of picks runs out, or on request), in the background, isolated from
+/// the user's own Claude Code setup: its own working folder whose settings are the only ones loaded (so
+/// none of the user's hooks, and no CLAUDE.md), no MCP servers, no saved session; only the fetcher,
+/// which knows nothing about the user, may search the web.
 ///
 /// The interests come from the user's Claude memory (global CLAUDE.md and the projects' MEMORY.md
 /// indexes), boiled down about once a week to public topics plus a list of private terms (employer,
@@ -27,7 +27,7 @@ namespace DeskShardling;
 internal sealed class ClaudePicks
 {
     private const string FetchModel = "haiku", ThinkModel = "sonnet";
-    private const int MaxNotes = 3, MaxNews = 2, MaxFetched = 8, TopicsPerRound = 2;    // interests per round, besides the major news
+    private const int MaxNotes = 5, MaxNews = 4, MaxFetched = 12, TopicsPerRound = 4;   // interests per round, besides the major news
     // Searched every round, unrelated to the interests, so the news isn't always about the same things.
     private const string WorldNews = "world news", LocalNews = "local news";
     private static readonly TimeSpan MajorWindow = TimeSpan.FromDays(3);   // the major news: only the last few days
@@ -177,7 +177,9 @@ internal sealed class ClaudePicks
                 }).ToList();
                 if (Fetch(topics, now) is { } found)
                 {
-                    news = found.Where(n => !saidKeys.Contains(NewsKey(n))).ToList();   // already commented on
+                    // Already commented on, or older than its topic's window (the fetcher runs without thinking
+                    // and doesn't always keep to the dates).
+                    news = found.Where(n => !saidKeys.Contains(NewsKey(n)) && !TooOld(n, topics)).ToList();
                     lock (HistoryLock)
                     {
                         var h = LoadHistory();
@@ -211,6 +213,18 @@ internal sealed class ClaudePicks
 
     private static bool IsMajor(string topic) => topic is WorldNews or LocalNews;
 
+    /// <summary>
+    /// Dated before its topic's window (or, for a topic not as listed, before the oldest window). An item
+    /// whose date can't be read is kept.
+    /// </summary>
+    private static bool TooOld(News n, List<(string topic, DateTime since)> topics)
+    {
+        if (!DateTime.TryParseExact(n.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return false;
+        var since = topics.Where(x => string.Equals(x.topic, n.Topic, StringComparison.OrdinalIgnoreCase))
+                          .Select(x => x.since).DefaultIfEmpty(topics.Min(x => x.since)).First();
+        return date < since.Date;
+    }
+
     /// <summary>A recent event as the fetcher found it: facts only, no opinion.</summary>
     private sealed record News(string Topic, string Title, string Date, string Url, string Facts);
 
@@ -242,7 +256,7 @@ internal sealed class ClaudePicks
                       "\"date\": \"<yyyy-mm-dd>\", \"url\": \"<source url>\", \"facts\": \"<one or two sentences of what happened>\"}]");
         string prompt = sb.ToString();
 
-        var (output, error) = Invoke(prompt, "WebSearch", FetchModel);
+        var (output, error) = Invoke(prompt, "WebSearch", FetchModel, thinking: false);
         List<News>? list = null;
         string? cost = null;
         if (output != null)
@@ -297,7 +311,7 @@ internal sealed class ClaudePicks
                           "short headline (at most 30 CJK characters) and the toy's own opinion in one line (at most 35 CJK characters): a " +
                           "stance, a doubt, a dry joke or a prediction, best when it ties in with the owner's own work or hobbies; not a " +
                           "summary. Stick to the facts given: don't add details. Major news (world news, local news) that isn't about the " +
-                          "owner's interests is fine too; when choosing two, prefer one major item and one on the owner's interests. Never joke about deaths, injuries, disasters or wars: skip such news, or say something plain and " +
+                          "owner's interests is fine too; when choosing several, mix major items with ones on the owner's interests. Never joke about deaths, injuries, disasters or wars: skip such news, or say something plain and " +
                           "sober about it.");
         sb.AppendLine();
         sb.AppendLine("Each reason may be used for one line only: if one line leans on the weekday, no other may, and the same for the " +
@@ -646,8 +660,12 @@ internal sealed class ClaudePicks
         return null;
     }
 
-    /// <summary>Run the CLI with the prompt on stdin and only <paramref name="tools"/>; its JSON output, or why there is none.</summary>
-    private static (string? output, string? error) Invoke(string prompt, string tools, string model)
+    /// <summary>
+    /// Run the CLI with the prompt on stdin and only <paramref name="tools"/>; its JSON output, or why there
+    /// is none. Without <paramref name="thinking"/> the model answers straight away: for the fetcher,
+    /// thinking took over a third of the cost and four fifths of the time, and searching needs none.
+    /// </summary>
+    private static (string? output, string? error) Invoke(string prompt, string tools, string model, bool thinking = true)
     {
         if (Cli.Value is not { } cli) return (null, "Claude Code's CLI is not on the PATH");
         var psi = new ProcessStartInfo(cli)
@@ -662,6 +680,7 @@ internal sealed class ClaudePicks
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = Folder,
         };
+        if (!thinking) psi.Environment["MAX_THINKING_TOKENS"] = "0";
         // Plain arguments only (an npm install runs through a .cmd, which cmd.exe parses again).
         var args = new List<string>
         {
