@@ -15,7 +15,7 @@ internal static class ClaudeHooks
         { "PreToolUse", "SubagentStart", "SubagentStop", "UserPromptSubmit", "Stop", "Notification" };
 
     /// <summary>Claude Code's config folder: CLAUDE_CONFIG_DIR when set (as Claude Code itself reads it), else ~/.claude.</summary>
-    private static string ClaudeDir =>
+    internal static string ClaudeDir =>
         Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } dir ? dir
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
     private static string FilePath => Path.Combine(ClaudeDir, "settings.json");

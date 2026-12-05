@@ -37,11 +37,13 @@ internal static class Program
             var notes = new NoteQuotes();
             notes.SetSource(s.NotesFolder, s.Exclude);
             while (notes.Scanning) Thread.Sleep(50);
-            var (picks, error) = ClaudePicks.Run(notes.Candidates(recent: 12, total: 40), DateTime.Now, log: true);
+            var (picks, error) = ClaudePicks.Run(notes.Candidates(recent: 12, total: 40), DateTime.Now);
             File.WriteAllLines(args[1], (picks ?? new()).Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}")
                                         .Append(error == null ? "" : $"error: {error}"));
             return 0;
         }
+        // Run by the hook in the picks folder's own Claude settings before each web search: block private terms.
+        if (args.Length >= 1 && args[0] == "--guard") return ClaudePicks.Guard();
         // Run by a Claude Code hook: hand the event on to the running toy and exit.
         if (args.Length >= 1 && args[0] == "--hook")
         {
