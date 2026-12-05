@@ -646,11 +646,11 @@ public sealed partial class ToyScene
         foreach (var (a, b) in strokes) r.LineShadow(a, b, alpha * 0.45f, lw, pad);
         if (_busyGlow > 0)
         {
-            // Claude at work: a cyan halo over most of the dark edge (a thin dark rim still shows outside
-            // it), and the white core tinged with it.
+            // Claude at work: the eyes themselves turn a pale cyan, with only a faint, narrow halo of it
+            // over the dark edge (a bright, wide one drew too much attention).
             float g = Smooth(0, 1, _busyGlow);
-            foreach (var (a, b) in strokes) r.Line(a, b, BusyCyan, alpha * 0.9f * g, lw + 1.6f * pad, true);
-            white = new Rgb((byte)(255 - 40 * g), 255, 255);
+            foreach (var (a, b) in strokes) r.Line(a, b, BusyCyan, alpha * 0.4f * g, lw + 1.0f * pad, true);
+            white = new Rgb((byte)(255 - 75 * g), (byte)(255 - 10 * g), 255);
         }
         foreach (var (a, b) in strokes) r.Line(a, b, white, alpha, lw, true);
     }
