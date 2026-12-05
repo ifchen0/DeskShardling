@@ -107,7 +107,7 @@ What it shows:
   window title names the project (a terminal, or a custom `window.title`), any of those apps' windows
   in view counts. Two Claude sessions in the same window can't be told apart.
 
-A line stays at least 2 seconds and a run of steps updates one bubble in place; a line not shown
+A line stays at least a second and a run of steps updates one bubble in place (even one that has begun to fade); a line not shown
 within 15 seconds is dropped. Nothing shows while you are away, in Do Not Disturb or a full-screen
 app, or while you drag the cube. If it is lying in pieces, a line brings it back together. Until a
 minute after the last line it counts as at work: quotes and the new-version notice wait, idle tricks

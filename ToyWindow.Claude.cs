@@ -16,7 +16,7 @@ namespace DeskShardling;
 /// </summary>
 internal sealed partial class ToyWindow
 {
-    private const double ClaudeMinShow = 2;             // seconds a line stays before the next replaces it
+    private const double ClaudeMinShow = 1;             // seconds a line stays before the next replaces it
     private const double ClaudeStale = 15;              // a line not shown by then is dropped
     private const double ClaudeHold = 4;                // seconds a line stays once fully shown
     private const double LongTurn = 20;                 // a main turn this long gets a "done" when it ends
@@ -281,13 +281,14 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>
-    /// Show a line: popping out as a fresh bubble, or, while a Claude line is still up, swapped in place
-    /// without the pop so a run of steps reads as one bubble updating.
+    /// Show a line: popping out as a fresh bubble, or, while a Claude line is still up (fading included),
+    /// swapped in place without the pop so a run of steps reads as one bubble updating.
     /// </summary>
     private void ShowClaudeLine(string text, string caption, double t)
     {
         if (_gfx == null) return;
-        bool inPlace = _claudeBubble && _bubble != null && t < _bubbleEnd;
+        // Still up, even fading out (it comes back): reuse it, unless it was clicked away.
+        bool inPlace = _claudeBubble && _bubble != null && !_bubbleClosing;
         var q = new Quote(text, caption);
         if (!inPlace)
         {
