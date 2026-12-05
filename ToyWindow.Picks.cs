@@ -20,6 +20,7 @@ internal sealed partial class ToyWindow
 {
     private const double AwayForPicks = 3 * 3600;       // seconds without input that count as being away
     private static readonly TimeSpan MinPickGap = TimeSpan.FromHours(3);    // between automatic requests on coming back
+    private static readonly TimeSpan FailedPickGap = TimeSpan.FromMinutes(15);  // after a failed one (a usage limit, say)
     private const double NearToHear = 0.5;              // seconds of watching the nearby cursor before it says a pick
     private const double PickCooldown = 60;             // seconds after any bubble is gone before the next pick
     private const int MenuPicksToggle = 40;
@@ -67,7 +68,7 @@ internal sealed partial class ToyWindow
         {
             _picksDue = false;
             if (_picks.HasPending) _picksEager = true;  // the stock is still fresh: offer it
-            else if (DateTime.Now - _picks.LastTried >= MinPickGap)
+            else if (PickGapOver)
             {
                 _eagerOnArrival = true;
                 _refillDue = false;
@@ -80,6 +81,9 @@ internal sealed partial class ToyWindow
             AskPicks();
         }
     }
+
+    /// <summary>Long enough since the last request: the usual gap, or a shorter one after a failure.</summary>
+    private bool PickGapOver => DateTime.Now - _picks.LastTried >= (_picks.LastFailed ? FailedPickGap : MinPickGap);
 
     /// <summary>Which notes the picks may quote: none while quotes from the notes are off.</summary>
     private void SyncPicksNotes() => _picks.NotesFolder = PicksUseNotes ? _settings.NotesFolder : null;

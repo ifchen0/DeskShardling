@@ -124,7 +124,7 @@ internal sealed partial class ToyWindow
         if (_settings.Quotes != QuoteFrequency.Off)
         {
             if (!_saidPickLast && SayPick(t)) { _saidPickLast = true; return; }
-            if (PicksEnabled && !_picks.HasPending && !_picks.Asking && DateTime.Now - _picks.LastTried >= MinPickGap)
+            if (PicksEnabled && !_picks.HasPending && !_picks.Asking && PickGapOver)
                 _refillDue = true;
             if (_quotes.Next() is { } q && ShowQuote(q, t)) { _saidPickLast = false; return; }
             if (SayPick(t)) { _saidPickLast = true; return; }  // no quote to be had (still reading, say): a pick after all

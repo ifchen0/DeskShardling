@@ -46,8 +46,11 @@ internal sealed class ClaudePicks
     private static string LogPath => Path.Combine(Folder, "log.txt");
     private static string SettingsPath => Path.Combine(Folder, ".claude", "settings.json");
 
-    /// <summary>Picks from the last request that brought any (<see cref="Asked"/>), and when one was last tried.</summary>
-    private sealed record State(DateTime Asked, List<Quote> Picks, DateTime Tried = default);
+    /// <summary>
+    /// Picks from the last request that brought any (<see cref="Asked"/>), when one was last tried, and
+    /// whether that try failed.
+    /// </summary>
+    private sealed record State(DateTime Asked, List<Quote> Picks, DateTime Tried = default, bool Failed = false);
 
     /// <summary>
     /// Public topics to look for news on, terms that must never leave in a search, and a short portrait of
@@ -69,6 +72,9 @@ internal sealed class ClaudePicks
 
     /// <summary>When a request was last started, whether or not it brought anything.</summary>
     public DateTime LastTried { get { lock (_lock) return _state.Tried; } }
+
+    /// <summary>The last request failed (a usage limit, say): worth trying again sooner.</summary>
+    public bool LastFailed { get { lock (_lock) return _state.Failed; } }
 
     public bool Asking => _task is { IsCompleted: false };
 
@@ -97,7 +103,7 @@ internal sealed class ClaudePicks
             lock (_lock)
             {
                 // A failed request leaves the earlier picks as they were, still aging from when they came.
-                if (picks != null) _state = new State(now, picks, now);
+                _state = picks != null ? new State(now, picks, now) : _state with { Failed = true };
                 _error = error;
                 _arrived = true;
                 Save(StatePath, _state);
