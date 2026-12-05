@@ -62,6 +62,15 @@ public sealed partial class ToyScene
 
     private float SkewAmount => _skew <= 0 ? 0 : MathF.Min(1, MathF.Min(_skewDur - _skew, _skew) / SkewEase);
 
+    /// <summary>
+    /// Claude Code's main session is at work: the eyes glow cyan until it ends. Only the fade in and out
+    /// repaints; the held glow costs nothing.
+    /// </summary>
+    public bool ClaudeBusy { get; set; }
+    private const float BusyFade = 0.5f;                // seconds for the glow to come on or go out
+    private static readonly Rgb BusyCyan = new(0, 229, 255);
+    private float _busyGlow;                            // 0 off .. 1 fully lit
+
     private void LookDoubtful(float seconds)
     {
         if (_skew > 0) return;
@@ -345,7 +354,7 @@ public sealed partial class ToyScene
 
     private bool EyesChanging =>
         _turning || _blink >= 0 || _ouch > 0 || _wide > 0 || SkewAmount != _skewDrawn || _drowsy is > 0 and < 1 || Vector2.DistanceSquared(_eyeLook, _eyeLookTarget) > 0.01f ||
-        _die != (DieWanted ? 1 : 0);
+        _die != (DieWanted ? 1 : 0) || _busyGlow != (ClaudeBusy ? 1 : 0);
 
     // While it is a die (clicked away until a moment after it lands) the faces show pips instead of eyes.
     private const float DieFadeTime = 0.2f;             // seconds to show or hide the pips
@@ -536,6 +545,7 @@ public sealed partial class ToyScene
         if (_wide > 0) _wide = MathF.Max(0, _wide - dt);
         if (_skew > 0) _skew = _sleep > 0 ? 0 : MathF.Max(0, _skew - dt);
         if (State != ToyState.Intact) _skew = _skewDrawn = 0;  // eyes not drawn while broken
+        _busyGlow = ClaudeBusy ? MathF.Min(1, _busyGlow + dt / BusyFade) : MathF.Max(0, _busyGlow - dt / BusyFade);
 
         // Blink now and then while awake; each blink is a few frames.
         if (_blink >= 0)
@@ -632,7 +642,16 @@ public sealed partial class ToyScene
             }
         }
         // A dark edge under the white strokes, so they read on light glass over a light background.
-        foreach (var (a, b) in strokes) r.LineShadow(a, b, alpha * 0.45f, lw, 1.5f * MathF.Sqrt(s));
+        float pad = 1.5f * MathF.Sqrt(s);
+        foreach (var (a, b) in strokes) r.LineShadow(a, b, alpha * 0.45f, lw, pad);
+        if (_busyGlow > 0)
+        {
+            // Claude at work: a cyan halo over most of the dark edge (a thin dark rim still shows outside
+            // it), and the white core tinged with it.
+            float g = Smooth(0, 1, _busyGlow);
+            foreach (var (a, b) in strokes) r.Line(a, b, BusyCyan, alpha * 0.9f * g, lw + 1.6f * pad, true);
+            white = new Rgb((byte)(255 - 40 * g), 255, 255);
+        }
         foreach (var (a, b) in strokes) r.Line(a, b, white, alpha, lw, true);
     }
 }
