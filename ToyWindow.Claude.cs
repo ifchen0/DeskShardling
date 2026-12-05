@@ -40,6 +40,9 @@ internal sealed partial class ToyWindow
     private (string desc, string type)? _agentLaunch;   // the last Agent call, named before its SubagentStart
     private readonly Dictionary<string, string> _agentNames = new();
     private readonly Dictionary<string, double> _turnStart = new();
+    // Projects of sessions heard from lately, and when: a window naming one of them belongs to that session.
+    private readonly Dictionary<string, double> _projects = new(StringComparer.OrdinalIgnoreCase);
+    private const double ProjectForget = 12 * 3600;     // seconds of silence before a project is forgotten
     private (string project, double at, bool seen) _seenCache = ("", double.NegativeInfinity, false);
 
     private void InitClaude()
@@ -111,6 +114,9 @@ internal sealed partial class ToyWindow
         string ev = Str(e, "hook_event_name") ?? "";
         string session = Str(e, "session_id") ?? "";
         string project = Str(e, "cwd") is { } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "Claude";
+        _projects[project] = t;
+        foreach (var (p, heard) in _projects)
+            if (t - heard > ProjectForget) { _projects.Remove(p); break; }   // one an event is plenty
         string? agent = Str(e, "agent_id");
 
         switch (ev)
@@ -218,19 +224,35 @@ internal sealed partial class ToyWindow
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>
-    /// The window in front is one of an app Claude Code runs in, showing the project (VS Code names the
-    /// folder in its title), or one whose title names no folder at all (a terminal, the Claude app).
+    /// The window in front is the session's: one of an app Claude Code runs in whose title names the
+    /// project (VS Code names the folder in its title), or, when no such window is open, one that names
+    /// no other session's project (a terminal, the Claude app, a VS Code workspace named otherwise).
     /// </summary>
-    private static bool ClaudeInFront(string project)
+    private bool ClaudeInFront(string project)
     {
         var h = GetForegroundWindow();
         if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out uint pid) == 0) return false;
         if (ProcessName(pid) is not { } name || !ClaudeHosts.Contains(name)) return false;
+        string title = WindowTitle(h);
+        if (NamesProject(title, project)) return true;
+        if (ClaimedByOther(title, project)) return false;
+        // Unclaimed: the session's only if no window names its project.
+        foreach (var (hwnd, _) in WindowObstacles.CollectWithHandles(_hwnd))
+            if (GetWindowThreadProcessId(hwnd, out uint p) != 0 && ProcessName(p) is { } n && ClaudeHosts.Contains(n) &&
+                NamesProject(WindowTitle(hwnd), project)) return false;
+        return true;
+    }
+
+    private static string WindowTitle(IntPtr h)
+    {
         var title = new StringBuilder(512);
         GetWindowText(h, title, title.Capacity);
-        string s = title.ToString();
-        return NamesProject(s, project) || !s.Contains(" - ");
+        return title.ToString();
     }
+
+    /// <summary>The title names the project of another session heard from lately: that window is that session's.</summary>
+    private bool ClaimedByOther(string title, string project) =>
+        _projects.Keys.Any(p => !p.Equals(project, StringComparison.OrdinalIgnoreCase) && NamesProject(title, p));
 
     /// <summary>
     /// Whether the session's conversation is likely in view: a window of an app Claude Code runs in, whose
@@ -249,20 +271,19 @@ internal sealed partial class ToyWindow
     {
         var windows = WindowObstacles.CollectWithHandles(_hwnd);   // top of the z-order first
         var names = new Dictionary<uint, string?>();
-        var hosts = new List<(int index, bool named)>();
-        var title = new StringBuilder(512);
+        var hosts = new List<(int index, bool named, bool claimed)>();
         for (int i = 0; i < windows.Count; i++)
         {
             if (GetWindowThreadProcessId(windows[i].Hwnd, out uint pid) == 0) continue;
             if (!names.TryGetValue(pid, out var name)) names[pid] = name = ProcessName(pid);
             if (name == null || !ClaudeHosts.Contains(name)) continue;
-            title.Clear();
-            GetWindowText(windows[i].Hwnd, title, title.Capacity);
-            hosts.Add((i, NamesProject(title.ToString(), project)));
+            string title = WindowTitle(windows[i].Hwnd);
+            hosts.Add((i, NamesProject(title, project), ClaimedByOther(title, project)));
         }
+        // No window names the project: any not claimed by another session may be showing it.
         bool anyNamed = hosts.Exists(h => h.named);
-        foreach (var (i, named) in hosts)
-            if ((named || !anyNamed) && UncoveredShare(windows, i) >= SeenShare) return true;
+        foreach (var (i, named, claimed) in hosts)
+            if ((named || !anyNamed && !claimed) && UncoveredShare(windows, i) >= SeenShare) return true;
         return false;
     }
 

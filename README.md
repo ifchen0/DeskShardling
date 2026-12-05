@@ -105,8 +105,9 @@ What it shows:
   of 20 seconds or more ends: only while that session's window is out of view, meaning the window of
   VS Code, Cursor, Windsurf, Windows Terminal or Claude whose title names the project folder (for
   VS Code: *file - folder - Visual Studio Code*) is minimized or less than half uncovered. When no
-  window title names the project (a terminal, or a custom `window.title`), any of those apps' windows
-  in view counts. Two Claude sessions in the same window can't be told apart.
+  window title names the project (a terminal, a multi-root workspace, or a custom `window.title`), any
+  of those apps' windows in view counts, except one whose title names another session's project.
+  Two Claude sessions in the same window can't be told apart.
 
 A line stays at least a second and a run of steps updates one bubble in place (even one that has begun to fade); a line not shown
 within 15 seconds is dropped. *Finished* is the exception: it waits until it can be shown, steps
