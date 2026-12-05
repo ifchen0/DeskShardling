@@ -16,7 +16,7 @@ internal sealed partial class ToyWindow
     private const double AwayForPicks = 3 * 3600;       // seconds without input that count as being away
     private static readonly TimeSpan MinPickGap = TimeSpan.FromHours(3);    // between automatic requests
     private const float HoverToHear = 1;                // seconds the cursor rests on it before it says a pick
-    private const int MenuPicksToggle = 40, MenuPicksNow = 41;
+    private const int MenuPicksToggle = 40;
 
     private readonly ClaudePicks _picks = new();
     private bool _picksDue = true;                      // starting up counts as coming back
@@ -38,8 +38,8 @@ internal sealed partial class ToyWindow
         if (_picks.TakeArrival() is { } arrival && _picksManual)
         {
             _picksManual = false;
-            if (!arrival.ok) ShowQuote(new Quote($"Claude didn't pick anything ({arrival.error}).", "DeskShardling"), t);
-            else if (_picks.Peek() is { } q && ShowQuote(q, t)) _picks.Commit(q);
+            if (arrival.ok && _picks.Peek() is { } q && ShowQuote(q, t)) _picks.Commit(q);
+            else SayQuote(t, arrival.error);            // failed or brought nothing: a quote instead
         }
         _picksPending = PicksEnabled && _picks.HasPending;
         _scene.Eager = _picksPending;
@@ -78,18 +78,11 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>In the speech group, after the quotes; hidden without Claude Code's CLI.</summary>
+    /// <summary>First in Settings → Claude; hidden without Claude Code's CLI.</summary>
     private void AddPicksItems(IntPtr menu)
     {
         if (!PicksPossible) return;
         AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "Let Claude pick what to say today");
-    }
-
-    private void AddPicksNow(IntPtr menu)
-    {
-        if (!PicksEnabled) return;
-        AppendMenu(menu, MF_STRING | (_picks.Asking ? MF_GRAYED : 0), MenuPicksNow,
-                   _picks.Asking ? "Claude is picking…" : "Ask Claude what to say now");
     }
 
     private bool OnPicksMenu(int cmd)
@@ -100,10 +93,6 @@ internal sealed partial class ToyWindow
                 _settings.ClaudePicks = !_settings.ClaudePicks;
                 SaveSettings();
                 _picksDue = _settings.ClaudePicks;      // turned on: pick for today while the user is here
-                return true;
-            case MenuPicksNow:
-                _picksManual = true;
-                AskPicks();
                 return true;
         }
         return false;

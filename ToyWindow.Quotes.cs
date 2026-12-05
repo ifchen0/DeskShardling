@@ -107,22 +107,41 @@ internal sealed partial class ToyWindow
         _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 
-    /// <summary>"Say something" from the menu: a quote right away, or a hint about why there is none.</summary>
+    /// <summary>
+    /// "Say something" from the menu. With Claude's picks on: a waiting pick, else, if Claude wasn't tried
+    /// within <see cref="MinPickGap"/> or quotes are off, Claude is asked and its first pick is said when it arrives (a quote
+    /// if it brings none). Otherwise a quote right away.
+    /// </summary>
     private void SayNow(double t)
     {
         if (SayPick(t)) return;
-        if (_settings.Quotes == QuoteFrequency.Off)
+        // Claude is asked again only once the gap since the last try is over; until then, a quote.
+        // With quotes off there is nothing to fall back on, so the click is taken as asking Claude.
+        if (PicksEnabled && (_picks.Asking || _settings.Quotes == QuoteFrequency.Off
+                             || DateTime.Now - _picks.LastTried >= MinPickGap))
         {
-            ShowQuote(new Quote(_picks.Asking ? "Claude is still thinking about what to say…"
-                                : "Nothing to say right now: ask Claude from this menu.", "DeskShardling"), t);
+            _picksManual = true;                        // say the first pick (or fall back) once it arrives
+            if (!_picks.Asking) AskPicks();
+            ShowQuote(new Quote("Asking Claude what to say…", "DeskShardling"), t);
             return;
         }
-        var q = _quotes.Next() ?? new Quote(
-            _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
+        SayQuote(t);
+    }
+
+    /// <summary>A quote right away, or a hint about why there is none (<paramref name="claudeError"/> first, if given).</summary>
+    private void SayQuote(double t, string? claudeError = null)
+    {
+        if (_settings.Quotes != QuoteFrequency.Off && _quotes.Next() is { } q)
+        {
+            ShowQuote(q, t);
+            return;
+        }
+        string hint = claudeError != null ? $"Claude didn't pick anything ({claudeError})."
+            : _settings.Quotes == QuoteFrequency.Off ? "Nothing to say right now."
+            : _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Quotes → Notes folder…"
             : _quotes.Scanning ? "Still reading your notes…"
-            : "Found nothing to quote in that folder (.md and .txt files).",
-            "DeskShardling");
-        ShowQuote(q, t);
+            : "Found nothing to quote in that folder (.md and .txt files).";
+        ShowQuote(new Quote(hint, "DeskShardling"), t);
     }
 
     /// <summary>Put <paramref name="q"/> up in a bubble; false if it couldn't be shown (no graphics right now).</summary>
@@ -246,28 +265,39 @@ internal sealed partial class ToyWindow
     private QuoteFrequency _quotesWhenOn = QuoteFrequency.Rare;
 
     /// <summary>
-    /// The speech group of the Settings submenu: a Quotes tick (on when ticked), and only while it is on,
-    /// what belongs to it: how often, the notes folder, Claude's picks. Then Claude activity, which is separate.
+    /// Settings → Quotes: an on tick (on when ticked), and only while it is on, what belongs to it:
+    /// how often and the notes folder.
     /// </summary>
-    private void AddSpeechItems(IntPtr menu)
+    private IntPtr QuotesMenu()
     {
+        var menu = CreatePopupMenu();
         bool on = _settings.Quotes != QuoteFrequency.Off;
         AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Quotes from my notes");
         if (on)
         {
+            AppendMenu(menu, MF_SEPARATOR, 0, null);
             (QuoteFrequency f, string label)[] options =
             {
-                (QuoteFrequency.Rare, "    Now and then (~30 min)"),
-                (QuoteFrequency.Often, "    Often (~10 min)"),
+                (QuoteFrequency.Rare, "Now and then (~30 min)"),
+                (QuoteFrequency.Often, "Often (~10 min)"),
             };
             foreach (var (f, label) in options)
                 AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
+            AppendMenu(menu, MF_SEPARATOR, 0, null);
             string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
-            AppendMenu(menu, MF_STRING, MenuFolder, "    Notes folder…" + folder);
+            AppendMenu(menu, MF_STRING, MenuFolder, "Notes folder…" + folder);
         }
+        return menu;
+    }
+
+    /// <summary>Settings → Claude: Claude's picks (hidden without Claude Code's CLI), then Claude activity.</summary>
+    private IntPtr ClaudeMenu()
+    {
+        var menu = CreatePopupMenu();
         AddPicksItems(menu);
         uint claude = !ClaudeHooks.Available ? MF_GRAYED : ClaudeHooks.InstalledPath() != null ? MF_CHECKED : 0;
         AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
+        return menu;
     }
 
     /// <summary>

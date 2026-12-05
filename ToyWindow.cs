@@ -549,14 +549,13 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        // Say something: a pick waiting, else a quote; offered while there is either to say.
+        // Say something: a pick (asking Claude for one if none is waiting), else a quote.
         if (_settings.Quotes != QuoteFrequency.Off || PicksEnabled) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
-        AddPicksNow(menu);
-        // Every setting in one flat submenu, grouped: speech, look, the app itself.
+        // Settings: one submenu per topic (quotes, Claude, water), then the app itself.
         var settings = CreatePopupMenu();
-        AddSpeechItems(settings);
-        AppendMenu(settings, MF_SEPARATOR, 0, null);
-        AddWaterItems(settings);
+        AppendMenu(settings, MF_POPUP, QuotesMenu(), "Quotes");
+        AppendMenu(settings, MF_POPUP, ClaudeMenu(), "Claude");
+        AppendMenu(settings, MF_POPUP, WaterMenu(), "Water");
         AppendMenu(settings, MF_SEPARATOR, 0, null);
         AddStartupMenu(settings);
         AddUpdateCheck(settings);
@@ -593,14 +592,14 @@ internal sealed partial class ToyWindow : IDisposable
         "\n" +
         "What it shows\n" +
         "  \u2022 Amber glow: how busy the CPU or GPU is.\n" +
-        "  \u2022 Liquid level: memory in use (colour: right-click > Settings).\n" +
+        "  \u2022 Liquid level: memory in use (colour: right-click > Settings > Water).\n" +
         "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, eyes the cursor doubtfully now and then, and closes them asleep.\n" +
         "\n" +
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
         "when you are away, and now and then says a line from your notes\n" +
-        "(right-click > Settings > Notes folder..., .md or .txt files).\n" +
+        "(right-click > Settings > Quotes > Notes folder..., .md or .txt files).\n" +
         "\n" +
-        "Claude Code users: Settings > Show Claude activity adds hooks to Claude Code's\n" +
+        "Claude Code users: Settings > Claude > Show Claude activity adds hooks to Claude Code's\n" +
         "settings. Untick it before deleting DeskShardling, or Claude keeps trying to\n" +
         "run an exe that is no longer there.\n" +
         "\n" +
