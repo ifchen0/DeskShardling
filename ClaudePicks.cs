@@ -75,7 +75,7 @@ internal sealed class ClaudePicks
     /// <summary>Ask in the background. Ignored while a request is already running.</summary>
     public void Ask(IReadOnlyList<(Quote q, bool recent)> candidates)
     {
-        if (Asking || candidates.Count == 0) return;
+        if (Asking) return;                             // no candidates is fine: news only
         var now = DateTime.Now;
         lock (_lock)
         {
@@ -115,6 +115,15 @@ internal sealed class ClaudePicks
     {
         lock (_lock)
             return _state.Picks.Count == 0 || DateTime.Now - _state.Asked > KeepFor ? null : _state.Picks[0];
+    }
+
+    /// <summary>Quotes from the notes are turned off: drop the picks that quote them, keep the news.</summary>
+    public void DropNotes()
+    {
+        lock (_lock)
+        {
+            if (_state.Picks.RemoveAll(q => q.Note != null) > 0) Save(StatePath, _state);
+        }
     }
 
     /// <summary><paramref name="q"/> (from <see cref="Peek"/>) was shown: drop it and remember it was said.</summary>
@@ -178,6 +187,7 @@ internal sealed class ClaudePicks
                 }
             }
 
+            if (candidates.Count == 0 && news.Count == 0) return Fail("no quotes to pick from and no news found");
             string prompt = ThinkPrompt(candidates, news, profile?.About ?? "", history.Said, now);
             var (output, error) = Invoke(prompt, "", ThinkModel);
             List<Quote>? picks = null;
@@ -276,11 +286,12 @@ internal sealed class ClaudePicks
         sb.AppendLine();
         sb.AppendLine(Now(now));
         sb.AppendLine();
-        sb.AppendLine($"1. Quotes: choose up to {MaxNotes} of the candidate quotes that fit today: the season, the day of the week, the time " +
-                      "of day, a holiday or event around this date, what the owner has been writing about lately (marked \"recent\": from " +
-                      "notes edited in the last two weeks), or what the owner is up to. For each, a short remark the toy adds after the " +
-                      "quote: why it fits today, or a reaction to it. At most 25 CJK characters or 50 Latin characters, in the language of " +
-                      "the quote.");
+        if (candidates.Count > 0)
+            sb.AppendLine($"1. Quotes: choose up to {MaxNotes} of the candidate quotes that fit today: the season, the day of the week, the time " +
+                          "of day, a holiday or event around this date, what the owner has been writing about lately (marked \"recent\": from " +
+                          "notes edited in the last two weeks), or what the owner is up to. For each, a short remark the toy adds after the " +
+                          "quote: why it fits today, or a reaction to it. At most 25 CJK characters or 50 Latin characters, in the language of " +
+                          "the quote.");
         if (news.Count > 0)
             sb.AppendLine($"2. News: choose up to {MaxNews} of the news items that the owner would care about, and for each give a very " +
                           "short headline (at most 30 CJK characters) and the toy's own opinion in one line (at most 35 CJK characters): a " +
@@ -299,14 +310,19 @@ internal sealed class ClaudePicks
                       "the toy says (quoting a candidate as it is is fine).");
         sb.AppendLine("Chinese means Traditional Chinese as written in Taiwan. Dry and light, not cheesy; no emoji, no greetings; don't " +
                       "mention being an AI or a toy.");
-        sb.AppendLine("Reply with JSON only, best first: [{\"n\": <quote number>, \"say\": \"<remark>\"}" +
-                      (news.Count > 0 ? ", {\"news\": <news number>, \"headline\": \"<headline>\", \"say\": \"<opinion>\"}" : "") + "]");
-        sb.AppendLine();
-        sb.AppendLine("Candidate quotes:");
-        for (int i = 0; i < candidates.Count; i++)
+        var formats = new List<string>();
+        if (candidates.Count > 0) formats.Add("{\"n\": <quote number>, \"say\": \"<remark>\"}");
+        if (news.Count > 0) formats.Add("{\"news\": <news number>, \"headline\": \"<headline>\", \"say\": \"<opinion>\"}");
+        sb.AppendLine($"Reply with JSON only, best first: [{string.Join(", ", formats)}]");
+        if (candidates.Count > 0)
         {
-            var (q, recent) = candidates[i];
-            sb.AppendLine($"{i + 1}. {(recent ? "[recent] " : "")}({q.Source}) {q.Text.Replace('\n', ' ')}");
+            sb.AppendLine();
+            sb.AppendLine("Candidate quotes:");
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var (q, recent) = candidates[i];
+                sb.AppendLine($"{i + 1}. {(recent ? "[recent] " : "")}({q.Source}) {q.Text.Replace('\n', ' ')}");
+            }
         }
         if (news.Count > 0)
         {

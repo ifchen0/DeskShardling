@@ -3,8 +3,9 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Today's lines picked by Claude (<see cref="ClaudePicks"/>), a part of the quotes: only with quotes on,
-/// a notes folder chosen and Claude Code's CLI installed; otherwise its menu items are hidden. Asked for
+/// Today's lines picked by Claude (<see cref="ClaudePicks"/>), a feature of its own next to the quotes:
+/// news takes always, and lines from the notes only while quotes from the notes are on (that is the
+/// user's leave to quote them). Offered only with Claude Code's CLI installed. Asked for
 /// when the user starts using the computer (the toy starting, or input after a long absence) or from the
 /// menu. Picks are never pushed: coming back is when the user is busiest, and a timed bubble is easily
 /// missed. Instead the toy peeks at the cursor more while it has something to say, and says the next
@@ -23,11 +24,13 @@ internal sealed partial class ToyWindow
     private bool _picksPending;                         // picks waiting to be heard
     private bool _hoverSpoken;                          // a pick was said during this stay of the cursor
 
-    /// <summary>Whether the option can be offered at all: quotes on, a notes folder, the CLI installed.</summary>
-    private bool PicksPossible =>
-        _settings.Quotes != QuoteFrequency.Off && _settings.NotesFolder != null && ClaudePicks.CliAvailable;
+    /// <summary>Whether the option can be offered at all: the CLI installed.</summary>
+    private static bool PicksPossible => ClaudePicks.CliAvailable;
 
     private bool PicksEnabled => _settings.ClaudePicks && PicksPossible;
+
+    /// <summary>Lines from the notes may be among the picks: quotes from them are on and there is a folder.</summary>
+    private bool PicksUseNotes => _settings.Quotes != QuoteFrequency.Off && _settings.NotesFolder != null;
 
     /// <summary>About once a second, from <see cref="QuotesTick"/>.</summary>
     private void PicksTick(double t)
@@ -44,12 +47,13 @@ internal sealed partial class ToyWindow
         if (!PicksEnabled || _lastInputTick == 0) return;
         double idle = UserInput.SecondsSince(_lastInputTick);
         if (idle > AwayForPicks) _picksDue = true;
-        if (!_picksDue || idle > 30 || _quotes.Count == 0 || _quotes.Scanning || _picks.Asking) return;
+        if (!_picksDue || idle > 30 || (PicksUseNotes && _quotes.Scanning) || _picks.Asking) return;
         _picksDue = false;
         if (DateTime.Now - _picks.LastTried >= MinPickGap) AskPicks();
     }
 
-    private void AskPicks() => _picks.Ask(_quotes.Candidates(recent: 12, total: 40));
+    private void AskPicks() =>
+        _picks.Ask(PicksUseNotes ? _quotes.Candidates(recent: 12, total: 40) : new List<(Quote, bool)>());
 
     /// <summary>Every frame: the cursor has rested on it long enough, so it says the next pick (one per stay).</summary>
     private void PicksHover(double t)
@@ -74,18 +78,18 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>In the speech group, under the quote settings it belongs to; hidden when it can't be used.</summary>
+    /// <summary>In the speech group, after the quotes; hidden without Claude Code's CLI.</summary>
     private void AddPicksItems(IntPtr menu)
     {
         if (!PicksPossible) return;
-        AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "    Let Claude pick today's quotes");
+        AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "Let Claude pick what to say today");
     }
 
     private void AddPicksNow(IntPtr menu)
     {
         if (!PicksEnabled) return;
         AppendMenu(menu, MF_STRING | (_picks.Asking ? MF_GRAYED : 0), MenuPicksNow,
-                   _picks.Asking ? "Claude is picking…" : "Pick today's quotes now");
+                   _picks.Asking ? "Claude is picking…" : "Ask Claude what to say now");
     }
 
     private bool OnPicksMenu(int cmd)
@@ -98,12 +102,8 @@ internal sealed partial class ToyWindow
                 _picksDue = _settings.ClaudePicks;      // turned on: pick for today while the user is here
                 return true;
             case MenuPicksNow:
-                if (_quotes.Count == 0) SayNow(_clock.Elapsed.TotalSeconds);    // explains why there is nothing
-                else
-                {
-                    _picksManual = true;
-                    AskPicks();
-                }
+                _picksManual = true;
+                AskPicks();
                 return true;
         }
         return false;

@@ -549,11 +549,9 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        if (_settings.Quotes != QuoteFrequency.Off)     // it says a quote: only while quotes are on
-        {
-            AppendMenu(menu, MF_STRING, MenuSay, "Say something");
-            AddPicksNow(menu);
-        }
+        // Say something: a pick waiting, else a quote; offered while there is either to say.
+        if (_settings.Quotes != QuoteFrequency.Off || PicksEnabled) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        AddPicksNow(menu);
         // Every setting in one flat submenu, grouped: speech, look, the app itself.
         var settings = CreatePopupMenu();
         AddSpeechItems(settings);

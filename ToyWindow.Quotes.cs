@@ -111,6 +111,12 @@ internal sealed partial class ToyWindow
     private void SayNow(double t)
     {
         if (SayPick(t)) return;
+        if (_settings.Quotes == QuoteFrequency.Off)
+        {
+            ShowQuote(new Quote(_picks.Asking ? "Claude is still thinking about what to say…"
+                                : "Nothing to say right now: ask Claude from this menu.", "DeskShardling"), t);
+            return;
+        }
         var q = _quotes.Next() ?? new Quote(
             _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
             : _quotes.Scanning ? "Still reading your notes…"
@@ -258,8 +264,8 @@ internal sealed partial class ToyWindow
                 AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
             string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
             AppendMenu(menu, MF_STRING, MenuFolder, "    Notes folder…" + folder);
-            AddPicksItems(menu);
         }
+        AddPicksItems(menu);
         uint claude = !ClaudeHooks.Available ? MF_GRAYED : ClaudeHooks.InstalledPath() != null ? MF_CHECKED : 0;
         AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
     }
@@ -315,6 +321,7 @@ internal sealed partial class ToyWindow
                 {
                     _quotesWhenOn = _settings.Quotes;
                     _settings.Quotes = QuoteFrequency.Off;
+                    _picks.DropNotes();                 // no more quoting the notes, Claude's picks included
                 }
                 else _settings.Quotes = _quotesWhenOn;
                 SaveSettings();
