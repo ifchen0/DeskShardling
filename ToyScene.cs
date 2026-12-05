@@ -347,6 +347,9 @@ public sealed partial class ToyScene
     private bool _cursorInside;                         // cursor over the body last step (to catch it on entry)
     private const float RestDoubtAfter = 3f;            // seconds the cursor rests on it before a doubtful look
     private float _cursorRest;                          // seconds the cursor has rested on it, -1 once looked
+
+    /// <summary>Seconds the cursor has stayed on it without dragging; 0 when it is elsewhere.</summary>
+    public float CursorStay { get; private set; }
     private const float CatchMinSpeed = 40f;            // DIPs/s: drifting enough to be caught
     private const float CatchMinSpin = 1f;              // rad/s
     private const float CatchMaxCursorSpeed = 600f;     // DIPs/s: faster is a swipe, not a catch
@@ -1652,6 +1655,7 @@ public sealed partial class ToyScene
         _prevCursor = Cursor;
         bool wasInside = _cursorInside;
         _cursorInside = Cursor is { } cur && Vector2.Distance(cur, P) < BodyRadius * 0.9f;
+        CursorStay = _cursorInside && !Dragging ? CursorStay + dt : 0;
         // The cursor left resting on it: after a while, half the time, a doubtful look (once per stay).
         if (!_cursorInside || Dragging) _cursorRest = 0;
         else if (_cursorRest >= 0 && (_cursorRest += dt) >= RestDoubtAfter)

@@ -92,6 +92,12 @@ internal sealed class ClaudePicks
         }
     }
 
+    /// <summary>Picks still to be said.</summary>
+    public bool HasPending
+    {
+        get { lock (_lock) return _state.Picks.Count > 0 && DateTime.Now - _state.Asked <= KeepFor; }
+    }
+
     /// <summary>The next unshown pick, or null.</summary>
     public Quote? Next()
     {

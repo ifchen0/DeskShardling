@@ -4,19 +4,22 @@ namespace DeskShardling;
 
 /// <summary>
 /// Today's lines picked by Claude (<see cref="ClaudePicks"/>): asked for when the user starts using the
-/// computer (the toy starting, or input after a long absence) or from the menu, so the result is seen
-/// soon after it costs anything. Picks are said before random quotes; the first comes soon after it arrives.
+/// computer (the toy starting, or input after a long absence) or from the menu. Picks are never pushed:
+/// coming back is when the user is busiest, and a timed bubble is easily missed. Instead the toy peeks at
+/// the cursor more while it has something to say, and says the next pick when the cursor rests on it.
 /// </summary>
 internal sealed partial class ToyWindow
 {
     private const double AwayForPicks = 3 * 3600;       // seconds without input that count as being away
     private static readonly TimeSpan MinPickGap = TimeSpan.FromHours(3);    // between automatic requests
-    private const double FirstPickDelay = 20;           // seconds after picks arrive before the first is said
+    private const float HoverToHear = 1;                // seconds the cursor rests on it before it says a pick
     private const int MenuPicksToggle = 40, MenuPicksNow = 41;
 
     private readonly ClaudePicks _picks = new();
     private bool _picksDue = true;                      // starting up counts as coming back
     private bool _picksManual;                          // asked from the menu: say the first (or the failure) at once
+    private bool _picksPending;                         // picks waiting to be heard
+    private bool _hoverSpoken;                          // a pick was said during this stay of the cursor
 
     private bool PicksEnabled => _settings.ClaudePicks && ClaudeHooks.Available && _settings.NotesFolder != null;
 
@@ -31,8 +34,9 @@ internal sealed partial class ToyWindow
                 if (arrival.ok) SayNow(t);
                 else ShowQuote(new Quote($"Claude didn't pick anything ({arrival.error}).", "DeskShardling"), t);
             }
-            else if (arrival.ok) _nextQuote = Math.Min(_nextQuote, t + FirstPickDelay);
         }
+        _picksPending = _settings.ClaudePicks && _picks.HasPending;
+        _scene.Eager = _picksPending;
 
         if (!PicksEnabled || _settings.Quotes == QuoteFrequency.Off || _lastInputTick == 0) return;
         double idle = UserInput.SecondsSince(_lastInputTick);
@@ -44,7 +48,21 @@ internal sealed partial class ToyWindow
 
     private void AskPicks() => _picks.Ask(_quotes.Candidates(recent: 12, total: 40));
 
-    /// <summary>The next line to say: one of today's picks, else a random quote.</summary>
+    /// <summary>Every frame: the cursor has rested on it long enough, so it says the next pick (one per stay).</summary>
+    private void PicksHover(double t)
+    {
+        if (_scene.CursorStay == 0) _hoverSpoken = false;
+        if (!_picksPending || _hoverSpoken || _scene.CursorStay < HoverToHear) return;
+        if (_scene.State != ToyState.Intact || _scene.Dragging || _pressed || _scene.Dozing) return;
+        // A bubble already up (a quote, a Claude line) gives way at once to the one being asked for.
+        if (_picks.Next() is not { } q) return;
+        _hoverSpoken = true;
+        ShowQuote(q, t);
+        _picksPending = _picks.HasPending;
+        _scene.Eager = _picksPending;
+    }
+
+    /// <summary>"Say something": one of today's picks if any are waiting, else a random quote.</summary>
     private Quote? NextQuote() => (_settings.ClaudePicks ? _picks.Next() : null) ?? _quotes.Next();
 
     private void AddPicksItems(IntPtr menu)

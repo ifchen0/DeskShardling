@@ -200,6 +200,7 @@ internal sealed partial class ToyWindow : IDisposable
             _lastT = t;
 
             ClaudeTick(t);
+            PicksHover(t);
             bool bubbleMoving = UpdateBubble(t);
 
             // Repaint only when something changed; in-place idle changes at a lower rate.

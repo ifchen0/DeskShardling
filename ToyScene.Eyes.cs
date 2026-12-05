@@ -42,6 +42,9 @@ public sealed partial class ToyScene
     }
 
     private float _peekWait = 20;                       // seconds to the next look at the cursor or elsewhere
+
+    /// <summary>Has something to say and waits for the cursor to come and rest on it: peeks at the cursor more.</summary>
+    public bool Eager { get; set; }
     private double _faceCalm;                           // seconds calm, whole and not roaming
     private bool _turning;                              // righting itself or turning its heading this frame
 
@@ -443,13 +446,14 @@ public sealed partial class ToyScene
         bool awake = _sleep == 0 && !_sleepWanted;
         if (awake && _glance <= 0 && (_peekWait -= dt) <= 0)
         {
-            _peekWait = Rand(15, 40);
+            // With something to say it peeks at the cursor more often, and plainly (never doubtful).
+            _peekWait = Eager ? Rand(6, 14) : Rand(15, 40);
             // Half the time a peek at the cursor, else a look off somewhere else (even with the cursor
             // near), so it doesn't only ever stare at the cursor.
-            if (_rng.Next(2) == 0 && Cursor is { } c)
+            if ((Eager || _rng.Next(2) == 0) && Cursor is { } c)
             {
                 _glanceAt = c; _glance = GlanceTime;
-                if (_rng.Next(4) == 0) LookDoubtful((float)GlanceTime);   // now and then a doubtful one
+                if (!Eager && _rng.Next(4) == 0) LookDoubtful((float)GlanceTime);   // now and then a doubtful one
             }
             else
             {

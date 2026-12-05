@@ -89,7 +89,7 @@ internal sealed partial class ToyWindow
         PicksTick(t);
 
         if (_bubble != null || t < _nextQuote) return;
-        if (CanTalk(t) && NextQuote() is { } q)
+        if (CanTalk(t) && _quotes.Next() is { } q)     // picks wait for the cursor (PicksHover)
         {
             ShowQuote(q, t);
             ScheduleQuote(t);
