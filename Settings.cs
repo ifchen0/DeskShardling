@@ -37,9 +37,6 @@ public sealed class Settings
 
     public static string ToHex(Rgb c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
-    /// <summary>Show what Claude Code is doing out of sight (needs Claude Code hooks that run <c>DeskShardling.exe --hook</c>).</summary>
-    public bool ClaudeActivity { get; set; } = true;
-
     /// <summary>Look for a newer release on GitHub now and then (only reads the release list).</summary>
     public bool CheckForUpdates { get; set; } = true;
 

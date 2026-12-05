@@ -231,7 +231,8 @@ internal sealed partial class ToyWindow
             AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
         string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
         AppendMenu(menu, MF_STRING, MenuFolder, "Notes folder…" + folder);
-        AppendMenu(menu, MF_STRING | (_settings.ClaudeActivity ? MF_CHECKED : 0), MenuClaude, "Show Claude activity");
+        uint claude = !ClaudeHooks.Available ? MF_GRAYED : ClaudeHooks.InstalledPath() != null ? MF_CHECKED : 0;
+        AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
     }
 
     /// <summary>
@@ -274,9 +275,7 @@ internal sealed partial class ToyWindow
                 }
                 return true;
             case MenuClaude:
-                _settings.ClaudeActivity = !_settings.ClaudeActivity;
-                SaveSettings();
-                if (!_settings.ClaudeActivity) StopClaudeLines(t);
+                ToggleClaudeHooks(t);
                 return true;
             case MenuSettings:
                 if (!File.Exists(Settings.FilePath)) SaveSettings();

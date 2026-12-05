@@ -39,8 +39,26 @@ internal sealed partial class ToyWindow
     private readonly Dictionary<string, double> _turnStart = new();
     private (string project, double at, bool seen) _seenCache = ("", double.NegativeInfinity, false);
 
-    private void InitClaude() =>
+    private void InitClaude()
+    {
         _claude = new ClaudeFeed(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
+        // The exe was moved since the hooks were added: point them here. Left alone while the old one
+        // still exists, so a second copy (a test build) doesn't take them over.
+        if (ClaudeHooks.InstalledPath() is { } path && !File.Exists(path) && Environment.ProcessPath is { } me)
+            ClaudeHooks.Install(me);
+    }
+
+    /// <summary>"Show Claude activity": add or remove the hooks in Claude Code's settings, and say what happened.</summary>
+    private void ToggleClaudeHooks(double t)
+    {
+        bool on = ClaudeHooks.InstalledPath() == null;
+        bool ok = on ? Environment.ProcessPath is { } me && ClaudeHooks.Install(me) : ClaudeHooks.Uninstall();
+        if (!on) StopClaudeLines(t);
+        ShowQuote(new Quote(
+            !ok ? "Couldn't change Claude Code's settings file (~/.claude/settings.json)."
+            : on ? "I'll show what Claude is doing while you can't see it."
+            : "Claude activity off.", "Claude"), t);
+    }
 
     /// <summary>Every frame: take new events, and show the latest line when the bubble is free for it.</summary>
     private void ClaudeTick(double t)
@@ -48,7 +66,6 @@ internal sealed partial class ToyWindow
         if (_claude == null) return;
         while (_claude.TryTake(out var json))
         {
-            if (!_settings.ClaudeActivity) continue;    // switched off: let events pass unread
             try { OnClaudeEvent(json, t); }
             catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException) { }
         }
