@@ -265,12 +265,11 @@ internal sealed class ClaudePicks
             (text, cost, error) = Result(output);
             if (text != null)
             {
-                int a = text.IndexOf('['), b = text.LastIndexOf(']');
                 try
                 {
-                    if (a >= 0 && b > a)
+                    if (FirstArray(text) is { } arr)
                     {
-                        using var arr = JsonDocument.Parse(text[a..(b + 1)]);
+                        using var _ = arr;
                         list = new();
                         foreach (var o in arr.RootElement.EnumerateArray())
                         {
@@ -371,11 +370,10 @@ internal sealed class ClaudePicks
     {
         var (text, cost, error) = Result(output);
         if (text == null) return (null, cost, error);
-        int a = text.IndexOf('['), b = text.LastIndexOf(']');
-        if (a < 0 || b < a) return (null, cost, "no JSON array in the reply");
         try
         {
-            using var arr = JsonDocument.Parse(text[a..(b + 1)]);
+            using var arr = FirstArray(text);
+            if (arr == null) return (null, cost, "no JSON array in the reply");
             var notes = new List<Quote>();
             var takes = new List<Quote>();
             var usedNotes = new HashSet<int>();
@@ -414,6 +412,30 @@ internal sealed class ClaudePicks
         {
             return (null, cost, "unreadable reply: " + e.Message);
         }
+    }
+
+    /// <summary>
+    /// The first JSON array in a reply, read from a '[' to where the array ends: text around it (a code
+    /// fence, a remark after it, a bracket in a sentence before it) is ignored. Null if there is none.
+    /// </summary>
+    private static JsonDocument? FirstArray(string text)
+    {
+        for (int a = text.IndexOf('['); a >= 0; a = text.IndexOf('[', a + 1))
+        {
+            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(text[a..]), new JsonReaderOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+            try
+            {
+                var doc = JsonDocument.ParseValue(ref reader);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array) return doc;
+                doc.Dispose();
+            }
+            catch (JsonException) { }               // not an array that starts here: try the next '['
+        }
+        return null;
     }
 
     private static string Str(JsonElement o, string name, int max)
