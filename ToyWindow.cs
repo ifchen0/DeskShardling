@@ -36,6 +36,7 @@ internal static class Program
             ClaudeFeed.Forward();
             return 0;
         }
+        if (args.Length == 0 && ClaudeFeed.ForwardStray()) return 0;
         // Started by the previous version's update: assemble where that one broke apart.
         Vector2? at = null;
         if (args.Length >= 3 && args[0] == "--updated" &&
@@ -580,6 +581,10 @@ internal sealed partial class ToyWindow : IDisposable
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
         "when you are away, and now and then says a line from your notes\n" +
         "(right-click > Settings > Notes folder..., .md or .txt files).\n" +
+        "\n" +
+        "Claude Code users: Settings > Show Claude activity adds hooks to Claude Code's\n" +
+        "settings. Untick it before deleting DeskShardling, or Claude keeps trying to\n" +
+        "run an exe that is no longer there.\n" +
         "\n" +
         "Settings: %APPDATA%\\DeskShardling\\settings.json\n" +
         "GitHub: https://github.com/" + Updater.Repo;

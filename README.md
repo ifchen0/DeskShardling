@@ -116,6 +116,19 @@ come a third as often, and it doesn't toss the die.
 To set the hooks up by hand instead (or on another account), add the entries above with your exe's
 path; the menu item shows ticked once they are there.
 
+Things to know:
+
+- **Untick it before deleting DeskShardling.** Otherwise the hooks point at an exe that is gone and
+  Claude Code reports a failed hook on every tool call; remove the entries from its settings by hand.
+- The hook gets everything Claude Code passes to hooks, including your prompts. The cube reads only
+  what it needs for a line and keeps nothing.
+- Hooks your organization manages can switch this off: with `allowManagedHooksOnly` or
+  `disableAllHooks` in managed settings, user hooks don't run, and the item shows ticked but no lines
+  come.
+- Claude Code running inside WSL reads its own Linux `~/.claude`, so this doesn't reach it.
+- The hooks name the exe through `args`, which older Claude Code versions may not know. If one runs
+  the exe bare with an event on stdin, it is passed on the same way instead of opening another cube.
+
 ## Build
 
 ```

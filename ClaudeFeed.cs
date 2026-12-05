@@ -87,13 +87,67 @@ internal sealed class ClaudeFeed : IDisposable
             using var data = new MemoryStream();
             input.CopyTo(data);
             if (data.Length == 0 || data.Length > MaxMessage) return;
+            Send(data.ToArray());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void Send(byte[] data)
+    {
+        try
+        {
             using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             client.Connect(500);
-            data.Position = 0;
-            data.CopyTo(client);
+            client.Write(data);
         }
         catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
     }
+
+    /// <summary>
+    /// Started with no arguments but a hook event piped in: a Claude Code too old for the hook's "args"
+    /// ran the exe bare. Pass the event on as <c>--hook</c> would, rather than open another
+    /// cube on every tool call. Normal starts (Explorer, the Run key, a console) have no pipe or file on
+    /// stdin; anything else that does is read for at most a second and, if it isn't an event, ignored.
+    /// </summary>
+    public static bool ForwardStray()
+    {
+        var handle = GetStdHandle(StdInput);
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1)) return false;
+        uint type = GetFileType(handle);
+        if (type != FileTypeDisk && type != FileTypePipe) return false;
+
+        var read = Task.Run(() =>
+        {
+            using var input = Console.OpenStandardInput();
+            using var data = new MemoryStream();
+            var chunk = new byte[8192];
+            int n;
+            while ((n = input.Read(chunk, 0, chunk.Length)) > 0 && data.Length <= MaxMessage) data.Write(chunk, 0, n);
+            return data.ToArray();
+        });
+        byte[] bytes;
+        try
+        {
+            if (!read.Wait(1000)) return false;
+            bytes = read.Result;
+        }
+        catch (AggregateException) { return false; }
+        if (bytes.Length == 0 || bytes.Length > MaxMessage) return false;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(bytes);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("hook_event_name", out _)) return false;
+        }
+        catch (System.Text.Json.JsonException) { return false; }
+        Send(bytes);
+        return true;
+    }
+
+    private const int StdInput = -10;
+    private const uint FileTypeDisk = 1, FileTypePipe = 3;
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr GetStdHandle(int which);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetFileType(IntPtr handle);
 
     public void Dispose() => _stop.Cancel();
 }
