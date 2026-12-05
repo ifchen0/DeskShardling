@@ -30,6 +30,18 @@ internal static class Program
             File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
             return 0;
         }
+        // Try Claude's picks for today on the notes folder from the settings, without the toy: results to a text file.
+        if (args.Length >= 2 && args[0] == "--ask-picks")
+        {
+            var s = Settings.Load();
+            var notes = new NoteQuotes();
+            notes.SetSource(s.NotesFolder, s.Exclude);
+            while (notes.Scanning) Thread.Sleep(50);
+            var (picks, error) = ClaudePicks.Run(notes.Candidates(recent: 12, total: 40), DateTime.Now, log: true);
+            File.WriteAllLines(args[1], (picks ?? new()).Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}")
+                                        .Append(error == null ? "" : $"error: {error}"));
+            return 0;
+        }
         // Run by a Claude Code hook: hand the event on to the running toy and exit.
         if (args.Length >= 1 && args[0] == "--hook")
         {
@@ -535,6 +547,7 @@ internal sealed partial class ToyWindow : IDisposable
     {
         var menu = CreatePopupMenu();
         AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        AddPicksNow(menu);
         // Every setting in one flat submenu, grouped: speech, look, the app itself.
         var settings = CreatePopupMenu();
         AddSpeechItems(settings);
@@ -561,6 +574,7 @@ internal sealed partial class ToyWindow : IDisposable
         else if (OnUpdateMenu(cmd)) { }
         else if (OnStartupMenu(cmd)) { }
         else if (OnWaterMenu(cmd)) { }
+        else if (OnPicksMenu(cmd)) { }
         else OnQuoteMenu(cmd);
     }
 

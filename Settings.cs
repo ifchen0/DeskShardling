@@ -18,6 +18,12 @@ public sealed class Settings
 
     public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Rare;
 
+    /// <summary>
+    /// Let the Claude Code CLI pick a few of today's lines (with a remark each) when the user comes back
+    /// to the computer. Sends a sample of quotes from the notes; off until turned on.
+    /// </summary>
+    public bool ClaudePicks { get; set; }
+
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;
 

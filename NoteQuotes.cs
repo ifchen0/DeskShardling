@@ -4,8 +4,11 @@ using System.Text.RegularExpressions;
 
 namespace DeskShardling;
 
-/// <summary>A line to show: the text (a term and its meaning may span two lines) and where it came from.</summary>
-public sealed record Quote(string Text, string Source);
+/// <summary>
+/// A line to show: the text (a term and its meaning may span two lines), where it came from, and when
+/// that note was last edited (default when unknown).
+/// </summary>
+public sealed record Quote(string Text, string Source, DateTime Edited = default);
 
 /// <summary>
 /// Short quotable lines pulled from a folder of Markdown / text notes, in any layout:
@@ -86,6 +89,31 @@ public sealed partial class NoteQuotes
         return q;
     }
 
+    /// <summary>
+    /// A sample to choose today's lines from: up to <paramref name="recent"/> from notes edited in the last
+    /// two weeks (one per note first, so a long new note doesn't fill them all), then random others.
+    /// </summary>
+    public List<(Quote q, bool recent)> Candidates(int recent, int total)
+    {
+        var all = Volatile.Read(ref _quotes);
+        var cutoff = DateTime.Now.AddDays(-14);
+        var fresh = all.Where(q => q.Edited >= cutoff).OrderBy(_ => _rng.Next()).ToList();
+        var chosen = fresh.GroupBy(q => q.Edited).Select(g => g.First()).Take(recent).ToList();
+        foreach (var q in fresh)
+        {
+            if (chosen.Count >= recent) break;
+            if (!chosen.Contains(q)) chosen.Add(q);
+        }
+        var list = chosen.Select(q => (q, true)).ToList();
+        var taken = new HashSet<Quote>(chosen);
+        foreach (var q in all.OrderBy(_ => _rng.Next()))
+        {
+            if (list.Count >= total) break;
+            if (taken.Add(q)) list.Add((q, q.Edited >= cutoff));
+        }
+        return list;
+    }
+
     // ------------------------------------------------------------ scanning
 
     /// <summary>Everything a folder would yield (for <c>--dump-quotes</c>, to check how someone's notes come out).</summary>
@@ -114,7 +142,7 @@ public sealed partial class NoteQuotes
             {
                 if (new FileInfo(path).Length > MaxFileBytes) continue;
                 // UTF-8 by default; a byte order mark switches to UTF-16 / UTF-32.
-                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), markdown: ext != ".txt", list);
+                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), File.GetLastWriteTime(path), markdown: ext != ".txt", list);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -137,7 +165,7 @@ public sealed partial class NoteQuotes
         return false;
     }
 
-    private static void Extract(string text, string file, bool markdown, List<Quote> list)
+    private static void Extract(string text, string file, DateTime edited, bool markdown, List<Quote> list)
     {
         string? section = null;                         // nearest heading, for the caption
         string? term = null;                            // heading still waiting for its first paragraph
@@ -158,11 +186,11 @@ public sealed partial class NoteQuotes
                 // Glossary style: the heading and the first sentence under it, as one quote.
                 string first = Sentences(body).FirstOrDefault() ?? body;
                 bool paired = Width(term) <= MaxWidth / 2 && Quotable(first);
-                if (paired) list.Add(new Quote($"{term}\n{first}", file));
+                if (paired) list.Add(new Quote($"{term}\n{first}", file, edited));
                 term = null;
                 if (paired) return;
             }
-            foreach (var sentence in Sentences(body)) Add(list, sentence, section == null ? file : $"{file} · {section}");
+            foreach (var sentence in Sentences(body)) Add(list, sentence, section == null ? file : $"{file} · {section}", edited);
         }
 
         for (int i = 0; i < lines.Length; i++)
@@ -184,7 +212,7 @@ public sealed partial class NoteQuotes
             if (markdown && t.StartsWith('#'))
             {
                 Flush();
-                if (term != null && TermLike(term)) Add(list, term, file);  // a term with no explanation
+                if (term != null && TermLike(term)) Add(list, term, file, edited);  // a term with no explanation
                 section = Clean(t.TrimStart('#'));
                 term = section;
                 continue;
@@ -204,7 +232,7 @@ public sealed partial class NoteQuotes
             hardBreak = markdown && (raw.EndsWith("  ") || raw.EndsWith('\\'));
         }
         Flush();
-        if (term != null && TermLike(term)) Add(list, term, file);
+        if (term != null && TermLike(term)) Add(list, term, file, edited);
     }
 
     /// <summary>Joining wrapped lines: CJK text runs on without a space, other scripts get one.</summary>
@@ -238,9 +266,9 @@ public sealed partial class NoteQuotes
         return round == 0 && full == 0 && square == 0;
     }
 
-    private static void Add(List<Quote> list, string s, string source)
+    private static void Add(List<Quote> list, string s, string source, DateTime edited)
     {
-        if (Quotable(s)) list.Add(new Quote(s, Shorten(source, 40)));
+        if (Quotable(s)) list.Add(new Quote(s, Shorten(source, 40), edited));
     }
 
     /// <summary>"ACM - Authenticated Code Module", "TPM：Trusted Platform Module": a term worth showing alone.</summary>

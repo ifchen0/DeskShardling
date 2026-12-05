@@ -86,9 +86,10 @@ internal sealed partial class ToyWindow
             }
         }
         _quotes.RescanIfStale();
+        PicksTick(t);
 
         if (_bubble != null || t < _nextQuote) return;
-        if (CanTalk(t) && _quotes.Next() is { } q)
+        if (CanTalk(t) && NextQuote() is { } q)
         {
             ShowQuote(q, t);
             ScheduleQuote(t);
@@ -109,7 +110,7 @@ internal sealed partial class ToyWindow
     /// <summary>"Say something" from the menu: a quote right away, or a hint about why there is none.</summary>
     private void SayNow(double t)
     {
-        var q = _quotes.Next() ?? new Quote(
+        var q = NextQuote() ?? new Quote(
             _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
             : _quotes.Scanning ? "Still reading your notes…"
             : "Found nothing to quote in that folder (.md and .txt files).",
@@ -244,6 +245,7 @@ internal sealed partial class ToyWindow
             AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
         string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
         AppendMenu(menu, MF_STRING, MenuFolder, "Notes folder…" + folder);
+        AddPicksItems(menu);
         uint claude = !ClaudeHooks.Available ? MF_GRAYED : ClaudeHooks.InstalledPath() != null ? MF_CHECKED : 0;
         AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
     }
