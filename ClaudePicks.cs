@@ -27,7 +27,10 @@ namespace DeskShardling;
 internal sealed class ClaudePicks
 {
     private const string FetchModel = "haiku", ThinkModel = "sonnet";
-    private const int MaxNotes = 3, MaxNews = 2, MaxFetched = 6, TopicsPerRound = 3;
+    private const int MaxNotes = 3, MaxNews = 2, MaxFetched = 8, TopicsPerRound = 2;    // interests per round, besides the major news
+    // Searched every round, unrelated to the interests, so the news isn't always about the same things.
+    private const string WorldNews = "world news", LocalNews = "local news";
+    private static readonly TimeSpan MajorWindow = TimeSpan.FromDays(3);   // the major news: only the last few days
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KeepFor = TimeSpan.FromHours(12);    // older picks no longer fit "today"
     private static readonly TimeSpan ProfileAge = TimeSpan.FromDays(7);   // how often interests are re-read
@@ -151,20 +154,26 @@ internal sealed class ClaudePicks
             var profile = EnsureProfile(now);
             if (profile is { Interests.Count: > 0, Never.Count: > 0 })
             {
-                // Topics in turn, so each comes up within a few rounds; for each, events since it was last searched.
+                // Interests in turn, so each comes up within a few rounds, plus the major news of the day every
+                // round, whatever the interests. Each is searched for events since it was last searched.
                 int count = profile.Interests.Count, from = history.NextTopic % count;
-                var topics = Enumerable.Range(0, Math.Min(TopicsPerRound, count)).Select(k => profile.Interests[(from + k) % count]).ToList();
-                var since = topics.Select(t => history.Fetched.TryGetValue(t, out var at) ? at : now - MaxWindow).Min();
-                if (since < now - MaxWindow) since = now - MaxWindow;
-                if (since > now - MinWindow) since = now - MinWindow;
-                if (Fetch(topics, since, now) is { } found)
+                var interests = Enumerable.Range(0, Math.Min(TopicsPerRound, count)).Select(k => profile.Interests[(from + k) % count]).ToList();
+                var topics = interests.Append(WorldNews).Append(LocalNews).Select(t =>
+                {
+                    var max = IsMajor(t) ? MajorWindow : MaxWindow;
+                    var since = history.Fetched.TryGetValue(t, out var at) ? at : now - max;
+                    if (since < now - max) since = now - max;
+                    if (since > now - MinWindow) since = now - MinWindow;
+                    return (t, since);
+                }).ToList();
+                if (Fetch(topics, now) is { } found)
                 {
                     news = found.Where(n => !saidKeys.Contains(NewsKey(n))).ToList();   // already commented on
                     lock (HistoryLock)
                     {
                         var h = LoadHistory();
-                        foreach (var t in topics) h.Fetched[t] = now;
-                        SaveHistory(h with { NextTopic = (from + topics.Count) % count });
+                        foreach (var (t, _) in topics) h.Fetched[t] = now;
+                        SaveHistory(h with { NextTopic = (from + interests.Count) % count });
                     }
                 }
             }
@@ -173,7 +182,7 @@ internal sealed class ClaudePicks
             var (output, error) = Invoke(prompt, "", ThinkModel);
             List<Quote>? picks = null;
             string? cost = null;
-            if (output != null) (picks, cost, error) = ParsePicks(output, candidates, news);
+            if (output != null) (picks, cost, error) = ParsePicks(output, candidates, news, profile?.Never ?? new());
             Log($"think  cost {cost ?? "?"} USD  {error ?? "ok"}", prompt,
                 picks != null ? string.Join("\n", picks.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}")) : output);
             return (picks, error);
@@ -190,6 +199,8 @@ internal sealed class ClaudePicks
         }
     }
 
+    private static bool IsMajor(string topic) => topic is WorldNews or LocalNews;
+
     /// <summary>A recent event as the fetcher found it: facts only, no opinion.</summary>
     private sealed record News(string Topic, string Title, string Date, string Url, string Facts);
 
@@ -200,18 +211,24 @@ internal sealed class ClaudePicks
     /// The fetcher: recent events on the interests, from the cheap model with WebSearch and nothing else.
     /// Null when the call failed (an empty list is a search that found nothing).
     /// </summary>
-    private static List<News>? Fetch(List<string> interests, DateTime since, DateTime now)
+    private static List<News>? Fetch(List<(string topic, DateTime since)> topics, DateTime now)
     {
         var sb = new StringBuilder();
         sb.AppendLine(Now(now));
         sb.AppendLine();
-        sb.AppendLine($"Search the web for notable things that happened since {since:yyyy-MM-dd} on these topics, and list up to {MaxFetched} " +
+        sb.AppendLine($"Search the web for notable things that happened on these topics, each since the date given, and list up to {MaxFetched} " +
                       "of the most notable, at most two per topic. One search per topic; no follow-up searches.");
-        foreach (var i in interests) sb.AppendLine($"- {i}");
+        foreach (var (t, since) in topics)
+            sb.AppendLine($"- {t switch
+            {
+                WorldNews => $"{WorldNews}: the top international headlines, any field",
+                LocalNews => $"{LocalNews}: the top headlines in {RegionName()}, any field",
+                _ => t,
+            }} (since {since:yyyy-MM-dd})");
         sb.AppendLine();
-        sb.AppendLine($"Report facts only, as found in the sources: no opinions, nothing guessed. Skip anything from before {since:yyyy-MM-dd} " +
+        sb.AppendLine("Report facts only, as found in the sources: no opinions, nothing guessed. Skip anything from before its topic's date " +
                       "or without a clear source.");
-        sb.AppendLine("Reply with JSON only: [{\"topic\": \"<topic, as listed>\", \"title\": \"<the source's headline>\", " +
+        sb.AppendLine("Reply with JSON only: [{\"topic\": \"<topic as listed, the part before any colon>\", \"title\": \"<the source's headline>\", " +
                       "\"date\": \"<yyyy-mm-dd>\", \"url\": \"<source url>\", \"facts\": \"<one or two sentences of what happened>\"}]");
         string prompt = sb.ToString();
 
@@ -268,7 +285,9 @@ internal sealed class ClaudePicks
             sb.AppendLine($"2. News: choose up to {MaxNews} of the news items that the owner would care about, and for each give a very " +
                           "short headline (at most 30 CJK characters) and the toy's own opinion in one line (at most 35 CJK characters): a " +
                           "stance, a doubt, a dry joke or a prediction, best when it ties in with the owner's own work or hobbies; not a " +
-                          "summary. Stick to the facts given: don't add details.");
+                          "summary. Stick to the facts given: don't add details. Major news (world news, local news) that isn't about the " +
+                          "owner's interests is fine too; when choosing two, prefer one major item and one on the owner's interests. Never joke about deaths, injuries, disasters or wars: skip such news, or say something plain and " +
+                          "sober about it.");
         sb.AppendLine();
         sb.AppendLine("Each reason may be used for one line only: if one line leans on the weekday, no other may, and the same for the " +
                       "season, a holiday, a news item and so on. A weak fit is worse than none: choose fewer if few fit.");
@@ -318,7 +337,7 @@ internal sealed class ClaudePicks
     }
 
     /// <summary>The CLI's JSON envelope, then the JSON array in its result text: quotes and news takes, mixed notes first.</summary>
-    private static (List<Quote>? picks, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates, List<News> news)
+    private static (List<Quote>? picks, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates, List<News> news, List<string> never)
     {
         var (text, cost, error) = Result(output);
         if (text == null) return (null, cost, error);
@@ -335,16 +354,19 @@ internal sealed class ClaudePicks
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 string say = Str(item, "say", 80);
+                // What the toy adds in its own words is on screen for anyone to see: a remark naming a private
+                // term is dropped (the owner's own quote stays as written).
+                bool sayPrivate = never.Count > 0 && Mentions(say, never) != null;
                 if (item.TryGetProperty("n", out var n) && n.TryGetInt32(out int i) && i >= 1 && i <= candidates.Count && usedNotes.Add(i))
                 {
                     if (notes.Count == MaxNotes) continue;
                     var q = candidates[i - 1].q;
-                    notes.Add(q with { Text = say.Length > 0 ? $"{q.Text}\n{say}" : q.Text, Key = q.Text });
+                    notes.Add(q with { Text = say.Length > 0 && !sayPrivate ? $"{q.Text}\n{say}" : q.Text, Key = q.Text });
                 }
                 else if (item.TryGetProperty("news", out var k) && k.TryGetInt32(out int j) && j >= 1 && j <= news.Count && usedNews.Add(j) &&
                          Str(item, "headline", 60) is { Length: > 0 } headline && say.Length > 0)
                 {
-                    if (takes.Count == MaxNews) continue;
+                    if (takes.Count == MaxNews || sayPrivate || (never.Count > 0 && Mentions(headline, never) != null)) continue;
                     var src = news[j - 1];
                     takes.Add(new Quote($"{headline}\n{say}", src.Topic.Length > 0 ? src.Topic : "news", DateTime.Now, NewsKey(src)));
                 }
