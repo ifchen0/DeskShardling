@@ -30,6 +30,10 @@ internal sealed partial class ToyWindow
     private double _revealStart, _revealEnd;            // typewriter span
     private int _bubbleLen;
     private bool _bubbleClosing;                        // clicked away (or the shape got busy): hovering no longer holds it
+    private bool _bubbleThinking;                       // the dots while Claude picks: up until what was asked for replaces it
+    private bool _saidPickLast;                         // Say something last said a pick: a quote's turn next
+    private const string ThinkingDots = "• • •";
+    private const double ThinkingStep = 0.4;            // seconds per dot
     private Vector2 _bubbleSize;                         // DIPs
     private Rect _bubbleRect;                           // scene DIPs, while shown
     private (Vector2 px, float a, float s) _bubblePlaced = (new(float.NaN), -1, -1);
@@ -108,21 +112,30 @@ internal sealed partial class ToyWindow
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 
     /// <summary>
-    /// "Say something" from the menu. With Claude's picks on: a waiting pick, else, if Claude wasn't tried
-    /// within <see cref="MinPickGap"/> or quotes are off, Claude is asked and its first pick is said when it arrives (a quote
-    /// if it brings none). Otherwise a quote right away.
+    /// "Say something" from the menu. With quotes on, Claude's picks take turns with quotes from the notes,
+    /// and a quote stands in, never a wait, while there is no pick (an empty stock is refilled in the
+    /// background, once the gap since the last try is over). With quotes off there is nothing to stand in:
+    /// a waiting pick, else Claude is asked and its first pick is said when it arrives, the dots showing
+    /// meanwhile.
     /// </summary>
     private void SayNow(double t)
     {
+        if (_settings.Quotes != QuoteFrequency.Off)
+        {
+            if (!_saidPickLast && SayPick(t)) { _saidPickLast = true; return; }
+            if (PicksEnabled && !_picks.HasPending && !_picks.Asking && DateTime.Now - _picks.LastTried >= MinPickGap)
+                _refillDue = true;
+            if (_quotes.Next() is { } q && ShowQuote(q, t)) { _saidPickLast = false; return; }
+            if (SayPick(t)) { _saidPickLast = true; return; }  // no quote to be had (still reading, say): a pick after all
+            SayQuote(t);
+            return;
+        }
         if (SayPick(t)) return;
-        // Claude is asked again only once the gap since the last try is over; until then, a quote.
-        // With quotes off there is nothing to fall back on, so the click is taken as asking Claude.
-        if (PicksEnabled && (_picks.Asking || _settings.Quotes == QuoteFrequency.Off
-                             || DateTime.Now - _picks.LastTried >= MinPickGap))
+        if (PicksEnabled)
         {
             _picksManual = true;                        // say the first pick (or fall back) once it arrives
             if (!_picks.Asking) AskPicks();
-            ShowQuote(new Quote("Asking Claude what to say…", "DeskShardling"), t);
+            ShowThinking(t);
             return;
         }
         SayQuote(t);
@@ -153,6 +166,7 @@ internal sealed partial class ToyWindow
         _scene.Speak();                                 // a little hop as it starts talking
         _bubble = q;
         _bubbleClosing = false;
+        _bubbleThinking = false;
         _claudeBubble = false;
         _bubbleLen = q.Text.Length;
         _bubbleStart = t;
@@ -162,6 +176,18 @@ internal sealed partial class ToyWindow
         _bubbleEnd = _revealEnd + Math.Clamp(3 + 0.1 * _bubbleLen, 4, 12);
         _bubblePlaced = (new(float.NaN), -1, -1);
         return true;
+    }
+
+    /// <summary>
+    /// Dots that come one by one, over and over, while Claude picks what to say. They stay until the pick
+    /// (or a quote, or why there is none) replaces them, or they are clicked away.
+    /// </summary>
+    private void ShowThinking(double t)
+    {
+        if (_bubbleThinking && _bubble != null && !_bubbleClosing) return;
+        if (!ShowQuote(new Quote(ThinkingDots, "Claude"), t)) return;
+        _bubbleThinking = true;
+        _bubbleEnd = double.PositiveInfinity;
     }
 
     private void DismissBubble(double t)
@@ -208,9 +234,10 @@ internal sealed partial class ToyWindow
         var (rect, tailX, tailDown) = BubblePlacement();
         _bubbleRect = rect;
         int chars = t <= _revealStart ? 0
+            : _bubbleThinking ? 2 * ((int)((t - _revealStart) / ThinkingStep) % 3) + 1    // 1, 2, 3 dots (with the spaces)
             : t >= _revealEnd ? _bubbleLen
             : (int)(_bubbleLen * (t - _revealStart) / (_revealEnd - _revealStart));
-        try { _gfx.DrawBubble(chars, t >= _revealEnd, tailX, tailDown); }
+        try { _gfx.DrawBubble(chars, _bubbleThinking || t >= _revealEnd, tailX, tailDown); }
         catch (SharpGenException) { }
 
         // The surface holds the box plus the tail, above or below it; it scales about the tail's tip.

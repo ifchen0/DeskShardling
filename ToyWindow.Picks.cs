@@ -52,6 +52,7 @@ internal sealed partial class ToyWindow
                 if (!(arrival.ok && SayPick(t))) SayQuote(t, arrival.error);    // failed or brought nothing: a quote instead
             }
         }
+        if (_bubbleThinking && !_picksManual) DismissBubble(t);    // nothing is coming to replace the dots
         if (!_picks.HasPending) _picksEager = false;
         _picksPending = PicksEnabled && _picksEager;
         _scene.Eager = _picksPending;

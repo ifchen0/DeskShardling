@@ -924,6 +924,7 @@ internal sealed partial class ToyWindow : IDisposable
         public const float BubbleTail = 9;              // DIPs from the box to the tail's tip
         private const float BubblePad = 11, BubbleGapText = 4, BubbleMaxText = 260;
         private IDWriteTextLayout? _bodyLayout, _captionLayout;
+        private int _bodyLength;
         private ID2D1SolidColorBrush? _textBrush, _hiddenBrush;
         private Rgb _bubbleTint;
         private Vector2 _bubbleBox;                     // DIPs, without the tail
@@ -947,6 +948,7 @@ internal sealed partial class ToyWindow : IDisposable
             captionFormat.WordWrapping = WordWrapping.Wrap;
 
             _bodyLayout = _dwrite.CreateTextLayout(q.Text, bodyFormat, BubbleMaxText, 1000);
+            _bodyLength = q.Text.Length;
             int nl = q.Text.IndexOf('\n');
             if (nl > 0) _bodyLayout.SetFontWeight(FontWeight.SemiBold, new TextRange(0, (uint)nl)); // a term over its meaning
             // Typewriter: all text starts with an invisible brush; revealed ranges get the text brush.
@@ -980,6 +982,8 @@ internal sealed partial class ToyWindow : IDisposable
             if (_bubble == null || _bodyLayout == null || _captionLayout == null) return;
             if (_bubbleDrawn == (chars, caption, tailX, tailDown)) return;
             if (chars > _bubbleDrawn.chars && chars > 0) _bodyLayout.SetDrawingEffect(_textBrush, new TextRange(0, (uint)chars));
+            else if (chars < _bubbleDrawn.chars && chars < _bodyLength)     // shown again from fewer (the thinking dots)
+                _bodyLayout.SetDrawingEffect(_hiddenBrush, new TextRange((uint)chars, (uint)(_bodyLength - chars)));
             _bubbleDrawn = (chars, caption, tailX, tailDown);
 
             float top = tailDown ? 0 : BubbleTail;
