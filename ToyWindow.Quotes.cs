@@ -94,9 +94,12 @@ internal sealed partial class ToyWindow
         else _nextQuote = t + RetryLater;
     }
 
-    /// <summary>Only when it won't interrupt: the user is here but not typing, nothing full-screen or quiet-hours, the shape idle.</summary>
+    /// <summary>
+    /// Only when it won't interrupt: the user is here but not typing, nothing full-screen or quiet-hours,
+    /// the shape idle and not passing on what Claude is doing.
+    /// </summary>
     private bool CanTalk(double t) =>
-        _scene.State == ToyState.Intact && !_scene.Dragging && !_pressed && !_scene.Dozing &&
+        _scene.State == ToyState.Intact && !_scene.Dragging && !_pressed && !_scene.Dozing && !_scene.Relaying &&
         t - _lastKeyAt > TypingPause &&
         _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
