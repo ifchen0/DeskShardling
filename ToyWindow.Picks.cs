@@ -115,11 +115,11 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>First in Settings → Claude; grayed without Claude Code's CLI or while quotes from the notes are off.</summary>
+    /// <summary>Last in the quotes group of Settings; grayed without Claude Code's CLI or while quotes from the notes are off.</summary>
     private void AddPicksItems(IntPtr menu)
     {
         uint state = (!PicksPossible || !PicksUseNotes ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);
-        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Let Claude comment on my notes");
+        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "    Let Claude comment on them");
     }
 
     private bool OnPicksMenu(int cmd)

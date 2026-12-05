@@ -549,11 +549,13 @@ internal sealed partial class ToyWindow : IDisposable
         var menu = CreatePopupMenu();
         // Say something: one of Claude's picks if one is waiting, else a quote.
         if (_settings.Quotes != QuoteFrequency.Off) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
-        // Settings: one submenu per topic (quotes, Claude, water), then the app itself.
+        // Every setting in one flat submenu, grouped: quotes, Claude activity, water, the app itself.
         var settings = CreatePopupMenu();
-        AppendMenu(settings, MF_POPUP, QuotesMenu(), "Quotes");
-        AppendMenu(settings, MF_POPUP, ClaudeMenu(), "Claude");
-        AppendMenu(settings, MF_POPUP, WaterMenu(), "Water");
+        AddQuotesItems(settings);
+        AppendMenu(settings, MF_SEPARATOR, 0, null);
+        AddClaudeItems(settings);
+        AppendMenu(settings, MF_SEPARATOR, 0, null);
+        AddWaterItems(settings);
         AppendMenu(settings, MF_SEPARATOR, 0, null);
         AddStartupMenu(settings);
         AddUpdateCheck(settings);

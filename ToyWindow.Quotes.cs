@@ -132,7 +132,7 @@ internal sealed partial class ToyWindow
             return;
         }
         string hint = _settings.Quotes == QuoteFrequency.Off ? "Nothing to say right now."
-            : _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Quotes → Notes folder…"
+            : _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
             : _quotes.Scanning ? "Still reading your notes…"
             : "Found nothing to quote in that folder (.md and .txt files).";
         ShowQuote(new Quote(hint, "DeskShardling"), t);
@@ -279,38 +279,32 @@ internal sealed partial class ToyWindow
                       MenuQuotesToggle = 14;
 
     /// <summary>
-    /// Settings → Quotes: an on tick (on when ticked), then what belongs to it, grayed while it is off:
-    /// how often and the notes folder.
+    /// The quotes group of Settings: an on tick (on when ticked), then what belongs to it, indented and
+    /// grayed while it is off: how often, the notes folder, and Claude's remarks on them.
     /// </summary>
-    private IntPtr QuotesMenu()
+    private void AddQuotesItems(IntPtr menu)
     {
-        var menu = CreatePopupMenu();
         bool on = _settings.Quotes != QuoteFrequency.Off;
         AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Quotes from my notes");
         uint off = on ? 0 : MF_GRAYED;
         var current = on ? _settings.Quotes : _settings.QuotesWhenOn;  // while off, the pace they come back at
-        AppendMenu(menu, MF_SEPARATOR, 0, null);
         (QuoteFrequency f, string label)[] options =
         {
-            (QuoteFrequency.Rare, "Now and then (~30 min)"),
-            (QuoteFrequency.Often, "Often (~10 min)"),
+            (QuoteFrequency.Rare, "    Now and then (~30 min)"),
+            (QuoteFrequency.Often, "    Often (~10 min)"),
         };
         foreach (var (f, label) in options)
             AppendMenu(menu, MF_STRING | off | (current == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
-        AppendMenu(menu, MF_SEPARATOR, 0, null);
         string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
-        AppendMenu(menu, MF_STRING | off, MenuFolder, "Notes folder…" + folder);
-        return menu;
+        AppendMenu(menu, MF_STRING | off, MenuFolder, "    Notes folder…" + folder);
+        AddPicksItems(menu);
     }
 
-    /// <summary>Settings → Claude: Claude's remarks (grayed without Claude Code's CLI), then Claude activity.</summary>
-    private IntPtr ClaudeMenu()
+    /// <summary>Show Claude activity, in Settings; grayed without Claude Code.</summary>
+    private void AddClaudeItems(IntPtr menu)
     {
-        var menu = CreatePopupMenu();
-        AddPicksItems(menu);
         uint claude = !ClaudeHooks.Available ? MF_GRAYED : ClaudeHooks.InstalledPath() != null ? MF_CHECKED : 0;
         AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
-        return menu;
     }
 
     /// <summary>
