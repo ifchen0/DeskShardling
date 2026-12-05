@@ -18,6 +18,9 @@ public sealed class Settings
 
     public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Rare;
 
+    /// <summary>How often quotes came while they were on, to go back to when they are turned on again.</summary>
+    public QuoteFrequency QuotesWhenOn { get; set; } = QuoteFrequency.Rare;
+
     /// <summary>
     /// Let the Claude Code CLI pick a few of today's lines (with a remark each) when the user comes back
     /// to the computer. Sends a sample of quotes from the notes; off until turned on.
@@ -89,6 +92,7 @@ public sealed class Settings
         if (!double.IsFinite(Size)) Size = 1;
         Size = Math.Clamp(Size, 0.5, 2);
         if (!Enum.IsDefined(Quotes)) Quotes = QuoteFrequency.Rare;
+        if (!Enum.IsDefined(QuotesWhenOn) || QuotesWhenOn == QuoteFrequency.Off) QuotesWhenOn = QuoteFrequency.Rare;
         if (string.IsNullOrWhiteSpace(NotesFolder)) NotesFolder = null;
         WaterColor = WaterColor?.Trim() ?? DefaultWater;
         if (WaterColor.Equals(AccentWater, StringComparison.OrdinalIgnoreCase)) WaterColor = AccentWater;

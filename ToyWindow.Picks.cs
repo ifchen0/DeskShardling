@@ -42,6 +42,7 @@ internal sealed partial class ToyWindow
     /// <summary>About once a second, from <see cref="QuotesTick"/>.</summary>
     private void PicksTick(double t)
     {
+        SyncPicksNotes();
         if (_picks.TakeArrival() is { } arrival)
         {
             if (_eagerOnArrival) _picksEager = arrival.ok;
@@ -78,6 +79,9 @@ internal sealed partial class ToyWindow
         }
     }
 
+    /// <summary>Which notes the picks may quote: none while quotes from the notes are off.</summary>
+    private void SyncPicksNotes() => _picks.NotesFolder = PicksUseNotes ? _settings.NotesFolder : null;
+
     private void AskPicks() =>
         _picks.Ask(PicksUseNotes ? _quotes.Candidates(recent: 12, total: 40) : new List<(Quote, bool)>());
 
@@ -101,6 +105,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private bool SayPick(double t)
     {
+        SyncPicksNotes();                               // settings may have changed since the last tick
         if (!PicksEnabled || _picks.Peek() is not { } q) return false;
         if (!ShowQuote(q, t)) return false;
         _picks.Commit(q);
@@ -123,6 +128,7 @@ internal sealed partial class ToyWindow
                 _settings.ClaudePicks = !_settings.ClaudePicks;
                 SaveSettings();
                 _refillDue = _settings.ClaudePicks && !_picks.HasPending;  // turned on: fill the stock now
+                if (!_settings.ClaudePicks) _picksManual = false;          // turned off: the dots go at the next tick
                 return true;
         }
         return false;

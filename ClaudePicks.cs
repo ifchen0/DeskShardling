@@ -84,7 +84,16 @@ internal sealed class ClaudePicks
         }
         _task = Task.Run(() =>
         {
-            var (picks, error) = Run(candidates, now);
+            List<Quote>? picks;
+            string? error;
+            // Whatever happens, the request must end with an arrival: the thinking dots wait for one.
+            try { (picks, error) = Run(candidates, now); }
+            catch (Exception e)
+            {
+                picks = null;
+                error = "failed: " + e.Message;
+                Log("picks  " + error, null, e.ToString());
+            }
             lock (_lock)
             {
                 // A failed request leaves the earlier picks as they were, still aging from when they came.
@@ -110,20 +119,34 @@ internal sealed class ClaudePicks
     /// <summary>Picks still to be said.</summary>
     public bool HasPending => Peek() != null;
 
+    private string? _notesFolder;
+
+    /// <summary>
+    /// The notes folder picks may quote from; null while quotes from the notes are off. Picks quoting a
+    /// note anywhere else (quotes turned off, or the folder changed, since they were asked for) are
+    /// dropped before anything is said, the news takes kept.
+    /// </summary>
+    public string? NotesFolder
+    {
+        set { lock (_lock) _notesFolder = value; }
+    }
+
     /// <summary>The next pick to say, left in place until <see cref="Commit"/>; null if none.</summary>
     public Quote? Peek()
     {
         lock (_lock)
+        {
+            if (_state.Picks.RemoveAll(q => q.Note != null && !InFolder(q.Note, _notesFolder)) > 0) Save(StatePath, _state);
             return _state.Picks.Count == 0 || DateTime.Now - _state.Asked > KeepFor ? null : _state.Picks[0];
+        }
     }
 
-    /// <summary>Quotes from the notes are turned off: drop the picks that quote them, keep the news.</summary>
-    public void DropNotes()
+    /// <summary>Whether <paramref name="path"/> is inside <paramref name="folder"/> (as the notes scan builds the paths).</summary>
+    private static bool InFolder(string path, string? folder)
     {
-        lock (_lock)
-        {
-            if (_state.Picks.RemoveAll(q => q.Note != null) > 0) Save(StatePath, _state);
-        }
+        if (folder == null) return false;
+        string f = folder.TrimEnd('\\', '/');
+        return path.Length > f.Length && path.StartsWith(f, StringComparison.OrdinalIgnoreCase) && path[f.Length] is '\\' or '/';
     }
 
     /// <summary><paramref name="q"/> (from <see cref="Peek"/>) was shown: drop it and remember it was said.</summary>
@@ -161,8 +184,10 @@ internal sealed class ClaudePicks
 
             var news = new List<News>();
             var profile = EnsureProfile(now);
+            bool canFetch = false;
             if (profile is { Interests.Count: > 0, Never.Count: > 0 })
             {
+                canFetch = true;
                 // Interests in turn, so each comes up within a few rounds, plus the major news of the day every
                 // round, whatever the interests. Each is searched for events since it was last searched.
                 int count = profile.Interests.Count, from = history.NextTopic % count;
@@ -189,7 +214,10 @@ internal sealed class ClaudePicks
                 }
             }
 
-            if (candidates.Count == 0 && news.Count == 0) return Fail("no quotes to pick from and no news found");
+            if (candidates.Count == 0 && news.Count == 0)
+                return Fail(canFetch ? "no quotes to pick from and no news found"
+                    // Searching needs the private terms to guard with, and they come from the profile.
+                    : "no quotes to pick from, and no news without interests read from Claude Code's memory (CLAUDE.md, MEMORY.md)");
             string prompt = ThinkPrompt(candidates, news, profile?.About ?? "", history.Said, now);
             var (output, error) = Invoke(prompt, "", ThinkModel);
             List<Quote>? picks = null;
@@ -214,15 +242,19 @@ internal sealed class ClaudePicks
     private static bool IsMajor(string topic) => topic is WorldNews or LocalNews;
 
     /// <summary>
-    /// Dated before its topic's window (or, for a topic not as listed, before the oldest window). An item
-    /// whose date can't be read is kept.
+    /// Dated before its topic's window (or, for a topic not as listed, before the oldest window). Topics
+    /// are matched on the part before any colon, as the fetcher is told to report them. An item whose
+    /// date can't be read is kept.
     /// </summary>
     private static bool TooOld(News n, List<(string topic, DateTime since)> topics)
     {
         if (!DateTime.TryParseExact(n.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return false;
-        var since = topics.Where(x => string.Equals(x.topic, n.Topic, StringComparison.OrdinalIgnoreCase))
-                          .Select(x => x.since).DefaultIfEmpty(topics.Min(x => x.since)).First();
+        var matched = topics.Where(x => string.Equals(Head(x.topic), Head(n.Topic), StringComparison.OrdinalIgnoreCase))
+                            .Select(x => x.since).ToList();
+        var since = matched.Count > 0 ? matched.Min() : topics.Min(x => x.since);
         return date < since.Date;
+
+        static string Head(string topic) => topic.Split(':')[0].Trim();
     }
 
     /// <summary>A recent event as the fetcher found it: facts only, no opinion.</summary>
@@ -415,11 +447,13 @@ internal sealed class ClaudePicks
     }
 
     /// <summary>
-    /// The first JSON array in a reply, read from a '[' to where the array ends: text around it (a code
-    /// fence, a remark after it, a bracket in a sentence before it) is ignored. Null if there is none.
+    /// The first JSON array of objects in a reply, read from a '[' to where the array ends: text around it
+    /// (a code fence, a remark after it, a bracket in a sentence before it, even one that is valid JSON
+    /// like "[2]") is ignored. Failing that, an empty array (the answer "nothing"); null if neither.
     /// </summary>
     private static JsonDocument? FirstArray(string text)
     {
+        JsonDocument? empty = null;
         for (int a = text.IndexOf('['); a >= 0; a = text.IndexOf('[', a + 1))
         {
             var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(text[a..]), new JsonReaderOptions
@@ -427,15 +461,19 @@ internal sealed class ClaudePicks
                 AllowTrailingCommas = true,
                 CommentHandling = JsonCommentHandling.Skip,
             });
-            try
+            JsonDocument doc;
+            try { doc = JsonDocument.ParseValue(ref reader); }
+            catch (JsonException) { continue; }     // not an array that starts here: try the next '['
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Array && root.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object))
             {
-                var doc = JsonDocument.ParseValue(ref reader);
-                if (doc.RootElement.ValueKind == JsonValueKind.Array) return doc;
-                doc.Dispose();
+                empty?.Dispose();
+                return doc;
             }
-            catch (JsonException) { }               // not an array that starts here: try the next '['
+            if (empty == null && root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 0) empty = doc;
+            else doc.Dispose();
         }
-        return null;
+        return empty;
     }
 
     private static string Str(JsonElement o, string name, int max)

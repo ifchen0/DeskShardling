@@ -288,9 +288,6 @@ internal sealed partial class ToyWindow
     private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
                       MenuQuotesToggle = 14;
 
-    /// <summary>How often quotes came while they were on, to go back to when they are turned on again.</summary>
-    private QuoteFrequency _quotesWhenOn = QuoteFrequency.Rare;
-
     /// <summary>
     /// Settings → Quotes: an on tick (on when ticked), then what belongs to it, grayed while it is off:
     /// how often and the notes folder.
@@ -301,7 +298,7 @@ internal sealed partial class ToyWindow
         bool on = _settings.Quotes != QuoteFrequency.Off;
         AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Quotes from my notes");
         uint off = on ? 0 : MF_GRAYED;
-        var current = on ? _settings.Quotes : _quotesWhenOn;   // while off, the pace they come back at
+        var current = on ? _settings.Quotes : _settings.QuotesWhenOn;  // while off, the pace they come back at
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         (QuoteFrequency f, string label)[] options =
         {
@@ -375,12 +372,12 @@ internal sealed partial class ToyWindow
             case MenuQuotesToggle:
                 if (_settings.Quotes != QuoteFrequency.Off)
                 {
-                    _quotesWhenOn = _settings.Quotes;
+                    _settings.QuotesWhenOn = _settings.Quotes;
                     _settings.Quotes = QuoteFrequency.Off;
-                    _picks.DropNotes();                 // no more quoting the notes, Claude's picks included
                 }
-                else _settings.Quotes = _quotesWhenOn;
+                else _settings.Quotes = _settings.QuotesWhenOn;
                 SaveSettings();
+                SyncPicksNotes();                       // quotes off: Claude's picks no longer quote the notes either
                 ScheduleQuote(t, first: true);
                 return true;
             case >= MenuFrequency and < MenuFrequency + 3:
