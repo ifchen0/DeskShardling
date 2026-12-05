@@ -27,6 +27,7 @@ internal sealed partial class ToyWindow
 
     private Quote? _bubble;
     private double _bubbleStart, _bubbleEnd;            // shown at / starts fading out at
+    private double _bubbleGoneAt = double.NegativeInfinity;    // the last bubble finished fading out
     private double _revealStart, _revealEnd;            // typewriter span
     private int _bubbleLen;
     private bool _bubbleClosing;                        // clicked away (or the shape got busy): hovering no longer holds it
@@ -93,7 +94,7 @@ internal sealed partial class ToyWindow
         PicksTick(t);
 
         if (_bubble != null || t < _nextQuote) return;
-        if (CanTalk(t) && _quotes.Next() is { } q)     // picks wait for the cursor (PicksHover)
+        if (CanTalk(t) && _quotes.Next() is { } q)     // picks wait for the cursor (PicksNear)
         {
             ShowQuote(q, t);
             ScheduleQuote(t);
@@ -225,6 +226,7 @@ internal sealed partial class ToyWindow
             {
                 _gfx.HideBubble();
                 _bubble = null;
+                _bubbleGoneAt = t;
                 return false;
             }
             alpha = 1 - q;

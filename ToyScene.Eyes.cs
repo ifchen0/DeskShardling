@@ -43,8 +43,12 @@ public sealed partial class ToyScene
 
     private float _peekWait = 20;                       // seconds to the next look at the cursor or elsewhere
 
-    /// <summary>Has something to say and waits for the cursor to come and rest on it: peeks at the cursor more.</summary>
+    /// <summary>Has something to say and waits for the cursor to come near: peeks at the cursor more.</summary>
     public bool Eager { get; set; }
+
+    /// <summary>Awake, whole and at rest, with the cursor near enough that it turns to watch it.</summary>
+    public bool WatchingCursor =>
+        Calm && _roamTarget == null && _sleep == 0 && !_sleepWanted && Cursor is { } c && Watching(c);
     private double _faceCalm;                           // seconds calm, whole and not roaming
     private bool _turning;                              // righting itself or turning its heading this frame
 

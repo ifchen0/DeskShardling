@@ -12,14 +12,16 @@ namespace DeskShardling;
 /// comes back to the computer (the toy starting, or input after a long absence) the stock, fresh or
 /// refilled for the occasion, is offered without being pushed: coming back is when the user is busiest,
 /// and a timed bubble is easily missed. Instead the toy peeks at the cursor more while it has something
-/// to say, and says the next pick when the cursor rests on it, until the stock runs out. A refill made
-/// after that is kept for Say something only.
+/// to say, and says the next pick when the cursor comes near enough that it watches it, until the stock
+/// runs out; never over another bubble, and only a while after the last one is gone. A refill made after
+/// that is kept for Say something only.
 /// </summary>
 internal sealed partial class ToyWindow
 {
     private const double AwayForPicks = 3 * 3600;       // seconds without input that count as being away
     private static readonly TimeSpan MinPickGap = TimeSpan.FromHours(3);    // between automatic requests on coming back
-    private const float HoverToHear = 1;                // seconds the cursor rests on it before it says a pick
+    private const double NearToHear = 0.5;              // seconds of watching the nearby cursor before it says a pick
+    private const double PickCooldown = 60;             // seconds after any bubble is gone before the next pick
     private const int MenuPicksToggle = 40;
 
     private readonly ClaudePicks _picks = new();
@@ -27,9 +29,9 @@ internal sealed partial class ToyWindow
     private bool _picksManual;                          // asked from the menu: say the first (or the failure) at once
     private bool _refillDue;                            // the stock ran out (or the option was turned on): fill it
     private bool _eagerOnArrival;                       // the request was for coming back: offer what it brings
-    private bool _picksEager;                           // offering the stock: peek at the cursor, say on hover
-    private bool _picksPending;                         // picks waiting to be heard on hover
-    private bool _hoverSpoken;                          // a pick was said during this stay of the cursor
+    private bool _picksEager;                           // offering the stock: peek at the cursor, say when it's near
+    private bool _picksPending;                         // picks waiting to be heard when the cursor comes near
+    private double _nearSince;                          // since when it could say one: the cursor watched, no bubble
 
     /// <summary>Whether the option can be offered at all: the CLI installed.</summary>
     private static bool PicksPossible => ClaudePicks.CliAvailable;
@@ -85,16 +87,19 @@ internal sealed partial class ToyWindow
     private void AskPicks() =>
         _picks.Ask(PicksUseNotes ? _quotes.Candidates(recent: 12, total: 40) : new List<(Quote, bool)>());
 
-    /// <summary>Every frame: the cursor has rested on it long enough, so it says the next pick (one per stay).</summary>
-    private void PicksHover(double t)
+    /// <summary>
+    /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a
+    /// bubble that is up (a Say something, a quote, a Claude line), and only once <see cref="PickCooldown"/>
+    /// has passed since the last one went, so nothing follows straight on from another bubble.
+    /// </summary>
+    private void PicksNear(double t)
     {
-        if (_scene.CursorStay == 0) _hoverSpoken = false;
-        if (!_picksPending || _hoverSpoken || _scene.CursorStay < HoverToHear) return;
-        if (_scene.State != ToyState.Intact || _scene.Dragging || _pressed || _scene.Dozing) return;
-        _hoverSpoken = true;
-        // A bubble already up (a quote, a Claude line) gives way at once to the one being asked for.
-        // The pick only counts as said once its bubble is actually up.
-        SayPick(t);
+        bool can = _picksPending && _bubble == null && t - _bubbleGoneAt >= PickCooldown &&
+                   _scene.WatchingCursor && !_pressed && !_scene.Dozing;
+        if (!can) { _nearSince = t; return; }
+        if (t - _nearSince < NearToHear) return;
+        _nearSince = t;
+        SayPick(t);                                     // the pick only counts as said once its bubble is up
         _picksPending = _picksEager && _picks.HasPending;
         _scene.Eager = _picksPending;
     }
