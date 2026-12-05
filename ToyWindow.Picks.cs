@@ -78,7 +78,7 @@ internal sealed partial class ToyWindow
     private void AddPicksItems(IntPtr menu)
     {
         if (!PicksPossible) return;
-        AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "Let Claude pick today's quotes");
+        AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "    Let Claude pick today's quotes");
     }
 
     private void AddPicksNow(IntPtr menu)

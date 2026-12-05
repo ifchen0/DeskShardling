@@ -233,22 +233,33 @@ internal sealed partial class ToyWindow
 
     // ------------------------------------------------------------ menu
 
-    private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10;
+    private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
+                      MenuQuotesToggle = 14;
 
-    /// <summary>The speech group of the Settings submenu: quote frequency, notes folder, Claude activity.</summary>
+    /// <summary>How often quotes came while they were on, to go back to when they are turned on again.</summary>
+    private QuoteFrequency _quotesWhenOn = QuoteFrequency.Rare;
+
+    /// <summary>
+    /// The speech group of the Settings submenu: a Quotes tick (on when ticked), and only while it is on,
+    /// what belongs to it: how often, the notes folder, Claude's picks. Then Claude activity, which is separate.
+    /// </summary>
     private void AddSpeechItems(IntPtr menu)
     {
-        (QuoteFrequency f, string label)[] options =
+        bool on = _settings.Quotes != QuoteFrequency.Off;
+        AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Quotes from my notes");
+        if (on)
         {
-            (QuoteFrequency.Off, "Quotes: off"),
-            (QuoteFrequency.Rare, "Quotes: now and then (~30 min)"),
-            (QuoteFrequency.Often, "Quotes: often (~10 min)"),
-        };
-        foreach (var (f, label) in options)
-            AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
-        string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
-        AppendMenu(menu, MF_STRING, MenuFolder, "Notes folder…" + folder);
-        AddPicksItems(menu);
+            (QuoteFrequency f, string label)[] options =
+            {
+                (QuoteFrequency.Rare, "    Now and then (~30 min)"),
+                (QuoteFrequency.Often, "    Often (~10 min)"),
+            };
+            foreach (var (f, label) in options)
+                AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
+            string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
+            AppendMenu(menu, MF_STRING, MenuFolder, "    Notes folder…" + folder);
+            AddPicksItems(menu);
+        }
         uint claude = !ClaudeHooks.Available ? MF_GRAYED : ClaudeHooks.InstalledPath() != null ? MF_CHECKED : 0;
         AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
     }
@@ -298,6 +309,16 @@ internal sealed partial class ToyWindow
             case MenuSettings:
                 if (!File.Exists(Settings.FilePath)) SaveSettings();
                 OpenSettingsFile();
+                return true;
+            case MenuQuotesToggle:
+                if (_settings.Quotes != QuoteFrequency.Off)
+                {
+                    _quotesWhenOn = _settings.Quotes;
+                    _settings.Quotes = QuoteFrequency.Off;
+                }
+                else _settings.Quotes = _quotesWhenOn;
+                SaveSettings();
+                ScheduleQuote(t, first: true);
                 return true;
             case >= MenuFrequency and < MenuFrequency + 3:
                 _settings.Quotes = (QuoteFrequency)(cmd - MenuFrequency);
