@@ -10,9 +10,10 @@ using System.Text.RegularExpressions;
 namespace DeskShardling;
 
 /// <summary>
-/// Lines for today, chosen by Claude: candidate quotes from the notes go to the Claude Code CLI with the
-/// date and a few recent events on the user's interests, and back come the quotes that fit today, each
-/// with a short remark, plus the toy's own take on a few events. Runs rarely (when the user comes back
+/// Lines for today, chosen by Claude: recent events on the user's interests (the last month) and the major
+/// news (the last week) go to the Claude Code CLI with the date and candidate quotes from the notes, and
+/// back comes mostly the toy's own take on a few events, plus at most one quote that fits today strikingly
+/// well, with a short remark. Runs rarely (when the user comes back
 /// to the computer, when the stock of picks runs out, or on request), in the background, isolated from
 /// the user's own Claude Code setup: its own working folder whose settings are the only ones loaded (so
 /// none of the user's hooks, and no CLAUDE.md), no MCP servers, no saved session; only the fetcher,
@@ -27,15 +28,18 @@ namespace DeskShardling;
 internal sealed class ClaudePicks
 {
     private const string FetchModel = "haiku", ThinkModel = "sonnet";
-    private const int MaxNotes = 5, MaxNews = 4, MaxFetched = 12, TopicsPerRound = 4;   // interests per round, besides the major news
+    // Mostly news takes: a line from the notes is what the plain quotes already say, so picks quote few.
+    private const int MaxNotes = 1, MaxNews = 5, MaxFetched = 12, TopicsPerRound = 4;   // interests per round, besides the major news
     // Searched every round, unrelated to the interests, so the news isn't always about the same things.
     private const string WorldNews = "world news", LocalNews = "local news";
-    private static readonly TimeSpan MajorWindow = TimeSpan.FromDays(3);   // the major news: only the last few days
+    // How far back news counts, for chatting about: the major news (the top headlines) only the last week,
+    // so a month's biggest story doesn't come back again and again; an interest the last month, as a niche
+    // topic may go weeks without news.
+    private static readonly TimeSpan MajorWindow = TimeSpan.FromDays(7), InterestWindow = TimeSpan.FromDays(30);
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KeepFor = TimeSpan.FromHours(12);    // older picks no longer fit "today"
     private static readonly TimeSpan ProfileAge = TimeSpan.FromDays(7);   // how often interests are re-read
     private static readonly TimeSpan ProfileRetry = TimeSpan.FromDays(1); // after a failed attempt
-    private static readonly TimeSpan MaxWindow = TimeSpan.FromDays(14), MinWindow = TimeSpan.FromDays(1);  // news search window
     private const string Budget = "0.5";                                   // USD cap per call
     private const long LogMax = 1_000_000, LogKeep = 500_000;              // bytes: past the first, trim to the second
 
@@ -195,15 +199,13 @@ internal sealed class ClaudePicks
             {
                 canFetch = true;
                 // Interests in turn, so each comes up within a few rounds, plus the major news of the day every
-                // round, whatever the interests. Each is searched for events since it was last searched.
+                // round, whatever the interests. News already commented on is left out below, so the windows
+                // can stay wide.
                 int count = profile.Interests.Count, from = history.NextTopic % count;
                 var interests = Enumerable.Range(0, Math.Min(TopicsPerRound, count)).Select(k => profile.Interests[(from + k) % count]).ToList();
                 var topics = interests.Append(WorldNews).Append(LocalNews).Select(t =>
                 {
-                    var max = IsMajor(t) ? MajorWindow : MaxWindow;
-                    var since = history.Fetched.TryGetValue(t, out var at) ? at : now - max;
-                    if (since < now - max) since = now - max;
-                    if (since > now - MinWindow) since = now - MinWindow;
+                    var since = now - (IsMajor(t) ? MajorWindow : InterestWindow);
                     return (t, since);
                 }).ToList();
                 if (Fetch(topics, now) is { } found)
@@ -214,7 +216,6 @@ internal sealed class ClaudePicks
                     lock (HistoryLock)
                     {
                         var h = LoadHistory();
-                        foreach (var (t, _) in topics) h.Fetched[t] = now;
                         SaveHistory(h with { NextTopic = (from + interests.Count) % count });
                     }
                 }
@@ -259,9 +260,10 @@ internal sealed class ClaudePicks
                             .Select(x => x.since).ToList();
         var since = matched.Count > 0 ? matched.Min() : topics.Min(x => x.since);
         return date < since.Date;
-
-        static string Head(string topic) => topic.Split(':')[0].Trim();
     }
+
+    /// <summary>A topic without what follows a colon ("local news: the top headlines in ..." → "local news").</summary>
+    private static string Head(string topic) => topic.Split(':')[0].Trim();
 
     /// <summary>A recent event as the fetcher found it: facts only, no opinion.</summary>
     private sealed record News(string Topic, string Title, string Date, string Url, string Facts);
@@ -279,7 +281,8 @@ internal sealed class ClaudePicks
         sb.AppendLine(Now(now));
         sb.AppendLine();
         sb.AppendLine($"Search the web for notable things that happened on these topics, each since the date given, and list up to {MaxFetched} " +
-                      "of the most notable, at most two per topic. One search per topic; no follow-up searches.");
+                      "of the most notable, at most three per topic, newest first. One search per topic, and one more for a topic whose " +
+                      "first search turned up only front pages, topic pages or roundups.");
         foreach (var (t, since) in topics)
             sb.AppendLine($"- {t switch
             {
@@ -288,8 +291,9 @@ internal sealed class ClaudePicks
                 _ => t,
             }} (since {since:yyyy-MM-dd})");
         sb.AppendLine();
-        sb.AppendLine("Report facts only, as found in the sources: no opinions, nothing guessed. Skip anything from before its topic's date " +
-                      "or without a clear source.");
+        sb.AppendLine("Each item is one specific event, from an article about it: never a front page, a topic or tag page, a list of " +
+                      "headlines or a daily roundup. Report facts only, as found in the sources: no opinions, nothing guessed. Skip " +
+                      "anything from before its topic's date or without a clear source.");
         sb.AppendLine("Reply with JSON only: [{\"topic\": \"<topic as listed, the part before any colon>\", \"title\": \"<the source's headline>\", " +
                       "\"date\": \"<yyyy-mm-dd>\", \"url\": \"<source url>\", \"facts\": \"<one or two sentences of what happened>\"}]");
         string prompt = sb.ToString();
@@ -331,14 +335,15 @@ internal sealed class ClaudePicks
     private static string ThinkPrompt(IReadOnlyList<(Quote q, bool recent)> candidates, List<News> news, string about, List<Said> said, DateTime now)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("A tiny glass-cube desktop toy sits on its owner's screen and now and then says something in a speech bubble: mostly " +
-                      "lines from the owner's own notes, and now and then its own take on something that happened lately. Decide what it " +
-                      "says today. It knows its owner well: a portrait of them is at the end.");
+        sb.AppendLine("A tiny glass-cube desktop toy sits on its owner's screen and now and then says something in a speech bubble. Lines " +
+                      "from the owner's own notes it already says on its own; from you it wants mostly its own take on things that " +
+                      "happened lately, and at most a line from the notes. Decide what it says today. It knows its owner well: a portrait " +
+                      "of them is at the end.");
         sb.AppendLine();
         sb.AppendLine(Now(now));
         sb.AppendLine();
         if (candidates.Count > 0)
-            sb.AppendLine($"1. Quotes: choose up to {MaxNotes} of the candidate quotes that fit today: the season, the day of the week, the time " +
+            sb.AppendLine($"1. Quotes: choose at most {MaxNotes} of the candidate quotes, only if it fits today strikingly well: the season, the day of the week, the time " +
                           "of day, a holiday or event around this date, what the owner has been writing about lately (marked \"recent\": from " +
                           "notes edited in the last two weeks), or what the owner is up to. For each, a short remark the toy adds after the " +
                           "quote: why it fits today, or a reaction to it. At most 25 CJK characters or 50 Latin characters, in the language of " +
@@ -353,7 +358,10 @@ internal sealed class ClaudePicks
         sb.AppendLine();
         sb.AppendLine("Each reason may be used for one line only: if one line leans on the weekday, no other may, and the same for the " +
                       "season, a holiday, a news item and so on. A weak fit is worse than none: choose fewer if few fit.");
-        var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(15).ToList();
+        sb.AppendLine("The portrait is background, not material: at most one line in the whole reply may lean on any one fact from it " +
+                      "(a change of team, a hobby, a habit), and none may lean on a fact or an angle that something said lately already " +
+                      "used. Most lines should stand on the news or the quote itself.");
+        var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(30).ToList();
         if (lately.Count > 0)
             sb.AppendLine("What the toy said lately is listed below: don't repeat a remark, a joke or an angle from it. A news item that " +
                           "follows up on something it talked about may refer back to it (\"last time...\"), commenting on what is new.");
@@ -434,15 +442,15 @@ internal sealed class ClaudePicks
                 {
                     if (takes.Count == MaxNews || sayPrivate || (never.Count > 0 && Mentions(headline, never) != null)) continue;
                     var src = news[j - 1];
-                    takes.Add(new Quote($"{headline}\n{say}", src.Topic.Length > 0 ? src.Topic : "news", DateTime.Now, NewsKey(src)));
+                    takes.Add(new Quote($"{headline}\n{say}", Head(src.Topic) is { Length: > 0 } topic ? topic : "news", DateTime.Now, NewsKey(src)));
                 }
             }
-            // Notes first, a news take now and then, not all at once.
+            // News takes first, a line from the notes among them, not all at once.
             var picks = new List<Quote>();
             for (int x = 0; x < Math.Max(notes.Count, takes.Count); x++)
             {
-                if (x < notes.Count) picks.Add(notes[x]);
                 if (x < takes.Count) picks.Add(takes[x]);
+                if (x < notes.Count) picks.Add(notes[x]);
             }
             return (picks, cost, picks.Count == 0 ? "nothing picked" : null);
         }
@@ -494,13 +502,12 @@ internal sealed class ClaudePicks
     private sealed record Said(DateTime At, string Key, string Text);
 
     /// <summary>
-    /// What it said lately, where the topic rotation stands, when each topic was last searched, and when
-    /// making the profile last failed.
+    /// What it said lately, where the topic rotation stands, and when making the profile last failed.
     /// </summary>
-    private sealed record History(List<Said> Said, int NextTopic, Dictionary<string, DateTime> Fetched, DateTime ProfileFailed = default);
+    private sealed record History(List<Said> Said, int NextTopic, DateTime ProfileFailed = default);
 
     private static readonly TimeSpan SaidKeep = TimeSpan.FromDays(30);     // said things sit out this long
-    private static readonly TimeSpan SaidContext = TimeSpan.FromDays(14);  // and are shown to the thinker this long
+    private static readonly TimeSpan SaidContext = TimeSpan.FromDays(30);  // and are shown to the thinker this long (the news window)
     private static readonly object HistoryLock = new();
     private static string HistoryPath => Path.Combine(Folder, "history.json");
 
@@ -510,8 +517,7 @@ internal sealed class ClaudePicks
         {
             var h = Load<History>(HistoryPath);
             var cutoff = DateTime.Now - SaidKeep;
-            var fetched = (h?.Fetched ?? new()).Where(kv => kv.Value > cutoff).ToDictionary(kv => kv.Key, kv => kv.Value);
-            return new History(h?.Said?.Where(s => s.At > cutoff && s.Key != null).ToList() ?? new(), h?.NextTopic ?? 0, fetched,
+            return new History(h?.Said?.Where(s => s.At > cutoff && s.Key != null).ToList() ?? new(), h?.NextTopic ?? 0,
                                h?.ProfileFailed ?? default);
         }
     }
