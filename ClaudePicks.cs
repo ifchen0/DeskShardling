@@ -12,15 +12,17 @@ namespace DeskShardling;
 /// <summary>
 /// Lines for today, chosen by Claude: candidate quotes from the notes go to the Claude Code CLI with the
 /// date and a few recent events on the user's interests, and back come the quotes that fit today, each
-/// with a short remark, plus the toy's own take on an event or two. Runs rarely (when the user comes back to the
-/// computer, or on request), in the background, isolated from the user's own Claude Code setup: its own
-/// working folder, no user settings (so none of the user's hooks), no CLAUDE.md, no MCP servers, no saved
-/// session; only the fetcher, which knows nothing about the user, may search the web.
+/// with a short remark, plus the toy's own take on an event or two. Runs rarely (when the user comes back
+/// to the computer, or on request), in the background, isolated from the user's own Claude Code setup:
+/// its own working folder whose settings are the only ones loaded (so none of the user's hooks, and no
+/// CLAUDE.md), no MCP servers, no saved session; only the fetcher, which knows nothing about the user,
+/// may search the web.
 ///
 /// The interests come from the user's Claude memory (global CLAUDE.md and the projects' MEMORY.md
 /// indexes), boiled down about once a week to public topics plus a list of private terms (employer,
 /// customers, codenames, people). Every web search passes through a hook in this folder's own settings
-/// (<c>DeskShardling.exe --guard</c>) that blocks a query containing any private term and logs the rest.
+/// (<c>DeskShardling.exe --guard</c>) that blocks a query containing any private term and logs the rest;
+/// it blocks too when anything about the check goes wrong.
 /// </summary>
 internal sealed class ClaudePicks
 {
@@ -29,16 +31,20 @@ internal sealed class ClaudePicks
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KeepFor = TimeSpan.FromHours(12);    // older picks no longer fit "today"
     private static readonly TimeSpan ProfileAge = TimeSpan.FromDays(7);   // how often interests are re-read
+    private static readonly TimeSpan ProfileRetry = TimeSpan.FromDays(1); // after a failed attempt
+    private static readonly TimeSpan MaxWindow = TimeSpan.FromDays(14), MinWindow = TimeSpan.FromDays(1);  // news search window
     private const string Budget = "0.5";                                   // USD cap per call
+    private const long LogMax = 1_000_000, LogKeep = 500_000;              // bytes: past the first, trim to the second
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskShardling", "claude");
     private static string StatePath => Path.Combine(Folder, "picks.json");
     private static string ProfilePath => Path.Combine(Folder, "profile.json");
     private static string LogPath => Path.Combine(Folder, "log.txt");
-    private static string GuardSettingsPath => Path.Combine(Folder, ".claude", "settings.json");
+    private static string SettingsPath => Path.Combine(Folder, ".claude", "settings.json");
 
-    private sealed record State(DateTime Asked, List<Quote> Picks);
+    /// <summary>Picks from the last request that brought any (<see cref="Asked"/>), and when one was last tried.</summary>
+    private sealed record State(DateTime Asked, List<Quote> Picks, DateTime Tried = default);
 
     /// <summary>
     /// Public topics to look for news on, terms that must never leave in a search, and a short portrait of
@@ -58,7 +64,8 @@ internal sealed class ClaudePicks
         if (DateTime.Now - _state.Asked > KeepFor) _state = _state with { Picks = new() };
     }
 
-    public DateTime LastAsked { get { lock (_lock) return _state.Asked; } }
+    /// <summary>When a request was last started, whether or not it brought anything.</summary>
+    public DateTime LastTried { get { lock (_lock) return _state.Tried; } }
 
     public bool Asking => _task is { IsCompleted: false };
 
@@ -67,13 +74,18 @@ internal sealed class ClaudePicks
     {
         if (Asking || candidates.Count == 0) return;
         var now = DateTime.Now;
-        lock (_lock) _state = _state with { Asked = now };
+        lock (_lock)
+        {
+            _state = _state with { Tried = now };
+            Save(StatePath, _state);
+        }
         _task = Task.Run(() =>
         {
             var (picks, error) = Run(candidates, now);
             lock (_lock)
             {
-                if (picks != null) _state = new State(now, picks);
+                // A failed request leaves the earlier picks as they were, still aging from when they came.
+                if (picks != null) _state = new State(now, picks, now);
                 _error = error;
                 _arrived = true;
                 Save(StatePath, _state);
@@ -93,23 +105,25 @@ internal sealed class ClaudePicks
     }
 
     /// <summary>Picks still to be said.</summary>
-    public bool HasPending
+    public bool HasPending => Peek() != null;
+
+    /// <summary>The next pick to say, left in place until <see cref="Commit"/>; null if none.</summary>
+    public Quote? Peek()
     {
-        get { lock (_lock) return _state.Picks.Count > 0 && DateTime.Now - _state.Asked <= KeepFor; }
+        lock (_lock)
+            return _state.Picks.Count == 0 || DateTime.Now - _state.Asked > KeepFor ? null : _state.Picks[0];
     }
 
-    /// <summary>The next unshown pick, or null.</summary>
-    public Quote? Next()
+    /// <summary><paramref name="q"/> (from <see cref="Peek"/>) was shown: drop it and remember it was said.</summary>
+    public void Commit(Quote q)
     {
         lock (_lock)
         {
-            if (_state.Picks.Count == 0 || DateTime.Now - _state.Asked > KeepFor) return null;
-            var q = _state.Picks[0];
+            if (_state.Picks.Count == 0 || !ReferenceEquals(_state.Picks[0], q)) return;
             _state.Picks.RemoveAt(0);
             Save(StatePath, _state);
-            RecordSaid(q);
-            return q;
         }
+        RecordSaid(q);
     }
 
     // ------------------------------------------------------------ the request
@@ -118,14 +132,16 @@ internal sealed class ClaudePicks
     /// One synchronous round: the picks, or null and why not. Information only flows inward: a cheap
     /// fetcher with no memory searches the public interests for recent events; then a smarter model that
     /// knows the owner (their Claude memory) but has no tools picks today's quotes and comments on the
-    /// news. Nothing that knows anything private can reach the web. Without a profile (no Claude memory to
-    /// read, or that step failed) there is no news.
+    /// news. Nothing that knows anything private can reach the web. Without a usable profile (no Claude
+    /// memory to read, or that step failed) there is no news.
     /// </summary>
     public static (List<Quote>? picks, string? error) Run(IReadOnlyList<(Quote q, bool recent)> candidates, DateTime now)
     {
         try
         {
-            Directory.CreateDirectory(Folder);
+            // The folder's settings keep the user's CLAUDE.md out of every call: no call without them.
+            if (!WriteSettings()) return Fail("couldn't write the settings for the Claude calls");
+
             var history = LoadHistory();
             var saidKeys = history.Said.Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // Quotes said lately sit out for a while.
@@ -133,20 +149,23 @@ internal sealed class ClaudePicks
 
             var news = new List<News>();
             var profile = EnsureProfile(now);
-            if (profile is { Interests.Count: > 0 } interests && WriteGuardSettings())
+            if (profile is { Interests.Count: > 0, Never.Count: > 0 })
             {
-                // Topics in turn, so each comes up within a few rounds; events since the last search only.
-                int count = interests.Interests.Count, from = history.NextTopic % count;
-                var topics = Enumerable.Range(0, Math.Min(TopicsPerRound, count)).Select(k => interests.Interests[(from + k) % count]).ToList();
-                var since = history.LastFetched is { } last && now - last < TimeSpan.FromDays(14)
-                    ? (last < now.AddDays(-1) ? last : now.AddDays(-1)) : now.AddDays(-14);
-                news = Fetch(topics, since, now)
-                    .Where(n => !saidKeys.Contains(NewsKey(n)))                 // already commented on
-                    .ToList();
-                lock (HistoryLock)
+                // Topics in turn, so each comes up within a few rounds; for each, events since it was last searched.
+                int count = profile.Interests.Count, from = history.NextTopic % count;
+                var topics = Enumerable.Range(0, Math.Min(TopicsPerRound, count)).Select(k => profile.Interests[(from + k) % count]).ToList();
+                var since = topics.Select(t => history.Fetched.TryGetValue(t, out var at) ? at : now - MaxWindow).Min();
+                if (since < now - MaxWindow) since = now - MaxWindow;
+                if (since > now - MinWindow) since = now - MinWindow;
+                if (Fetch(topics, since, now) is { } found)
                 {
-                    var h = LoadHistory();
-                    SaveHistory(h with { LastFetched = now, NextTopic = (from + topics.Count) % count });
+                    news = found.Where(n => !saidKeys.Contains(NewsKey(n))).ToList();   // already commented on
+                    lock (HistoryLock)
+                    {
+                        var h = LoadHistory();
+                        foreach (var t in topics) h.Fetched[t] = now;
+                        SaveHistory(h with { NextTopic = (from + topics.Count) % count });
+                    }
                 }
             }
 
@@ -161,8 +180,13 @@ internal sealed class ClaudePicks
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Log("picks  failed: " + e.Message, null, null);
-            return (null, e.Message);
+            return Fail(e.Message);
+        }
+
+        static (List<Quote>?, string?) Fail(string why)
+        {
+            Log("picks  failed: " + why, null, null);
+            return (null, why);
         }
     }
 
@@ -172,8 +196,11 @@ internal sealed class ClaudePicks
     private static string Now(DateTime now) =>
         $"Now: {now.ToString("dddd yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} local time; region: {RegionName()}.";
 
-    /// <summary>The fetcher: recent events on the interests, from the cheap model with WebSearch and nothing else.</summary>
-    private static List<News> Fetch(List<string> interests, DateTime since, DateTime now)
+    /// <summary>
+    /// The fetcher: recent events on the interests, from the cheap model with WebSearch and nothing else.
+    /// Null when the call failed (an empty list is a search that found nothing).
+    /// </summary>
+    private static List<News>? Fetch(List<string> interests, DateTime since, DateTime now)
     {
         var sb = new StringBuilder();
         sb.AppendLine(Now(now));
@@ -189,7 +216,7 @@ internal sealed class ClaudePicks
         string prompt = sb.ToString();
 
         var (output, error) = Invoke(prompt, "WebSearch", FetchModel);
-        var list = new List<News>();
+        List<News>? list = null;
         string? cost = null;
         if (output != null)
         {
@@ -203,6 +230,7 @@ internal sealed class ClaudePicks
                     if (a >= 0 && b > a)
                     {
                         using var arr = JsonDocument.Parse(text[a..(b + 1)]);
+                        list = new();
                         foreach (var o in arr.RootElement.EnumerateArray())
                         {
                             if (o.ValueKind != JsonValueKind.Object) continue;
@@ -213,11 +241,11 @@ internal sealed class ClaudePicks
                     }
                     else error = "no JSON array in the reply";
                 }
-                catch (JsonException e) { error = "unreadable reply: " + e.Message; }
+                catch (Exception e) when (e is JsonException or InvalidOperationException) { list = null; error = "unreadable reply: " + e.Message; }
             }
         }
-        Log($"fetch  cost {cost ?? "?"} USD  {error ?? $"{list.Count} items"}", prompt,
-            list.Count > 0 ? string.Join("\n", list.Select(n => $"[{n.Topic}] {n.Date} {n.Title} | {n.Facts} | {n.Url}")) : output);
+        Log($"fetch  cost {cost ?? "?"} USD  {error ?? $"{list?.Count ?? 0} items"}", prompt,
+            list is { Count: > 0 } ? string.Join("\n", list.Select(n => $"[{n.Topic}] {n.Date} {n.Title} | {n.Facts} | {n.Url}")) : output);
         return list;
     }
 
@@ -246,10 +274,8 @@ internal sealed class ClaudePicks
                       "season, a holiday, a news item and so on. A weak fit is worse than none: choose fewer if few fit.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(15).ToList();
         if (lately.Count > 0)
-        {
-            sb.AppendLine("What the toy said lately is listed below: don't repeat a remark or a joke from it. A news item that follows up on " +
-                          "something it talked about may refer back to it (\"last time...\"), commenting on what is new.");
-        }
+            sb.AppendLine("What the toy said lately is listed below: don't repeat a remark, a joke or an angle from it. A news item that " +
+                          "follows up on something it talked about may refer back to it (\"last time...\"), commenting on what is new.");
         sb.AppendLine("Others may see the screen: never name the owner's employer, customers, projects, codenames or colleagues in what " +
                       "the toy says (quoting a candidate as it is is fine).");
         sb.AppendLine("Chinese means Traditional Chinese as written in Taiwan. Dry and light, not cheesy; no emoji, no greetings; don't " +
@@ -276,55 +302,14 @@ internal sealed class ClaudePicks
             sb.AppendLine("Said lately:");
             foreach (var s in lately) sb.AppendLine($"- {s.At:MM-dd} {s.Text.Replace('\n', ' ')}");
         }
-        sb.AppendLine();
         if (about.Length > 0)
         {
+            sb.AppendLine();
             sb.AppendLine("About the owner (background only):");
             sb.AppendLine(about);
         }
         return sb.ToString();
     }
-
-    // ------------------------------------------------------------ what was said
-
-    /// <summary>Something the toy said: the quote's original text or the news URL as the key, and the whole bubble.</summary>
-    private sealed record Said(DateTime At, string Key, string Text);
-
-    /// <summary>What it said lately, where the topic rotation stands, and when it last searched.</summary>
-    private sealed record History(List<Said> Said, int NextTopic, DateTime? LastFetched);
-
-    private static readonly TimeSpan SaidKeep = TimeSpan.FromDays(30);     // said things sit out this long
-    private static readonly TimeSpan SaidContext = TimeSpan.FromDays(14);  // and are shown to the thinker this long
-    private static readonly object HistoryLock = new();
-    private static string HistoryPath => Path.Combine(Folder, "history.json");
-
-    private static History LoadHistory()
-    {
-        lock (HistoryLock)
-        {
-            var h = Load<History>(HistoryPath);
-            var cutoff = DateTime.Now - SaidKeep;
-            return new History(h?.Said?.Where(s => s.At > cutoff && s.Key != null).ToList() ?? new(), h?.NextTopic ?? 0, h?.LastFetched);
-        }
-    }
-
-    private static void SaveHistory(History h)
-    {
-        lock (HistoryLock) Save(HistoryPath, h);
-    }
-
-    private static void RecordSaid(Quote q)
-    {
-        if (q.Key == null) return;
-        lock (HistoryLock)
-        {
-            var h = LoadHistory();
-            h.Said.Add(new Said(DateTime.Now, q.Key, q.Text));
-            SaveHistory(h);
-        }
-    }
-
-    private static string NewsKey(News n) => n.Url.Length > 0 ? n.Url.TrimEnd('/') : n.Title;
 
     private static string RegionName()
     {
@@ -385,13 +370,64 @@ internal sealed class ClaudePicks
         return s.Length > max ? s[..(max - 1)] + "…" : s;
     }
 
+    // ------------------------------------------------------------ what was said
+
+    /// <summary>Something the toy said: the quote's original text or the news URL as the key, and the whole bubble.</summary>
+    private sealed record Said(DateTime At, string Key, string Text);
+
+    /// <summary>
+    /// What it said lately, where the topic rotation stands, when each topic was last searched, and when
+    /// making the profile last failed.
+    /// </summary>
+    private sealed record History(List<Said> Said, int NextTopic, Dictionary<string, DateTime> Fetched, DateTime ProfileFailed = default);
+
+    private static readonly TimeSpan SaidKeep = TimeSpan.FromDays(30);     // said things sit out this long
+    private static readonly TimeSpan SaidContext = TimeSpan.FromDays(14);  // and are shown to the thinker this long
+    private static readonly object HistoryLock = new();
+    private static string HistoryPath => Path.Combine(Folder, "history.json");
+
+    private static History LoadHistory()
+    {
+        lock (HistoryLock)
+        {
+            var h = Load<History>(HistoryPath);
+            var cutoff = DateTime.Now - SaidKeep;
+            var fetched = (h?.Fetched ?? new()).Where(kv => kv.Value > cutoff).ToDictionary(kv => kv.Key, kv => kv.Value);
+            return new History(h?.Said?.Where(s => s.At > cutoff && s.Key != null).ToList() ?? new(), h?.NextTopic ?? 0, fetched,
+                               h?.ProfileFailed ?? default);
+        }
+    }
+
+    private static void SaveHistory(History h)
+    {
+        lock (HistoryLock) Save(HistoryPath, h);
+    }
+
+    private static void RecordSaid(Quote q)
+    {
+        if (q.Key == null) return;
+        lock (HistoryLock)
+        {
+            var h = LoadHistory();
+            h.Said.Add(new Said(DateTime.Now, q.Key, q.Text));
+            SaveHistory(h);
+        }
+    }
+
+    private static string NewsKey(News n) => n.Url.Length > 0 ? n.Url.TrimEnd('/') : n.Title;
+
     // ------------------------------------------------------------ interests and private terms
 
-    /// <summary>The profile, re-read from the user's Claude memory when it is a week old; null if there is none.</summary>
+    /// <summary>
+    /// The profile, re-read from the user's Claude memory when it is a week old (a failed attempt waits a
+    /// day before the next); the old one meanwhile, or null if there is none. A profile is only kept with
+    /// interests and private terms both present: with no private terms there is nothing to guard with.
+    /// </summary>
     private static Profile? EnsureProfile(DateTime now)
     {
-        var old = Load<Profile>(ProfilePath);
-        if (old is { Interests: not null, Never: not null, About.Length: > 0 } && now - old.Made < ProfileAge) return old;
+        var old = Load<Profile>(ProfilePath) is { Interests: not null, Never.Count: > 0 } p ? p : null;
+        if (old != null && now - old.Made < ProfileAge) return old;
+        if (now - LoadHistory().ProfileFailed < ProfileRetry) return old;
 
         string memory = ReadMemory();
         if (memory.Length == 0) return old;
@@ -422,17 +458,24 @@ internal sealed class ClaudePicks
                     {
                         var never = Strings(o["never"]);
                         // The interests are what reaches the web: none may carry a private term.
-                        made = new Profile(now, Strings(o["interests"]).Where(i => Mentions(i, never) == null).ToList(), never,
-                                           ((string?)(o["about"] as JsonValue))?.Trim() ?? "");
+                        var interests = Strings(o["interests"]).Where(i => Mentions(i, never) == null).ToList();
+                        string about = o["about"] is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : "";
+                        if (never.Count == 0) error = "no private terms in the reply";
+                        else if (interests.Count == 0) error = "no usable interests in the reply";
+                        else made = new Profile(now, interests, never, about);
                     }
                     else error = "no JSON object in the reply";
                 }
-                catch (JsonException e) { error = "unreadable reply: " + e.Message; }
+                catch (Exception e) when (e is JsonException or InvalidOperationException) { error = "unreadable reply: " + e.Message; }
             }
         }
         Log($"profile  cost {cost ?? "?"} USD  {error ?? "ok"}", null,
             made != null ? $"interests: {string.Join(" | ", made.Interests)}\nnever: {string.Join(" | ", made.Never)}\nabout: {made.About}" : output);
-        if (made == null) return old;
+        if (made == null)
+        {
+            lock (HistoryLock) SaveHistory(LoadHistory() with { ProfileFailed = now });
+            return old;
+        }
         Save(ProfilePath, made);
         return made;
     }
@@ -468,14 +511,15 @@ internal sealed class ClaudePicks
     }
 
     /// <summary>
-    /// This folder's own Claude Code settings: a PreToolUse hook on web searches running this exe with
-    /// --guard. False if it couldn't be written (then nothing is searched).
+    /// This folder's own Claude Code settings, the only ones the calls load: every CLAUDE.md excluded, and a
+    /// PreToolUse hook on web searches running this exe with --guard. False if they couldn't be written.
     /// </summary>
-    private static bool WriteGuardSettings()
+    private static bool WriteSettings()
     {
         if (Environment.ProcessPath is not { } exe) return false;
         var root = new JsonObject
         {
+            ["claudeMdExcludes"] = new JsonArray("**/CLAUDE.md"),
             ["hooks"] = new JsonObject
             {
                 ["PreToolUse"] = new JsonArray(new JsonObject
@@ -493,37 +537,42 @@ internal sealed class ClaudePicks
         };
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(GuardSettingsPath)!);
-            File.WriteAllText(GuardSettingsPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>
-    /// Run by the hook before each web search (<c>--guard</c>): exit 2 (blocked, the reason on stderr) when
-    /// the query or URL holds a private term, or when there is no list to check against; log it either way.
+    /// Run by the hook before each web search (<c>--guard</c>): exit 0 only when the query is readable,
+    /// there is a list of private terms and none is in it. Anything else exits 2 (Claude Code then blocks
+    /// the search; any other exit code would let it through). Logged either way.
     /// </summary>
     public static int Guard()
     {
-        string input;
-        try { input = Console.In.ReadToEnd(); }
-        catch (IOException) { return 2; }
         string query = "";
+        bool blocked = true;
         try
         {
-            if (JsonNode.Parse(input)?["tool_input"] is JsonObject ti)
-                query = (string?)ti["query"] ?? (string?)ti["url"] ?? ti.ToJsonString();
+            if (JsonNode.Parse(Console.In.ReadToEnd()) is JsonObject root && root["tool_input"] is JsonObject ti)
+                query = Text(ti["query"]) ?? Text(ti["url"]) ?? "";
+            var never = Load<Profile>(ProfilePath)?.Never;
+            blocked = query.Length == 0 || never is not { Count: > 0 } || Mentions(query, never) != null;
         }
-        catch (JsonException) { }
+        catch (Exception)
+        {
+            blocked = true;                             // whatever went wrong: never let it through unchecked
+        }
+        try
+        {
+            Log($"search {(blocked ? "BLOCKED" : "ok")}: {query}", null, null);
+            if (blocked) Console.Error.WriteLine("Blocked: this search would reveal private information. Search only for public topics.");
+        }
+        catch (Exception) { }
+        return blocked ? 2 : 0;
 
-        var never = Load<Profile>(ProfilePath)?.Never;
-        string? hit = never == null ? null : Mentions(query, never);
-        bool blocked = never == null || hit != null || query.Length == 0;
-        Log($"search {(blocked ? "BLOCKED" : "ok")}: {query}", null, null);
-        if (!blocked) return 0;
-        Console.Error.WriteLine("Blocked: this search would reveal private information. Search only for public topics.");
-        return 2;
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : null;
     }
 
     /// <summary>
@@ -537,10 +586,33 @@ internal sealed class ClaudePicks
 
     // ------------------------------------------------------------ the CLI
 
+    private static readonly Lazy<string?> Cli = new(FindCli);
+
+    /// <summary>Whether the Claude Code CLI is on the PATH.</summary>
+    public static bool CliAvailable => Cli.Value != null;
+
+    /// <summary>claude.exe (native install) or, failing that, claude.cmd (npm) on the PATH.</summary>
+    private static string? FindCli()
+    {
+        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var name in new[] { "claude.exe", "claude.cmd" })
+            foreach (var dir in dirs)
+            {
+                try
+                {
+                    var path = Path.Combine(dir.Trim('"'), name);
+                    if (File.Exists(path)) return path;
+                }
+                catch (ArgumentException) { }
+            }
+        return null;
+    }
+
     /// <summary>Run the CLI with the prompt on stdin and only <paramref name="tools"/>; its JSON output, or why there is none.</summary>
     private static (string? output, string? error) Invoke(string prompt, string tools, string model)
     {
-        var psi = new ProcessStartInfo("claude")
+        if (Cli.Value is not { } cli) return (null, "Claude Code's CLI is not on the PATH");
+        var psi = new ProcessStartInfo(cli)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -552,14 +624,13 @@ internal sealed class ClaudePicks
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = Folder,
         };
+        // Plain arguments only (an npm install runs through a .cmd, which cmd.exe parses again).
         var args = new List<string>
         {
             "-p", "--output-format", "json", "--model", model, "--max-budget-usd", Budget,
             "--system-prompt", "You help a desktop toy decide what to say. Follow the requested output format exactly.",
-            // Only this folder's settings (the guard hook): the user's own hooks, which would report this call, are not loaded.
+            // Only this folder's settings (WriteSettings): not the user's, whose hooks would report this call.
             "--setting-sources", "project",
-            // Nor any CLAUDE.md: they are the user's instructions for their own work, not for this.
-            "--settings", "{\"claudeMdExcludes\":[\"**/CLAUDE.md\"]}",
             "--no-session-persistence", "--strict-mcp-config", "--tools", tools,
         };
         if (tools.Length > 0) args.AddRange(new[] { "--allowedTools", tools });
@@ -587,6 +658,7 @@ internal sealed class ClaudePicks
         {
             using var env = JsonDocument.Parse(output);
             var root = env.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return (null, null, "unexpected output");
             string? cost = root.TryGetProperty("total_cost_usd", out var c) ? c.ToString() : null;
             string text = root.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() ?? "" : "";
             if (root.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True)
@@ -613,7 +685,7 @@ internal sealed class ClaudePicks
         {
             if (File.Exists(path)) return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { }
         return null;
     }
 
@@ -627,7 +699,12 @@ internal sealed class ClaudePicks
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>Append to the log: a header line, then the prompt and the outcome when given.</summary>
+    private static readonly object LogLock = new();
+
+    /// <summary>
+    /// Append to the log: a header line, then the prompt and the outcome when given. Past about 1 MB (a
+    /// couple of weeks of rounds) the oldest entries go, down to about half that.
+    /// </summary>
     private static void Log(string header, string? prompt, string? outcome)
     {
         var sb = new StringBuilder();
@@ -636,8 +713,17 @@ internal sealed class ClaudePicks
         if (outcome != null) sb.AppendLine("-----").AppendLine(outcome);
         try
         {
-            Directory.CreateDirectory(Folder);
-            File.AppendAllText(LogPath, sb.ToString());
+            lock (LogLock)
+            {
+                Directory.CreateDirectory(Folder);
+                File.AppendAllText(LogPath, sb.ToString());
+                if (new FileInfo(LogPath).Length > LogMax)
+                {
+                    string all = File.ReadAllText(LogPath);
+                    int cut = all.IndexOf("\n===== ", Math.Max(0, all.Length - (int)LogKeep), StringComparison.Ordinal);
+                    if (cut >= 0) File.WriteAllText(LogPath, all[(cut + 1)..]);
+                }
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

@@ -3,10 +3,12 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Today's lines picked by Claude (<see cref="ClaudePicks"/>): asked for when the user starts using the
-/// computer (the toy starting, or input after a long absence) or from the menu. Picks are never pushed:
-/// coming back is when the user is busiest, and a timed bubble is easily missed. Instead the toy peeks at
-/// the cursor more while it has something to say, and says the next pick when the cursor rests on it.
+/// Today's lines picked by Claude (<see cref="ClaudePicks"/>), a part of the quotes: only with quotes on,
+/// a notes folder chosen and Claude Code's CLI installed; otherwise its menu items are hidden. Asked for
+/// when the user starts using the computer (the toy starting, or input after a long absence) or from the
+/// menu. Picks are never pushed: coming back is when the user is busiest, and a timed bubble is easily
+/// missed. Instead the toy peeks at the cursor more while it has something to say, and says the next
+/// pick when the cursor rests on it.
 /// </summary>
 internal sealed partial class ToyWindow
 {
@@ -21,29 +23,30 @@ internal sealed partial class ToyWindow
     private bool _picksPending;                         // picks waiting to be heard
     private bool _hoverSpoken;                          // a pick was said during this stay of the cursor
 
-    private bool PicksEnabled => _settings.ClaudePicks && ClaudeHooks.Available && _settings.NotesFolder != null;
+    /// <summary>Whether the option can be offered at all: quotes on, a notes folder, the CLI installed.</summary>
+    private bool PicksPossible =>
+        _settings.Quotes != QuoteFrequency.Off && _settings.NotesFolder != null && ClaudePicks.CliAvailable;
+
+    private bool PicksEnabled => _settings.ClaudePicks && PicksPossible;
 
     /// <summary>About once a second, from <see cref="QuotesTick"/>.</summary>
     private void PicksTick(double t)
     {
-        if (_picks.TakeArrival() is { } arrival)
+        if (_picks.TakeArrival() is { } arrival && _picksManual)
         {
-            if (_picksManual)
-            {
-                _picksManual = false;
-                if (arrival.ok) SayNow(t);
-                else ShowQuote(new Quote($"Claude didn't pick anything ({arrival.error}).", "DeskShardling"), t);
-            }
+            _picksManual = false;
+            if (!arrival.ok) ShowQuote(new Quote($"Claude didn't pick anything ({arrival.error}).", "DeskShardling"), t);
+            else if (_picks.Peek() is { } q && ShowQuote(q, t)) _picks.Commit(q);
         }
-        _picksPending = _settings.ClaudePicks && _picks.HasPending;
+        _picksPending = PicksEnabled && _picks.HasPending;
         _scene.Eager = _picksPending;
 
-        if (!PicksEnabled || _settings.Quotes == QuoteFrequency.Off || _lastInputTick == 0) return;
+        if (!PicksEnabled || _lastInputTick == 0) return;
         double idle = UserInput.SecondsSince(_lastInputTick);
         if (idle > AwayForPicks) _picksDue = true;
         if (!_picksDue || idle > 30 || _quotes.Count == 0 || _quotes.Scanning || _picks.Asking) return;
         _picksDue = false;
-        if (DateTime.Now - _picks.LastAsked >= MinPickGap) AskPicks();
+        if (DateTime.Now - _picks.LastTried >= MinPickGap) AskPicks();
     }
 
     private void AskPicks() => _picks.Ask(_quotes.Candidates(recent: 12, total: 40));
@@ -54,21 +57,28 @@ internal sealed partial class ToyWindow
         if (_scene.CursorStay == 0) _hoverSpoken = false;
         if (!_picksPending || _hoverSpoken || _scene.CursorStay < HoverToHear) return;
         if (_scene.State != ToyState.Intact || _scene.Dragging || _pressed || _scene.Dozing) return;
-        // A bubble already up (a quote, a Claude line) gives way at once to the one being asked for.
-        if (_picks.Next() is not { } q) return;
         _hoverSpoken = true;
-        ShowQuote(q, t);
+        // A bubble already up (a quote, a Claude line) gives way at once to the one being asked for.
+        // The pick only counts as said once its bubble is actually up.
+        if (_picks.Peek() is { } q && ShowQuote(q, t)) _picks.Commit(q);
         _picksPending = _picks.HasPending;
         _scene.Eager = _picksPending;
     }
 
-    /// <summary>"Say something": one of today's picks if any are waiting, else a random quote.</summary>
-    private Quote? NextQuote() => (_settings.ClaudePicks ? _picks.Next() : null) ?? _quotes.Next();
+    /// <summary>"Say something": one of today's picks if any are waiting, else a random quote. False if nothing was shown.</summary>
+    private bool SayPick(double t)
+    {
+        if (!PicksEnabled || _picks.Peek() is not { } q) return false;
+        if (!ShowQuote(q, t)) return false;
+        _picks.Commit(q);
+        return true;
+    }
 
+    /// <summary>In the speech group, under the quote settings it belongs to; hidden when it can't be used.</summary>
     private void AddPicksItems(IntPtr menu)
     {
-        uint grayed = ClaudeHooks.Available ? 0 : MF_GRAYED;
-        AppendMenu(menu, MF_STRING | grayed | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "Let Claude pick today's quotes");
+        if (!PicksPossible) return;
+        AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "Let Claude pick today's quotes");
     }
 
     private void AddPicksNow(IntPtr menu)

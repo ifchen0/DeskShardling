@@ -110,7 +110,8 @@ internal sealed partial class ToyWindow
     /// <summary>"Say something" from the menu: a quote right away, or a hint about why there is none.</summary>
     private void SayNow(double t)
     {
-        var q = NextQuote() ?? new Quote(
+        if (SayPick(t)) return;
+        var q = _quotes.Next() ?? new Quote(
             _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
             : _quotes.Scanning ? "Still reading your notes…"
             : "Found nothing to quote in that folder (.md and .txt files).",
@@ -118,11 +119,12 @@ internal sealed partial class ToyWindow
         ShowQuote(q, t);
     }
 
-    private void ShowQuote(Quote q, double t)
+    /// <summary>Put <paramref name="q"/> up in a bubble; false if it couldn't be shown (no graphics right now).</summary>
+    private bool ShowQuote(Quote q, double t)
     {
-        if (_gfx == null) return;
+        if (_gfx == null) return false;
         try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor); }
-        catch (SharpGenException) { return; }
+        catch (SharpGenException) { return false; }
         _scene.Speak();                                 // a little hop as it starts talking
         _bubble = q;
         _bubbleClosing = false;
@@ -134,6 +136,7 @@ internal sealed partial class ToyWindow
         // Then long enough to read: longer lines stay longer.
         _bubbleEnd = _revealEnd + Math.Clamp(3 + 0.1 * _bubbleLen, 4, 12);
         _bubblePlaced = (new(float.NaN), -1, -1);
+        return true;
     }
 
     private void DismissBubble(double t)

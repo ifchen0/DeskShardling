@@ -6,10 +6,10 @@ namespace DeskShardling;
 
 /// <summary>
 /// A line to show: the text (a term and its meaning may span two lines), where it came from, and when
-/// that note was last edited (default when unknown). Claude's picks also carry a key (the quote's own text,
-/// or the news item's URL) so what was said can be told apart from what comes next.
+/// that note was last edited (default when unknown) and its path. Claude's picks also carry a key (the
+/// quote's own text, or the news item's URL) so what was said can be told apart from what comes next.
 /// </summary>
-public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null);
+public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null);
 
 /// <summary>
 /// Short quotable lines pulled from a folder of Markdown / text notes, in any layout:
@@ -99,7 +99,7 @@ public sealed partial class NoteQuotes
         var all = Volatile.Read(ref _quotes);
         var cutoff = DateTime.Now.AddDays(-14);
         var fresh = all.Where(q => q.Edited >= cutoff).OrderBy(_ => _rng.Next()).ToList();
-        var chosen = fresh.GroupBy(q => q.Edited).Select(g => g.First()).Take(recent).ToList();
+        var chosen = fresh.GroupBy(q => q.Note ?? q.Source).Select(g => g.First()).Take(recent).ToList();
         foreach (var q in fresh)
         {
             if (chosen.Count >= recent) break;
@@ -143,7 +143,9 @@ public sealed partial class NoteQuotes
             {
                 if (new FileInfo(path).Length > MaxFileBytes) continue;
                 // UTF-8 by default; a byte order mark switches to UTF-16 / UTF-32.
+                int first = list.Count;
                 Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), File.GetLastWriteTime(path), markdown: ext != ".txt", list);
+                for (int i = first; i < list.Count; i++) list[i] = list[i] with { Note = path };
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
