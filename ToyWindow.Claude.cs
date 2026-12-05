@@ -23,8 +23,6 @@ internal sealed partial class ToyWindow
     private const double SeenReuse = 1;                 // seconds an "is it on screen" answer is reused
     private const float SeenShare = 0.5f;               // a window this much uncovered counts as seen
     private const double RelayQuiet = 60;               // seconds after the last line before idle tricks resume
-    // A main session silent this long counts as done: an interrupted turn or a closed session never sends Stop.
-    private const double BusyTimeout = 600;
 
     /// <summary>Apps Claude Code runs in: while one of their windows is in view, the main session's steps are on screen.</summary>
     private static readonly HashSet<string> ClaudeHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -42,7 +40,6 @@ internal sealed partial class ToyWindow
     private (string desc, string type)? _agentLaunch;   // the last Agent call, named before its SubagentStart
     private readonly Dictionary<string, string> _agentNames = new();
     private readonly Dictionary<string, double> _turnStart = new();
-    private readonly Dictionary<string, double> _busy = new();  // main sessions at work, and when each was last heard from
     private (string project, double at, bool seen) _seenCache = ("", double.NegativeInfinity, false);
 
     private void InitClaude()
@@ -79,9 +76,6 @@ internal sealed partial class ToyWindow
         }
 
         _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
-        foreach (var (session, heard) in _busy)
-            if (t - heard > BusyTimeout) { _busy.Remove(session); break; }   // one a frame is plenty
-        _scene.ClaudeBusy = _busy.Count > 0;
         if (_claudeNext is not { } next) return;
         if (t - next.at > ClaudeStale) { _claudeNext = null; return; }
         _scene.PullTogether();                          // in pieces: something to say brings it back
@@ -99,7 +93,6 @@ internal sealed partial class ToyWindow
         _lastClaudeLine = double.NegativeInfinity;
         _agentNames.Clear();
         _turnStart.Clear();
-        _busy.Clear();
         if (_claudeBubble) DismissBubble(t);
     }
 
@@ -117,14 +110,11 @@ internal sealed partial class ToyWindow
         string session = Str(e, "session_id") ?? "";
         string project = Str(e, "cwd") is { } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "Claude";
         string? agent = Str(e, "agent_id");
-        // Anything from a session at work (its subagents' steps included) shows it is still going.
-        if (_busy.ContainsKey(session)) _busy[session] = t;
 
         switch (ev)
         {
             case "UserPromptSubmit":
                 _turnStart[session] = t;
-                _busy[session] = t;
                 break;
 
             case "SubagentStart" when agent != null:
@@ -149,7 +139,6 @@ internal sealed partial class ToyWindow
             case "PreToolUse":
             {
                 string tool = Str(e, "tool_name") ?? "";
-                if (agent == null) _busy[session] = t;  // at work again (after a question to the user, or the toy started mid-turn)
                 var input = e.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object ? ti : default;
                 if (tool == "Agent" && input.ValueKind == JsonValueKind.Object)
                     _agentLaunch = (Str(input, "description") ?? "agent", Str(input, "subagent_type") ?? "general-purpose");
@@ -164,17 +153,14 @@ internal sealed partial class ToyWindow
             }
 
             case "Notification" when agent == null:
-                _busy.Remove(session);                  // waiting on the user: not at work until it goes on
                 if (!ClaudeOnScreen(project, t) && Str(e, "message") is { } msg) Queue(msg, project, t);
                 break;
 
             case "StopFailure" when agent == null:   // the turn ended on an API error (a usage limit, say): no Stop comes
-                _busy.Remove(session);
                 _turnStart.Remove(session);
                 break;
 
             case "Stop" when agent == null:
-                _busy.Remove(session);
                 if (_turnStart.Remove(session, out double start) && t - start >= LongTurn && !ClaudeOnScreen(project, t))
                 {
                     int running = 0;
