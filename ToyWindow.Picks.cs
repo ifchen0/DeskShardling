@@ -116,7 +116,8 @@ internal sealed partial class ToyWindow
     {
         SyncPicksNotes();                               // settings may have changed since the last tick
         if (!PicksEnabled || _picks.Peek() is not { } q) return false;
-        if (!ShowQuote(q, t)) return false;
+        // Marked as Claude's, so a pick quoting a note doesn't pass for a plain quote.
+        if (!ShowQuote(q with { Source = $"Claude · {q.Source}" }, t)) return false;
         _picks.Commit(q);
         if (!_picks.HasPending) _refillDue = true;
         return true;

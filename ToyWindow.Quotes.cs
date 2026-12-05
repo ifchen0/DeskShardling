@@ -35,7 +35,6 @@ internal sealed partial class ToyWindow
     private bool _bubbleSticky;                         // "your turn": up until the user is back (see KeepSticky)
     private string _stickyProject = "";
     private double _lastFrontCheck = double.NegativeInfinity;
-    private bool _saidPickLast;                         // Say something last said a pick: a quote's turn next
     private const string ThinkingDots = "• • •";
     private const double ThinkingStep = 0.4;            // seconds per dot
     private Vector2 _bubbleSize;                         // DIPs
@@ -116,9 +115,9 @@ internal sealed partial class ToyWindow
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 
     /// <summary>
-    /// "Say something" from the menu. With quotes on, Claude's picks take turns with quotes from the notes,
-    /// and a quote stands in, never a wait, while there is no pick (an empty stock is refilled in the
-    /// background, once the gap since the last try is over). With quotes off there is nothing to stand in:
+    /// "Say something" from the menu: Claude's next pick if one is waiting, else a quote from the notes,
+    /// never a wait (an empty stock is refilled in the background, once the gap since the last try is
+    /// over). With quotes off there is nothing to stand in:
     /// a waiting pick, else Claude is asked and its first pick is said when it arrives, the dots showing
     /// meanwhile.
     /// </summary>
@@ -126,11 +125,8 @@ internal sealed partial class ToyWindow
     {
         if (_settings.Quotes != QuoteFrequency.Off)
         {
-            if (!_saidPickLast && SayPick(t)) { _saidPickLast = true; return; }
-            if (PicksEnabled && !_picks.HasPending && !_picks.Asking && PickGapOver)
-                _refillDue = true;
-            if (_quotes.Next() is { } q && ShowQuote(q, t)) { _saidPickLast = false; return; }
-            if (SayPick(t)) { _saidPickLast = true; return; }  // no quote to be had (still reading, say): a pick after all
+            if (SayPick(t)) return;
+            if (PicksEnabled && !_picks.Asking && PickGapOver) _refillDue = true;
             SayQuote(t);
             return;
         }
