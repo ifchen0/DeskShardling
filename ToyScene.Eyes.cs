@@ -434,7 +434,8 @@ public sealed partial class ToyScene
     private void UpdateFace(float dt)
     {
         _turning = false;
-        if (State != ToyState.Intact || !Calm || _roamTarget != null)
+        // Floating eyes (a rearrange) keep turning to look: only they show the heading then.
+        if (!_eyesFloat && (State != ToyState.Intact || !Calm) || _roamTarget != null)
         {
             _faceCalm = 0; _upright = false; _haveHeading = false;
             return;
@@ -540,7 +541,7 @@ public sealed partial class ToyScene
         if (_ouch > 0) _ouch = MathF.Max(0, _ouch - dt);
         if (_wide > 0) _wide = MathF.Max(0, _wide - dt);
         if (_skew > 0) _skew = _sleep > 0 ? 0 : MathF.Max(0, _skew - dt);
-        if (State != ToyState.Intact) _skew = _skewDrawn = 0;  // eyes not drawn while broken
+        if (State != ToyState.Intact) _skew = _skewDrawn = 0;  // eyes not drawn while broken (nor skewed while floating)
 
         // Blink now and then while awake; each blink is a few frames.
         if (_blink >= 0)
@@ -548,7 +549,7 @@ public sealed partial class ToyScene
             _blink += dt;
             if (_blink >= BlinkTime) { _blink = -1; _blinkWait = Rand(6, 12); }
         }
-        else if (State == ToyState.Intact && _sleep == 0 && (_blinkWait -= dt) <= 0)
+        else if ((State == ToyState.Intact || _eyesFloat) && _sleep == 0 && (_blinkWait -= dt) <= 0)
         {
             _blink = 0;
         }
@@ -561,7 +562,7 @@ public sealed partial class ToyScene
 
         // Gaze: toward a new window, else a nearby cursor; down while typing.
         var look = Vector2.Zero;
-        if (Calm && _sleep == 0)
+        if ((Calm || _eyesFloat) && _sleep == 0)
         {
             Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Vector2.Distance(c, P) < LookRange ? c : null;
             // Shrinks as the cursor nears the middle, so it doesn't flick about right over the cube.

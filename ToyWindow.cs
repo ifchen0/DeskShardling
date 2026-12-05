@@ -42,6 +42,15 @@ internal static class Program
                                         .Append(error == null ? "" : $"error: {error}"));
             return 0;
         }
+        // Check the rearranged shapes: a number of them, triangles in shape space, to a text file.
+        if (args.Length >= 3 && args[0] == "--dump-morphs")
+        {
+            var rng = new Random(int.Parse(args[2]) * 7919);
+            File.WriteAllLines(args[1], Enumerable.Range(0, int.Parse(args[2])).Select(_ =>
+                string.Join(" ", (MorphShapes.Generate(rng) ?? new()).SelectMany(t => new[] { t.A, t.B, t.C })
+                    .Select(v => FormattableString.Invariant($"{v.X:0.##},{v.Y:0.##},{v.Z:0.##}")))));
+            return 0;
+        }
         // Run by a Claude Code hook: hand the event on to the running toy and exit.
         if (args.Length >= 1 && args[0] == "--hook")
         {

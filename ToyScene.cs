@@ -19,6 +19,11 @@ public sealed class Shard
     public Vector3 Vel;
     public Vector3 Spin;
 
+    // Place in a rearranged shape (see ToyScene.Morph): centroid in shape space at size 1, and the
+    // turn taking the piece's body-space corners into that shape.
+    public Vector3 FormPos;
+    public Quaternion FormRot = Quaternion.Identity;
+
     // Pose captured when reforming starts; blended toward the body's live pose.
     public Vector3 FromPos;
     public Quaternion FromRot = Quaternion.Identity;
@@ -106,14 +111,14 @@ public sealed partial class ToyScene
 
     // Idle behaviour: occasional small acts.
     // They are display-only offsets layered on top of the physics pose (P, Q).
-    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles }
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles, Morph }
 
     /// <summary>The acts picked at random when idle, all equally likely (Stretch also follows waking up).</summary>
     private static readonly IdleAct[] RandomActs =
     {
         IdleAct.Spin, IdleAct.Hop, IdleAct.Shiver, IdleAct.Glint, IdleAct.Recolour, IdleAct.Shrink,
         IdleAct.LookAround, IdleAct.Slosh, IdleAct.Jiggle, IdleAct.Doze, IdleAct.Roll, IdleAct.Bubbles,
-        IdleAct.Stretch,
+        IdleAct.Stretch, IdleAct.Morph,
     };
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
 
@@ -864,6 +869,7 @@ public sealed partial class ToyScene
                     break;
 
                 case ToyState.Shattered:
+                    if (_morph) { StepMorphShard(s, dt); break; }
                     if (_piecesStill) break;
                     if (_onDesk) s.Vel += Down * (DeskGravity * dt);
                     s.Vel *= MathF.Exp(-1.4f * dt);
@@ -888,7 +894,8 @@ public sealed partial class ToyScene
         UpdateBubbles(dt);
         UpdateFizz(dt);
 
-        if (State == ToyState.Shattered && _keepBroken && !_vanishing) UpdateKeptBroken();
+        if (State == ToyState.Shattered && _morph) UpdateMorph(dt);
+        else if (State == ToyState.Shattered && _keepBroken && !_vanishing) UpdateKeptBroken();
         else if (State == ToyState.Shattered && !_vanishing && _stateTime > (_onDesk ? DeskBrokenTime : BrokenTime))
             BeginReform();
         else if (State == ToyState.Shattered && _vanishing)
@@ -942,6 +949,7 @@ public sealed partial class ToyScene
         _level = 0;
         _vanishing = false;
         _shardFade = 0;                                 // pieces fade in as they fly together
+        _eyesFloat = false;
         _fadeInTime = 0.5f;
         _drops.Clear();
         foreach (var s in _shards)
@@ -965,6 +973,7 @@ public sealed partial class ToyScene
     private void BeginReform()
     {
         if (_leaving) return;
+        bool home = _morph;                             // a rearrange ends where it started
         _vanishing = false;                             // pulled back before it could vanish
         _onDesk = false;
         _fadeInTime = 0.3f;
@@ -982,6 +991,7 @@ public sealed partial class ToyScene
         _reformStagger = 0;
         P = center / _shards.Length;
         Vel = vel / _shards.Length;
+        if (home) { P = _morphHome; Vel = Vector2.Zero; }
         if (Field != null) P = Field.Confine(P, BodyRadius).p;
         SetState(ToyState.Reforming);
     }
@@ -1124,6 +1134,11 @@ public sealed partial class ToyScene
         if (_act == IdleAct.Hop && MathF.Min(Edge * 1.3f * _size, headroom) < 4) _act = IdleAct.Spin;
         if (_act == IdleAct.Roll && !StartRoll()) _act = IdleAct.Spin;      // no room, or not sitting square
         if (_act == IdleAct.Bubbles && LiquidSolid() == null) _act = IdleAct.Glint;   // nothing to bubble
+        if (_act == IdleAct.Morph)
+        {
+            if (BeginMorph()) return;                   // it takes over from here, as a break does
+            _act = IdleAct.Spin;
+        }
 
         switch (_act)
         {
@@ -2464,6 +2479,8 @@ public sealed partial class ToyScene
         _stateTime = 0;
         _piecesStill = false;
         _keepBroken = false;                            // set again by the break that wants it
+        _morph = false;                                 // likewise the rearrange
+        if (s != ToyState.Reforming) _eyesFloat = false;    // ...whose eyes stay up until it is whole
         _foundAt = -1;
     }
 
@@ -2739,7 +2756,7 @@ public sealed partial class ToyScene
             DrawLiquid(r, liquid);
             DrawFizz(r, Shape);
         }
-        if (!broken) DrawEyes(r, deform);
+        if (!broken || _eyesFloat) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);
         DrawBubbles(r);
