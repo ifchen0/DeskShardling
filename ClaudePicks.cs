@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -202,9 +204,9 @@ internal sealed class ClaudePicks
         sb.AppendLine("Stand on the line itself: you know nothing about the owner, so don't guess at their life or mood. Don't make " +
                       "fun of the owner for how they wrote their notes more than once. Lines marked \"recent\" come from notes edited in " +
                       "the last two weeks: favour them a little.");
-        sb.AppendLine("Each remark at most 30 CJK characters or 60 Latin characters, in the language of the quote. Chinese means " +
-                      "Traditional Chinese as written in Taiwan, with full-width punctuation. No emoji, no greetings; never mention " +
-                      "being an AI or a toy. Others may see the screen: name no person, company or customer the line doesn't already name.");
+        sb.AppendLine($"Write every remark in {Language.Name}, whatever the language of the line, at most {Language.Length}. " +
+                      "No emoji, no greetings; never mention being an AI or a toy. Others may see the screen: name no person, " +
+                      "company or customer the line doesn't already name.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();
         if (lately.Count > 0)
             sb.AppendLine("What the toy said lately is listed at the end: don't repeat a remark, a joke or an angle from it.");
@@ -242,6 +244,7 @@ internal sealed class ClaudePicks
                 if (picks.Count == MaxPicks) break;
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 string say = Str(item, "say", 80);
+                if (Language.Traditional) say = Traditional(say);
                 if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
                     continue;
                 var q = candidates[i - 1].q;
@@ -254,6 +257,53 @@ internal sealed class ClaudePicks
             return (null, cost, "unreadable reply: " + e.Message);
         }
     }
+
+    /// <summary>
+    /// The language the remarks are written in: Windows' display language, not the notes', which are often
+    /// mixed (an English term explained in Chinese) and would mix the remarks too. Traditional for
+    /// Taiwan, Hong Kong and Macau; the length is one bubble line either way.
+    /// </summary>
+    private static readonly (string Name, string Length, bool Traditional) Language = PickLanguage(CultureInfo.CurrentUICulture);
+
+    private static (string, string, bool) PickLanguage(CultureInfo ui)
+    {
+        const string cjkLength = "30 characters, with full-width punctuation";
+        var lang = ui.IsNeutralCulture || ui.Parent == CultureInfo.InvariantCulture ? ui : ui.Parent;
+        string name = lang == CultureInfo.InvariantCulture ? "English" : lang.EnglishName;
+        switch (ui.TwoLetterISOLanguageName)
+        {
+            case "zh":
+                string n = ui.Name;
+                bool hant = n.Contains("Hant") || n.EndsWith("-TW") || n.EndsWith("-HK") || n.EndsWith("-MO");
+                if (!hant) return ("Simplified Chinese as written in mainland China", cjkLength, false);
+                return (n.EndsWith("-HK") || n.EndsWith("-MO") ? "Traditional Chinese as written in Hong Kong"
+                                                               : "Traditional Chinese as written in Taiwan", cjkLength, true);
+            case "ja":
+            case "ko":
+                return (name, cjkLength, false);
+            default:
+                return (name, "60 characters", false);
+        }
+    }
+
+    /// <summary>
+    /// The remark in Traditional characters: the model asked for them still lets a Simplified one slip
+    /// in now and then. Windows maps character by character, which is enough for a one-line remark;
+    /// the text is kept as it is if the mapping fails.
+    /// </summary>
+    private static string Traditional(string text)
+    {
+        if (text.Length == 0) return text;
+        var buf = new char[text.Length * 2];
+        int n = LCMapStringEx("zh-TW", LCMAP_TRADITIONAL_CHINESE, text, text.Length, buf, buf.Length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        return n > 0 ? new string(buf, 0, n) : text;
+    }
+
+    private const uint LCMAP_TRADITIONAL_CHINESE = 0x04000000;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int LCMapStringEx(string locale, uint flags, string src, int srcLen, [Out] char[] dest, int destLen,
+                                            IntPtr version, IntPtr reserved, IntPtr param);
 
     /// <summary>
     /// The first JSON array of objects in a reply, read from a '[' to where the array ends: text around it
