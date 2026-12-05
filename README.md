@@ -28,7 +28,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.
 - Paging fizz: while the machine keeps reading pages back from disk (`\Memory\Pages Input/sec`, 5 s average), small bubbles rise inside the liquid and pop at its surface. None below about 20 pages/s, the most past about 300 pages/s (log scale between); these are the common published rules of thumb, not tuned to one machine. Not shown while asleep or updating.
 - Quotes: pick a folder of notes (right-click → Settings → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
-- Claude activity (right-click → Settings → Show Claude activity): for [Claude Code](https://claude.com/claude-code) users. Ticking it adds hooks to Claude Code's settings (`~/.claude/settings.json`, or `CLAUDE_CONFIG_DIR`) that run `DeskShardling.exe --hook`, which hands each event to the running cube over a named pipe; unticking takes them out again, leaving every other setting as it was. The bubble then shows what background agents are doing, step by step, and what the main session is doing while its window is hidden or mostly covered (found by the project's folder name in the window title), plus a line when a long turn finishes. Grayed out when Claude Code isn't installed.
+- Claude activity (right-click → Settings → Show Claude activity): for [Claude Code](https://claude.com/claude-code) users, the bubble shows what Claude is doing where you can't see it: background agents step by step, and the main session while its window is hidden or covered. See [Claude Code activity](#claude-code-activity). Grayed out when Claude Code isn't installed.
 - Water colour (right-click → Settings, the *Water:* items): the default blue, the Windows accent colour (followed as it changes; a very dark accent is brightened so the water stays visible), or any colour from the Windows colour dialog. Stored as `WaterColor` in the settings file: `Default`, `Accent` or `#RRGGBB`. The speech bubble's dark glass takes a faint tint of the same colour, never bright enough to hurt the white text. **Opaque water** in the same submenu draws the water solid instead of see-through, so a bright pick stays bright on a dark desktop (`OpaqueWater` in the settings file).
 - Right-click menu: say something / Settings (quote frequency: off, about every 30 or 10 minutes; notes folder; show Claude activity; water colour; opaque water; start with Windows; check for updates; open settings file) / update, when a newer version is out / help / exit.
 
@@ -71,6 +71,50 @@ with `"CheckForUpdates": false` in the settings.
 
 To release: bump `<Version>` in `DeskShardling.csproj`, `dotnet publish -c Release`, zip the exe, and
 create a GitHub release tagged `vX.Y.Z` (matching the version) with the zip attached.
+
+## Claude Code activity
+
+*Show Claude activity* (right-click → Settings) adds a few [hooks](https://code.claude.com/docs/en/hooks)
+to Claude Code's user settings, `~/.claude/settings.json` (or `CLAUDE_CONFIG_DIR\settings.json`), one
+entry like this per event:
+
+```json
+"PreToolUse": [
+  { "hooks": [ { "type": "command", "command": "C:\Tools\DeskShardling.exe", "args": ["--hook"], "async": true, "timeout": 5 } ] }
+]
+```
+
+for `PreToolUse`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `Stop` and `Notification`.
+Unticking removes exactly those entries (any hook that runs `DeskShardling.exe` with `--hook`) and
+leaves every other setting and hook alone. A settings file that can't be parsed is never rewritten;
+comments in it are not kept when it is. If the exe is moved, the moved copy points the hooks at
+itself on its next start. New Claude Code sessions pick the hooks up; a running one usually does too.
+
+How it works: Claude Code runs `DeskShardling.exe --hook` for each event, with the event as JSON on
+stdin. That process passes it to the running cube over a named pipe (`\.\pipe\DeskShardling.Claude`,
+open to the current user only) and exits; if the cube isn't running it does nothing. Nothing leaves
+the machine. The hooks are async, so Claude never waits on them; each run takes about 80 ms of CPU.
+
+What it shows:
+
+- Background agents (subagents): every step (*Reading Settings.cs*, *Searching for "ShowQuote"*, a
+  command's description, ...), with the agent's task and the project under it. Their steps never
+  appear in the chat, so these always come through.
+- The main session's steps, permission requests, an agent's start and end, and *Finished* when a turn
+  of 20 seconds or more ends: only while that session's window is out of view, meaning the window of
+  VS Code, Cursor, Windsurf, Windows Terminal or Claude whose title names the project folder (for
+  VS Code: *file - folder - Visual Studio Code*) is minimized or less than half uncovered. When no
+  window title names the project (a terminal, or a custom `window.title`), any of those apps' windows
+  in view counts. Two Claude sessions in the same window can't be told apart.
+
+A line stays at least 2 seconds and a run of steps updates one bubble in place; a line not shown
+within 15 seconds is dropped. Nothing shows while you are away, in Do Not Disturb or a full-screen
+app, or while you drag the cube. If it is lying in pieces, a line brings it back together. Until a
+minute after the last line it counts as at work: quotes and the new-version notice wait, idle tricks
+come a third as often, and it doesn't toss the die.
+
+To set the hooks up by hand instead (or on another account), add the entries above with your exe's
+path; the menu item shows ticked once they are there.
 
 ## Build
 
