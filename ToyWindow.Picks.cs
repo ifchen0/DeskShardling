@@ -78,11 +78,11 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>First in Settings → Claude; hidden without Claude Code's CLI.</summary>
+    /// <summary>First in Settings → Claude; grayed without Claude Code's CLI.</summary>
     private void AddPicksItems(IntPtr menu)
     {
-        if (!PicksPossible) return;
-        AppendMenu(menu, MF_STRING | (_settings.ClaudePicks ? MF_CHECKED : 0), MenuPicksToggle, "Let Claude pick what to say today");
+        uint state = !PicksPossible ? MF_GRAYED : _settings.ClaudePicks ? MF_CHECKED : 0;
+        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Let Claude pick what to say today");
     }
 
     private bool OnPicksMenu(int cmd)

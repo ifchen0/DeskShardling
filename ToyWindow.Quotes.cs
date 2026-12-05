@@ -265,7 +265,7 @@ internal sealed partial class ToyWindow
     private QuoteFrequency _quotesWhenOn = QuoteFrequency.Rare;
 
     /// <summary>
-    /// Settings → Quotes: an on tick (on when ticked), and only while it is on, what belongs to it:
+    /// Settings → Quotes: an on tick (on when ticked), then what belongs to it, grayed while it is off:
     /// how often and the notes folder.
     /// </summary>
     private IntPtr QuotesMenu()
@@ -273,24 +273,23 @@ internal sealed partial class ToyWindow
         var menu = CreatePopupMenu();
         bool on = _settings.Quotes != QuoteFrequency.Off;
         AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Quotes from my notes");
-        if (on)
+        uint off = on ? 0 : MF_GRAYED;
+        var current = on ? _settings.Quotes : _quotesWhenOn;   // while off, the pace they come back at
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        (QuoteFrequency f, string label)[] options =
         {
-            AppendMenu(menu, MF_SEPARATOR, 0, null);
-            (QuoteFrequency f, string label)[] options =
-            {
-                (QuoteFrequency.Rare, "Now and then (~30 min)"),
-                (QuoteFrequency.Often, "Often (~10 min)"),
-            };
-            foreach (var (f, label) in options)
-                AppendMenu(menu, MF_STRING | (_settings.Quotes == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
-            AppendMenu(menu, MF_SEPARATOR, 0, null);
-            string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
-            AppendMenu(menu, MF_STRING, MenuFolder, "Notes folder…" + folder);
-        }
+            (QuoteFrequency.Rare, "Now and then (~30 min)"),
+            (QuoteFrequency.Often, "Often (~10 min)"),
+        };
+        foreach (var (f, label) in options)
+            AppendMenu(menu, MF_STRING | off | (current == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
+        AppendMenu(menu, MF_STRING | off, MenuFolder, "Notes folder…" + folder);
         return menu;
     }
 
-    /// <summary>Settings → Claude: Claude's picks (hidden without Claude Code's CLI), then Claude activity.</summary>
+    /// <summary>Settings → Claude: Claude's picks (grayed without Claude Code's CLI), then Claude activity.</summary>
     private IntPtr ClaudeMenu()
     {
         var menu = CreatePopupMenu();
