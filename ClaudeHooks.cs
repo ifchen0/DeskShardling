@@ -12,7 +12,7 @@ namespace DeskShardling;
 internal static class ClaudeHooks
 {
     private static readonly string[] Events =
-        { "PreToolUse", "SubagentStart", "SubagentStop", "UserPromptSubmit", "Stop", "Notification" };
+        { "PreToolUse", "SubagentStart", "SubagentStop", "UserPromptSubmit", "Stop", "StopFailure", "Notification" };
 
     /// <summary>Claude Code's config folder: CLAUDE_CONFIG_DIR when set (as Claude Code itself reads it), else ~/.claude.</summary>
     internal static string ClaudeDir =>
@@ -38,6 +38,19 @@ internal static class ClaudeHooks
             foreach (var hook in Hooks(groups))
                 if (IsOurs(hook)) return (string?)hook!["command"];
         return null;
+    }
+
+    /// <summary>Our hooks are installed but miss an event this version listens to (added in a later version).</summary>
+    public static bool Incomplete()
+    {
+        if (Load() is not { } root || root["hooks"] is not JsonObject hooks) return false;
+        bool any = false, missing = false;
+        foreach (var ev in Events)
+        {
+            if (Hooks(hooks[ev]).Any(IsOurs)) any = true;
+            else missing = true;
+        }
+        return any && missing;
     }
 
     /// <summary>Add (or repoint) our hooks to run <paramref name="exe"/>. False if the settings couldn't be read or written.</summary>

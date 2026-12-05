@@ -50,8 +50,10 @@ internal sealed partial class ToyWindow
         _claude = new ClaudeFeed(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
         // The exe was moved since the hooks were added: point them here. Left alone while the old one
         // still exists, so a second copy (a test build) doesn't take them over.
-        if (ClaudeHooks.InstalledPath() is { } path && !File.Exists(path) && Environment.ProcessPath is { } me)
-            ClaudeHooks.Install(me);
+        if (ClaudeHooks.InstalledPath() is not { } path) return;
+        if (!File.Exists(path) && Environment.ProcessPath is { } me) ClaudeHooks.Install(me);
+        // Installed by an earlier version that listened to fewer events: add the rest, same exe.
+        else if (ClaudeHooks.Incomplete()) ClaudeHooks.Install(path);
     }
 
     /// <summary>"Show Claude activity": add or remove the hooks in Claude Code's settings, and say what happened.</summary>
@@ -164,6 +166,11 @@ internal sealed partial class ToyWindow
             case "Notification" when agent == null:
                 _busy.Remove(session);                  // waiting on the user: not at work until it goes on
                 if (!ClaudeOnScreen(project, t) && Str(e, "message") is { } msg) Queue(msg, project, t);
+                break;
+
+            case "StopFailure" when agent == null:   // the turn ended on an API error (a usage limit, say): no Stop comes
+                _busy.Remove(session);
+                _turnStart.Remove(session);
                 break;
 
             case "Stop" when agent == null:
