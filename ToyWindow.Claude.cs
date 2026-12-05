@@ -78,7 +78,7 @@ internal sealed partial class ToyWindow
         if (t - next.at > ClaudeStale) { _claudeNext = null; return; }
         _scene.PullTogether();                          // in pieces: something to say brings it back
         if (_bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
-        if (_claudeBubble && t - _claudeShownAt < ClaudeMinShow) return;
+        if (_claudeBubble && (t - _claudeShownAt < ClaudeMinShow || BubbleHovered())) return; // being read: the next waits
         if (!CanShowClaude()) return;
         _claudeNext = null;
         ShowClaudeLine(next.text, next.caption, t);
@@ -299,6 +299,7 @@ internal sealed partial class ToyWindow
             try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor, keepShown: true); }
             catch (SharpGenException) { return; }
             _bubble = q;
+            _bubbleClosing = false;
             _bubbleLen = text.Length;
             _bubbleStart = t - PopTime;                 // already out: no pop
             _revealStart = t;

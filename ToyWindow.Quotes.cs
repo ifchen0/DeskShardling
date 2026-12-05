@@ -17,6 +17,7 @@ internal sealed partial class ToyWindow
     private const double TypingPause = 5;               // seconds of no keystrokes before talking
     private const double PopTime = 0.3, FadeOut = 0.35;    // bubble pops out of the shape, then fades and shrinks
     private const double RevealRate = 28, MaxReveal = 2.5;  // typewriter: characters per second, longest reveal
+    private const double HoverGrace = 1.5;              // seconds a bubble stays after the cursor leaves it
     private float BubbleGap => ToyScene.Edge * _scene.Size + 4;  // from the shape's center to the bubble's edge
 
     private Settings _settings = Settings.Load();
@@ -28,6 +29,7 @@ internal sealed partial class ToyWindow
     private double _bubbleStart, _bubbleEnd;            // shown at / starts fading out at
     private double _revealStart, _revealEnd;            // typewriter span
     private int _bubbleLen;
+    private bool _bubbleClosing;                        // clicked away (or the shape got busy): hovering no longer holds it
     private Vector2 _bubbleSize;                         // DIPs
     private Rect _bubbleRect;                           // scene DIPs, while shown
     private (Vector2 px, float a, float s) _bubblePlaced = (new(float.NaN), -1, -1);
@@ -122,6 +124,7 @@ internal sealed partial class ToyWindow
         catch (SharpGenException) { return; }
         _scene.Speak();                                 // a little hop as it starts talking
         _bubble = q;
+        _bubbleClosing = false;
         _claudeBubble = false;
         _bubbleLen = q.Text.Length;
         _bubbleStart = t;
@@ -134,17 +137,24 @@ internal sealed partial class ToyWindow
 
     private void DismissBubble(double t)
     {
-        if (_bubble != null) _bubbleEnd = Math.Min(_bubbleEnd, t);
+        if (_bubble == null) return;
+        _bubbleEnd = Math.Min(_bubbleEnd, t);
+        _bubbleClosing = true;
     }
 
     private bool BubbleHit(Vector2 p) =>
         _bubble != null && p.X >= _bubbleRect.Left && p.X <= _bubbleRect.Right && p.Y >= _bubbleRect.Top && p.Y <= _bubbleRect.Bottom;
+
+    /// <summary>The cursor rests on a bubble that hasn't been sent away: being read, so it stays.</summary>
+    private bool BubbleHovered() => !_bubbleClosing && _scene.Cursor is { } c && BubbleHit(c);
 
     /// <summary>Every frame while shown: follow the shape, fade in and out. True while it is still changing.</summary>
     private bool UpdateBubble(double t)
     {
         if (_bubble == null || _gfx == null) return false;
         if (_scene.State != ToyState.Intact || _scene.Dragging) DismissBubble(t);
+        // Held while the cursor is on it (brought back if it had started to fade), then a moment more.
+        if (BubbleHovered()) _bubbleEnd = Math.Max(_bubbleEnd, t + HoverGrace);
 
         float alpha, scale;
         if (t < _bubbleEnd)
