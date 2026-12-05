@@ -21,6 +21,7 @@ internal sealed partial class ToyWindow
     private const double LongTurn = 20;                 // a main turn this long gets a "done" when it ends
     private const double SeenReuse = 1;                 // seconds an "is it on screen" answer is reused
     private const float SeenShare = 0.5f;               // a window this much uncovered counts as seen
+    private const double RelayQuiet = 60;               // seconds after the last line before idle tricks resume
 
     /// <summary>Apps Claude Code runs in: while one of their windows is in view, the main session's steps are on screen.</summary>
     private static readonly HashSet<string> ClaudeHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -34,6 +35,7 @@ internal sealed partial class ToyWindow
     private (string text, string caption, double at)? _claudeNext;
     private bool _claudeBubble;                         // the bubble showing is a Claude line
     private double _claudeShownAt = double.NegativeInfinity;
+    private double _lastClaudeLine = double.NegativeInfinity;
     private (string desc, string type)? _agentLaunch;   // the last Agent call, named before its SubagentStart
     private readonly Dictionary<string, string> _agentNames = new();
     private readonly Dictionary<string, double> _turnStart = new();
@@ -70,8 +72,10 @@ internal sealed partial class ToyWindow
             catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException) { }
         }
 
+        _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
         if (_claudeNext is not { } next) return;
         if (t - next.at > ClaudeStale) { _claudeNext = null; return; }
+        _scene.PullTogether();                          // in pieces: something to say brings it back
         if (_bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
         if (_claudeBubble && t - _claudeShownAt < ClaudeMinShow) return;
         if (!CanShowClaude()) return;
@@ -83,6 +87,7 @@ internal sealed partial class ToyWindow
     private void StopClaudeLines(double t)
     {
         _claudeNext = null;
+        _lastClaudeLine = double.NegativeInfinity;
         _agentNames.Clear();
         _turnStart.Clear();
         if (_claudeBubble) DismissBubble(t);
@@ -166,6 +171,7 @@ internal sealed partial class ToyWindow
         text = text.ReplaceLineEndings(" ").Trim();
         if (text.Length > 90) text = text[..89].TrimEnd() + "…";
         _claudeNext = (text, caption, t);
+        _lastClaudeLine = t;
     }
 
     /// <summary>A short line for a tool call, or null for bookkeeping not worth showing.</summary>

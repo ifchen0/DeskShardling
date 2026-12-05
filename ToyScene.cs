@@ -687,6 +687,19 @@ public sealed partial class ToyScene
         _actSquash = 0;
     }
 
+    /// <summary>
+    /// Passing on what Claude is doing: at work, so idle tricks come only a third as often and the die
+    /// (which may break) stays put. Wandering to empty spots goes on as usual.
+    /// </summary>
+    public bool Relaying { get; set; }
+    private const double RelayingPace = 1.0 / 3;
+
+    /// <summary>Lying in pieces with something to say: pull back together where the pieces are.</summary>
+    public void PullTogether()
+    {
+        if (State == ToyState.Shattered) BeginReform();
+    }
+
     /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
     public void Speak()
     {
@@ -987,10 +1000,11 @@ public sealed partial class ToyScene
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
             if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working) return; // no tricks while travelling, dozing or updating
-            _idleWait -= dt * (0.6 + 1.4 * _boredom); // bored: tricks come sooner
+            _idleWait -= dt * (0.6 + 1.4 * _boredom) * (Relaying ? RelayingPace : 1); // bored: tricks come sooner
             if (_idleWait <= 0)
             {
                 int pick = _rng.Next(RandomActs.Length + 1);   // the die as likely as each act
+                if (pick == 0 && Relaying) pick = 1 + _rng.Next(RandomActs.Length);
                 if (pick == 0) TossDie(idle: true);
                 else StartAct(RandomActs[pick - 1]);
             }
