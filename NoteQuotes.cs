@@ -7,7 +7,7 @@ namespace DeskShardling;
 /// <summary>
 /// A line to show: the text (a term and its meaning may span two lines), where it came from, and when
 /// that note was last edited (default when unknown) and its path. Claude's picks also carry a key (the
-/// quote's own text, or the news item's URL) so what was said can be told apart from what comes next.
+/// quote's own text) so what was said can be told apart from what comes next.
 /// </summary>
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null);
 

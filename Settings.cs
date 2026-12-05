@@ -22,8 +22,8 @@ public sealed class Settings
     public QuoteFrequency QuotesWhenOn { get; set; } = QuoteFrequency.Rare;
 
     /// <summary>
-    /// Let the Claude Code CLI pick a few of today's lines (with a remark each) when the user comes back
-    /// to the computer. Sends a sample of quotes from the notes; off until turned on.
+    /// Let the Claude Code CLI pick a few lines from the notes, each with a remark of the toy's own. Sends a
+    /// sample of quotes from the notes (only while quotes are on); off until turned on.
     /// </summary>
     public bool ClaudePicks { get; set; }
 

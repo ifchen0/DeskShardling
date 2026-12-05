@@ -3,16 +3,16 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Today's lines picked by Claude (<see cref="ClaudePicks"/>), a feature of its own next to the quotes:
-/// news takes always, and lines from the notes only while quotes from the notes are on (that is the
-/// user's leave to quote them). Offered only with Claude Code's CLI installed.
+/// Claude's remarks on the notes (<see cref="ClaudePicks"/>): quotes from the notes, each with a remark
+/// of the toy's own. Offered only with Claude Code's CLI installed, and only while quotes from the notes
+/// are on (that is the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
-/// background once the last one is said, so Say something rarely has to wait for Claude. When the user
-/// comes back to the computer (the toy starting, or input after a long absence) the stock, fresh or
-/// refilled for the occasion, is offered without being pushed: coming back is when the user is busiest,
-/// and a timed bubble is easily missed. Instead the toy peeks at the cursor more while it has something
-/// to say, and says the next pick when the cursor comes near enough that it watches it, until the stock
+/// background once the last one is said, so Say something rarely finds it empty. When the user comes
+/// back to the computer (the toy starting, or input after a long absence) the stock, fresh or refilled
+/// for the occasion, is offered without being pushed: coming back is when the user is busiest, and a
+/// timed bubble is easily missed. Instead the toy peeks at the cursor more while it has something to
+/// say, and says the next pick when the cursor comes near enough that it watches it, until the stock
 /// runs out; never over another bubble, and only a while after the last one is gone. A refill made after
 /// that is kept for Say something only.
 /// </summary>
@@ -27,7 +27,6 @@ internal sealed partial class ToyWindow
 
     private readonly ClaudePicks _picks = new();
     private bool _picksDue = true;                      // starting up counts as coming back
-    private bool _picksManual;                          // asked from the menu: say the first (or the failure) at once
     private bool _refillDue;                            // the stock ran out (or the option was turned on): fill it
     private bool _eagerOnArrival;                       // the request was for coming back: offer what it brings
     private bool _picksEager;                           // offering the stock: peek at the cursor, say when it's near
@@ -37,10 +36,10 @@ internal sealed partial class ToyWindow
     /// <summary>Whether the option can be offered at all: the CLI installed.</summary>
     private static bool PicksPossible => ClaudePicks.CliAvailable;
 
-    private bool PicksEnabled => _settings.ClaudePicks && PicksPossible;
-
-    /// <summary>Lines from the notes may be among the picks: quotes from them are on and there is a folder.</summary>
+    /// <summary>Quotes from the notes are on and there is a folder: the notes may go to Claude.</summary>
     private bool PicksUseNotes => _settings.Quotes != QuoteFrequency.Off && _settings.NotesFolder != null;
+
+    private bool PicksEnabled => _settings.ClaudePicks && PicksPossible && PicksUseNotes;
 
     /// <summary>About once a second, from <see cref="QuotesTick"/>.</summary>
     private void PicksTick(double t)
@@ -50,18 +49,12 @@ internal sealed partial class ToyWindow
         {
             if (_eagerOnArrival) _picksEager = arrival.ok;
             _eagerOnArrival = false;
-            if (_picksManual)
-            {
-                _picksManual = false;
-                if (!(arrival.ok && SayPick(t))) SayQuote(t, arrival.error);    // failed or brought nothing: a quote instead
-            }
         }
-        if (_bubbleThinking && !_picksManual) DismissBubble(t);    // nothing is coming to replace the dots
         if (!_picks.HasPending) _picksEager = false;
         _picksPending = PicksEnabled && _picksEager;
         _scene.Eager = _picksPending;
 
-        if (!PicksEnabled || _lastInputTick == 0 || _picks.Asking || (PicksUseNotes && _quotes.Scanning)) return;
+        if (!PicksEnabled || _lastInputTick == 0 || _picks.Asking || _quotes.Scanning) return;
         double idle = UserInput.SecondsSince(_lastInputTick);
         if (idle > AwayForPicks) _picksDue = true;
         if (_picksDue && idle <= 30)
@@ -88,8 +81,7 @@ internal sealed partial class ToyWindow
     /// <summary>Which notes the picks may quote: none while quotes from the notes are off.</summary>
     private void SyncPicksNotes() => _picks.NotesFolder = PicksUseNotes ? _settings.NotesFolder : null;
 
-    private void AskPicks() =>
-        _picks.Ask(PicksUseNotes ? _quotes.Candidates(recent: 12, total: 40) : new List<(Quote, bool)>());
+    private void AskPicks() => _picks.Ask(_quotes.Candidates(recent: 12, total: 40));
 
     /// <summary>
     /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a
@@ -116,18 +108,18 @@ internal sealed partial class ToyWindow
     {
         SyncPicksNotes();                               // settings may have changed since the last tick
         if (!PicksEnabled || _picks.Peek() is not { } q) return false;
-        // Marked as Claude's, so a pick quoting a note doesn't pass for a plain quote.
+        // Marked as Claude's, so a pick doesn't pass for a plain quote.
         if (!ShowQuote(q with { Source = $"Claude · {q.Source}" }, t)) return false;
         _picks.Commit(q);
         if (!_picks.HasPending) _refillDue = true;
         return true;
     }
 
-    /// <summary>First in Settings → Claude; grayed without Claude Code's CLI.</summary>
+    /// <summary>First in Settings → Claude; grayed without Claude Code's CLI or while quotes from the notes are off.</summary>
     private void AddPicksItems(IntPtr menu)
     {
-        uint state = !PicksPossible ? MF_GRAYED : _settings.ClaudePicks ? MF_CHECKED : 0;
-        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Let Claude pick what to say today");
+        uint state = (!PicksPossible || !PicksUseNotes ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);
+        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Let Claude comment on my notes");
     }
 
     private bool OnPicksMenu(int cmd)
@@ -138,7 +130,6 @@ internal sealed partial class ToyWindow
                 _settings.ClaudePicks = !_settings.ClaudePicks;
                 SaveSettings();
                 _refillDue = _settings.ClaudePicks && !_picks.HasPending;  // turned on: fill the stock now
-                if (!_settings.ClaudePicks) _picksManual = false;          // turned off: the dots go at the next tick
                 return true;
         }
         return false;

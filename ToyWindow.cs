@@ -30,7 +30,7 @@ internal static class Program
             File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
             return 0;
         }
-        // Try Claude's picks for today on the notes folder from the settings, without the toy: results to a text file.
+        // Try Claude's remarks on the notes folder from the settings, without the toy: results to a text file.
         if (args.Length >= 2 && args[0] == "--ask-picks")
         {
             var s = Settings.Load();
@@ -42,8 +42,6 @@ internal static class Program
                                         .Append(error == null ? "" : $"error: {error}"));
             return 0;
         }
-        // Run by the hook in the picks folder's own Claude settings before each web search: block private terms.
-        if (args.Length >= 1 && args[0] == "--guard") return ClaudePicks.Guard();
         // Run by a Claude Code hook: hand the event on to the running toy and exit.
         if (args.Length >= 1 && args[0] == "--hook")
         {
@@ -549,8 +547,8 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        // Say something: a pick (asking Claude for one if none is waiting), else a quote.
-        if (_settings.Quotes != QuoteFrequency.Off || PicksEnabled) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        // Say something: one of Claude's picks if one is waiting, else a quote.
+        if (_settings.Quotes != QuoteFrequency.Off) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
         // Settings: one submenu per topic (quotes, Claude, water), then the app itself.
         var settings = CreatePopupMenu();
         AppendMenu(settings, MF_POPUP, QuotesMenu(), "Quotes");
