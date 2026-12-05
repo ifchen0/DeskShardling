@@ -1,0 +1,99 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.IO.Pipes;
+
+namespace DeskShardling;
+
+/// <summary>
+/// Claude Code hook events, received over a named pipe. Each hook run (<c>DeskShardling.exe --hook</c>)
+/// connects, writes the event JSON it got on stdin, and disconnects. Waiting for a connection costs nothing;
+/// messages queue here until the window's loop takes them.
+/// </summary>
+internal sealed class ClaudeFeed : IDisposable
+{
+    public const string PipeName = "DeskShardling.Claude";
+    private const int MaxMessage = 256 * 1024;          // events are a few KB; drop anything absurd
+
+    private readonly ConcurrentQueue<string> _messages = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Action _wake;
+
+    public ClaudeFeed(Action wake)
+    {
+        _wake = wake;
+        _ = Listen();
+    }
+
+    public bool TryTake(out string json) => _messages.TryDequeue(out json!);
+
+    public bool HasMessages => !_messages.IsEmpty;
+
+    private async Task Listen()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            NamedPipeServerStream server;
+            try
+            {
+                server = new NamedPipeServerStream(PipeName, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return;                                 // pipe can't be made: no Claude feed this run
+            }
+            try { await server.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false); }
+            catch (Exception e) when (e is OperationCanceledException or IOException)
+            {
+                server.Dispose();
+                if (_stop.IsCancellationRequested) return;
+                continue;
+            }
+            _ = Read(server);                           // a new instance listens while this one is read
+        }
+    }
+
+    private async Task Read(NamedPipeServerStream server)
+    {
+        using (server)
+        {
+            try
+            {
+                using var buffer = new MemoryStream();
+                var chunk = new byte[8192];
+                int n;
+                while ((n = await server.ReadAsync(chunk, _stop.Token).ConfigureAwait(false)) > 0)
+                {
+                    buffer.Write(chunk, 0, n);
+                    if (buffer.Length > MaxMessage) return;
+                }
+                if (buffer.Length == 0) return;
+                _messages.Enqueue(System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+                _wake();
+            }
+            catch (Exception e) when (e is OperationCanceledException or IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// The hook side: pass this process's stdin to the running toy. Quietly does nothing when no toy is
+    /// listening, so a hook never fails or holds Claude up.
+    /// </summary>
+    public static void Forward()
+    {
+        try
+        {
+            using var input = Console.OpenStandardInput();
+            using var data = new MemoryStream();
+            input.CopyTo(data);
+            if (data.Length == 0 || data.Length > MaxMessage) return;
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            client.Connect(500);
+            data.Position = 0;
+            data.CopyTo(client);
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
+    }
+
+    public void Dispose() => _stop.Cancel();
+}

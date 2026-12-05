@@ -30,6 +30,12 @@ internal static class Program
             File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
             return 0;
         }
+        // Run by a Claude Code hook: hand the event on to the running toy and exit.
+        if (args.Length >= 1 && args[0] == "--hook")
+        {
+            ClaudeFeed.Forward();
+            return 0;
+        }
         // Started by the previous version's update: assemble where that one broke apart.
         Vector2? at = null;
         if (args.Length >= 3 && args[0] == "--updated" &&
@@ -119,6 +125,7 @@ internal sealed partial class ToyWindow : IDisposable
         WTSRegisterSessionNotification(_hwnd, NOTIFY_FOR_THIS_SESSION); // unlock: see KeepOnTop
         _gfx = TryCreateGraphics();
         InitQuotes();
+        InitClaude();
         RepairStartupPath();
     }
 
@@ -177,6 +184,7 @@ internal sealed partial class ToyWindow : IDisposable
             Update(t, Math.Min(t - _lastT, 0.25)); // a long stall (sleep, suspend) doesn't replay as motion
             _lastT = t;
 
+            ClaudeTick(t);
             bool bubbleMoving = UpdateBubble(t);
 
             // Repaint only when something changed; in-place idle changes at a lower rate.
@@ -525,11 +533,19 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        AddQuoteMenu(menu);
-        AddWaterMenu(menu);
+        AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        // Every setting in one flat submenu, grouped: speech, look, the app itself.
+        var settings = CreatePopupMenu();
+        AddSpeechItems(settings);
+        AppendMenu(settings, MF_SEPARATOR, 0, null);
+        AddWaterItems(settings);
+        AppendMenu(settings, MF_SEPARATOR, 0, null);
+        AddStartupMenu(settings);
+        AddUpdateCheck(settings);
+        AppendMenu(settings, MF_STRING, MenuSettings, "Open settings file");
+        AppendMenu(menu, MF_POPUP, settings, "Settings");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
-        AddUpdateMenu(menu);
-        AddStartupMenu(menu);
+        AddUpdateOffer(menu);
         AppendMenu(menu, MF_STRING, MenuHelp, "Help...");
         AppendMenu(menu, MF_STRING, MenuExit, "Exit");
         GetCursorPos(out var pt);
@@ -558,12 +574,12 @@ internal sealed partial class ToyWindow : IDisposable
         "\n" +
         "What it shows\n" +
         "  \u2022 Amber glow: how busy the CPU or GPU is.\n" +
-        "  \u2022 Liquid level: memory in use (colour: right-click > Water colour).\n" +
+        "  \u2022 Liquid level: memory in use (colour: right-click > Settings).\n" +
         "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, eyes the cursor doubtfully now and then, and closes them asleep.\n" +
         "\n" +
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
         "when you are away, and now and then says a line from your notes\n" +
-        "(right-click > Notes folder..., .md or .txt files).\n" +
+        "(right-click > Settings > Notes folder..., .md or .txt files).\n" +
         "\n" +
         "Settings: %APPDATA%\\DeskShardling\\settings.json\n" +
         "GitHub: https://github.com/" + Updater.Repo;
@@ -747,6 +763,7 @@ internal sealed partial class ToyWindow : IDisposable
     public void Dispose()
     {
         _gfx?.Dispose();
+        _claude?.Dispose();
         _gpu.Dispose();
         _paging.Dispose();
         if (_hwnd != IntPtr.Zero && IsWindow(_hwnd)) DestroyWindow(_hwnd);
@@ -894,10 +911,11 @@ internal sealed partial class ToyWindow : IDisposable
         /// <summary>
         /// Lay out a speech bubble for <paramref name="q"/> and make its surface; nothing shows until
         /// <see cref="DrawBubble"/> and <see cref="PlaceBubble"/>. Returns the box size in DIPs (tail excluded).
+        /// With <paramref name="keepShown"/> it replaces a bubble on screen in one commit, without a blank frame.
         /// </summary>
-        public Vector2 StartBubble(Quote q, Rgb tint)
+        public Vector2 StartBubble(Quote q, Rgb tint, bool keepShown = false)
         {
-            HideBubble();
+            HideBubble(commit: !keepShown);
             _dwrite ??= DWrite.DWriteCreateFactory<IDWriteFactory>(Vortice.DirectWrite.FactoryType.Shared);
             // The UI language picks the fallback font for CJK and other scripts.
             string locale = System.Globalization.CultureInfo.CurrentUICulture.Name;
@@ -924,7 +942,7 @@ internal sealed partial class ToyWindow : IDisposable
             _bubble = CreateSurface((int)MathF.Ceiling(_bubbleBox.X * _scale), (int)MathF.Ceiling((_bubbleBox.Y + BubbleTail) * _scale));
             _bubbleDrawn = (-1, false, float.NaN, false);
 
-            _bubbleFade.SetOpacity(0);
+            if (!keepShown) _bubbleFade.SetOpacity(0);
             _bubbleVisual.SetContent(_bubble.Swap);
             _uncommitted = true;
             return _bubbleBox;
@@ -975,11 +993,12 @@ internal sealed partial class ToyWindow : IDisposable
             _uncommitted = true;
         }
 
-        public void HideBubble()
+        public void HideBubble(bool commit = true)
         {
             if (_bubble == null) return;
             _bubbleVisual.SetContent(null);
-            _comp.Commit();
+            if (commit) _comp.Commit();
+            else _uncommitted = true;
             _bubble.Dispose();
             _bubble = null;
             _bodyLayout?.Dispose(); _bodyLayout = null;
@@ -1108,4 +1127,6 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder text, int max);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }

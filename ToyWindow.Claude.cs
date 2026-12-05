@@ -1,0 +1,287 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using SharpGen.Runtime;
+using static DeskShardling.Win32;
+
+namespace DeskShardling;
+
+/// <summary>
+/// What Claude Code is doing where the user can't see it, shown in the speech bubble. Background agents
+/// (subagents) never show their steps in the chat, so theirs always come through; the main session's
+/// only while the window it runs in is hidden or mostly covered. Fed by hooks through <see cref="ClaudeFeed"/>.
+/// </summary>
+internal sealed partial class ToyWindow
+{
+    private const double ClaudeMinShow = 2;             // seconds a line stays before the next replaces it
+    private const double ClaudeStale = 15;              // a line not shown by then is dropped
+    private const double ClaudeHold = 4;                // seconds a line stays once fully shown
+    private const double LongTurn = 20;                 // a main turn this long gets a "done" when it ends
+    private const double SeenReuse = 1;                 // seconds an "is it on screen" answer is reused
+    private const float SeenShare = 0.5f;               // a window this much uncovered counts as seen
+
+    /// <summary>Apps Claude Code runs in: while one of their windows is in view, the main session's steps are on screen.</summary>
+    private static readonly HashSet<string> ClaudeHosts = new(StringComparer.OrdinalIgnoreCase)
+        { "Code", "Code - Insiders", "Cursor", "Windsurf", "WindowsTerminal", "Claude" };
+
+    /// <summary>Tools that are bookkeeping, not work worth a line.</summary>
+    private static readonly HashSet<string> QuietTools = new()
+        { "ToolSearch", "SubagentHandback", "SendMessage", "ListAgents", "TodoWrite", "TaskStop", "ScheduleWakeup" };
+
+    private ClaudeFeed? _claude;
+    private (string text, string caption, double at)? _claudeNext;
+    private bool _claudeBubble;                         // the bubble showing is a Claude line
+    private double _claudeShownAt = double.NegativeInfinity;
+    private (string desc, string type)? _agentLaunch;   // the last Agent call, named before its SubagentStart
+    private readonly Dictionary<string, string> _agentNames = new();
+    private readonly Dictionary<string, double> _turnStart = new();
+    private (string project, double at, bool seen) _seenCache = ("", double.NegativeInfinity, false);
+
+    private void InitClaude() =>
+        _claude = new ClaudeFeed(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
+
+    /// <summary>Every frame: take new events, and show the latest line when the bubble is free for it.</summary>
+    private void ClaudeTick(double t)
+    {
+        if (_claude == null) return;
+        while (_claude.TryTake(out var json))
+        {
+            if (!_settings.ClaudeActivity) continue;    // switched off: let events pass unread
+            try { OnClaudeEvent(json, t); }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException) { }
+        }
+
+        if (_claudeNext is not { } next) return;
+        if (t - next.at > ClaudeStale) { _claudeNext = null; return; }
+        if (_bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
+        if (_claudeBubble && t - _claudeShownAt < ClaudeMinShow) return;
+        if (!CanShowClaude()) return;
+        _claudeNext = null;
+        ShowClaudeLine(next.text, next.caption, t);
+    }
+
+    /// <summary>Switched off from the menu: drop what's waiting and let a Claude line on screen fade.</summary>
+    private void StopClaudeLines(double t)
+    {
+        _claudeNext = null;
+        _agentNames.Clear();
+        _turnStart.Clear();
+        if (_claudeBubble) DismissBubble(t);
+    }
+
+    /// <summary>The shape is whole and at rest, and the user is here and not in Do Not Disturb.</summary>
+    private bool CanShowClaude() =>
+        _scene.State == ToyState.Intact && !_scene.Dragging && !_pressed && !_scene.Dozing &&
+        _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
+        SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
+
+    private void OnClaudeEvent(string json, double t)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var e = doc.RootElement;
+        string ev = Str(e, "hook_event_name") ?? "";
+        string session = Str(e, "session_id") ?? "";
+        string project = Str(e, "cwd") is { } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "Claude";
+        string? agent = Str(e, "agent_id");
+
+        switch (ev)
+        {
+            case "UserPromptSubmit":
+                _turnStart[session] = t;
+                break;
+
+            case "SubagentStart" when agent != null:
+            {
+                string type = Str(e, "agent_type") ?? "agent";
+                string name = _agentLaunch is { } l && l.type == type ? l.desc : type;
+                _agentLaunch = null;
+                _agentNames[agent] = name;
+                Queue($"Started: {name}", $"{type} · {project}", t);
+                break;
+            }
+
+            case "SubagentStop" when agent != null:
+            {
+                string name = _agentNames.TryGetValue(agent, out var n) ? n : Str(e, "agent_type") ?? "agent";
+                _agentNames.Remove(agent);
+                Queue($"Done: {name}", $"{Str(e, "agent_type") ?? "agent"} · {project}", t);
+                break;
+            }
+
+            case "PreToolUse":
+            {
+                string tool = Str(e, "tool_name") ?? "";
+                var input = e.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object ? ti : default;
+                if (tool == "Agent" && input.ValueKind == JsonValueKind.Object)
+                    _agentLaunch = (Str(input, "description") ?? "agent", Str(input, "subagent_type") ?? "general-purpose");
+                if (StepLine(tool, input) is not { } line) break;
+                if (agent != null)
+                {
+                    string name = _agentNames.TryGetValue(agent, out var n) ? n : Str(e, "agent_type") ?? "agent";
+                    Queue(line, $"{name} · {project}", t);
+                }
+                else if (!ClaudeOnScreen(project, t)) Queue(line, project, t);
+                break;
+            }
+
+            case "Notification" when agent == null:
+                if (!ClaudeOnScreen(project, t) && Str(e, "message") is { } msg) Queue(msg, project, t);
+                break;
+
+            case "Stop" when agent == null:
+                if (_turnStart.Remove(session, out double start) && t - start >= LongTurn && !ClaudeOnScreen(project, t))
+                {
+                    int running = 0;
+                    if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
+                        foreach (var task in tasks.EnumerateArray())
+                            if (Str(task, "status") == "running") running++;
+                    Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
+                          project, t);
+                }
+                break;
+        }
+    }
+
+    private void Queue(string text, string caption, double t)
+    {
+        text = text.ReplaceLineEndings(" ").Trim();
+        if (text.Length > 90) text = text[..89].TrimEnd() + "…";
+        _claudeNext = (text, caption, t);
+    }
+
+    /// <summary>A short line for a tool call, or null for bookkeeping not worth showing.</summary>
+    private static string? StepLine(string tool, JsonElement input)
+    {
+        if (QuietTools.Contains(tool)) return null;
+        string? Arg(string name) => input.ValueKind == JsonValueKind.Object ? Str(input, name) : null;
+        string? File() => Arg("file_path") is { } p ? Path.GetFileName(p) : null;
+        switch (tool)
+        {
+            case "Bash" or "PowerShell":
+                return Arg("description") ?? Arg("command")?.Split('\n')[0];
+            case "Read": return $"Reading {File()}";
+            case "Edit" or "NotebookEdit": return $"Editing {File()}";
+            case "Write": return $"Writing {File()}";
+            case "Grep": return $"Searching for “{Arg("pattern")}”";
+            case "Glob": return $"Looking for {Arg("pattern")}";
+            case "WebSearch": return $"Searching the web: {Arg("query")}";
+            case "WebFetch":
+                return Uri.TryCreate(Arg("url"), UriKind.Absolute, out var u) ? $"Reading {u.Host}" : "Reading a web page";
+            case "Agent": return $"Sending off {Arg("subagent_type") ?? "an agent"}: {Arg("description")}";
+            case "Skill": return $"Using {Arg("skill")}";
+        }
+        if (tool.StartsWith("mcp__", StringComparison.Ordinal))
+        {
+            var parts = tool.Split("__", 3);
+            return parts.Length == 3 ? $"{parts[1]}: {parts[2]}" : tool;
+        }
+        return tool;
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>
+    /// Whether the session's conversation is likely in view: a window of an app Claude Code runs in, whose
+    /// title names the project (or any such window, when none does), is at least half uncovered.
+    /// Reused for a second, since events come in bursts.
+    /// </summary>
+    private bool ClaudeOnScreen(string project, double t)
+    {
+        if (_seenCache.project == project && t - _seenCache.at < SeenReuse) return _seenCache.seen;
+        bool seen = FindClaudeOnScreen(project);
+        _seenCache = (project, t, seen);
+        return seen;
+    }
+
+    private bool FindClaudeOnScreen(string project)
+    {
+        var windows = WindowObstacles.CollectWithHandles(_hwnd);   // top of the z-order first
+        var names = new Dictionary<uint, string?>();
+        var hosts = new List<(int index, bool named)>();
+        var title = new StringBuilder(512);
+        for (int i = 0; i < windows.Count; i++)
+        {
+            if (GetWindowThreadProcessId(windows[i].Hwnd, out uint pid) == 0) continue;
+            if (!names.TryGetValue(pid, out var name)) names[pid] = name = ProcessName(pid);
+            if (name == null || !ClaudeHosts.Contains(name)) continue;
+            title.Clear();
+            GetWindowText(windows[i].Hwnd, title, title.Capacity);
+            hosts.Add((i, NamesProject(title.ToString(), project)));
+        }
+        bool anyNamed = hosts.Exists(h => h.named);
+        foreach (var (i, named) in hosts)
+            if ((named || !anyNamed) && UncoveredShare(windows, i) >= SeenShare) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a window title names the project as one of its " - " parts, as VS Code's do
+    /// ("file - folder - Visual Studio Code"): a whole part, so "Desk" doesn't match "DeskShardling".
+    /// </summary>
+    private static bool NamesProject(string title, string project) =>
+        title.Split(" - ").Any(part => part.Trim().TrimStart('●', ' ').Equals(project, StringComparison.OrdinalIgnoreCase));
+
+    private static string? ProcessName(uint pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Share of window <paramref name="i"/> not covered by the windows above it, on a grid of sample points.</summary>
+    private static float UncoveredShare(List<(IntPtr Hwnd, Int32Rect Rect)> windows, int i)
+    {
+        const int n = 12;
+        var r = windows[i].Rect;
+        int open = 0;
+        for (int gy = 0; gy < n; gy++)
+            for (int gx = 0; gx < n; gx++)
+            {
+                int x = r.X + (2 * gx + 1) * r.Width / (2 * n), y = r.Y + (2 * gy + 1) * r.Height / (2 * n);
+                bool covered = false;
+                for (int j = 0; j < i && !covered; j++)
+                {
+                    var o = windows[j].Rect;
+                    covered = x >= o.X && x < o.X + o.Width && y >= o.Y && y < o.Y + o.Height;
+                }
+                if (!covered) open++;
+            }
+        return open / (float)(n * n);
+    }
+
+    /// <summary>
+    /// Show a line: popping out as a fresh bubble, or, while a Claude line is still up, swapped in place
+    /// without the pop so a run of steps reads as one bubble updating.
+    /// </summary>
+    private void ShowClaudeLine(string text, string caption, double t)
+    {
+        if (_gfx == null) return;
+        bool inPlace = _claudeBubble && _bubble != null && t < _bubbleEnd;
+        var q = new Quote(text, caption);
+        if (!inPlace)
+        {
+            ShowQuote(q, t);
+            if (_bubble != q) return;
+        }
+        else
+        {
+            try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor, keepShown: true); }
+            catch (SharpGenException) { return; }
+            _bubble = q;
+            _bubbleLen = text.Length;
+            _bubbleStart = t - PopTime;                 // already out: no pop
+            _revealStart = t;
+            _revealEnd = t + Math.Min(_bubbleLen / RevealRate, MaxReveal);
+            _bubblePlaced = (new(float.NaN), -1, -1);
+        }
+        _bubbleEnd = _revealEnd + ClaudeHold;
+        _claudeBubble = true;
+        _claudeShownAt = t;
+    }
+}

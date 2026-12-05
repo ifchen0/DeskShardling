@@ -94,12 +94,18 @@ internal sealed partial class ToyWindow
         SaveSettings();
     }
 
-    private void AddUpdateMenu(IntPtr menu)
+    /// <summary>A newer version, offered in the top menu where it is seen; nothing when there is none.</summary>
+    private void AddUpdateOffer(IntPtr menu)
     {
         if (_updater.Available is { } r)
             AppendMenu(menu, MF_STRING | (_install != null || _launchBy >= 0 ? MF_GRAYED : 0), MenuUpdate,
                        Updater.CanInstall ? $"Update to {r.Version}" : $"Get version {r.Version}...");
-        else                                            // an offer already says what a check would
+    }
+
+    /// <summary>"Check for updates" in the Settings submenu, unless an offer already says what a check would.</summary>
+    private void AddUpdateCheck(IntPtr menu)
+    {
+        if (_updater.Available == null)
             AppendMenu(menu, MF_STRING | (_updater.Checking ? MF_GRAYED : 0), MenuCheckUpdates, "Check for updates");
     }
 

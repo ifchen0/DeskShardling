@@ -22,17 +22,15 @@ internal sealed partial class ToyWindow
         return p;
     }
 
-    private void AddWaterMenu(IntPtr menu)
+    /// <summary>The water group of the Settings submenu: colour choice and opacity.</summary>
+    private void AddWaterItems(IntPtr menu)
     {
-        var sub = CreatePopupMenu();
         string w = _settings.WaterColor;
         bool custom = Settings.ParseHex(w) != null;
-        AppendMenu(sub, MF_STRING | (w == Settings.DefaultWater ? MF_CHECKED : 0), MenuWaterDefault, "Blue (default)");
-        AppendMenu(sub, MF_STRING | (w == Settings.AccentWater ? MF_CHECKED : 0), MenuWaterAccent, "Windows accent colour");
-        AppendMenu(sub, MF_STRING | (custom ? MF_CHECKED : 0), MenuWaterCustom, custom ? $"Custom ({w})…" : "Custom…");
-        AppendMenu(sub, MF_SEPARATOR, 0, null);
-        AppendMenu(sub, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque");
-        AppendMenu(menu, MF_POPUP, sub, "Water colour");
+        AppendMenu(menu, MF_STRING | (w == Settings.DefaultWater ? MF_CHECKED : 0), MenuWaterDefault, "Water: blue (default)");
+        AppendMenu(menu, MF_STRING | (w == Settings.AccentWater ? MF_CHECKED : 0), MenuWaterAccent, "Water: Windows accent colour");
+        AppendMenu(menu, MF_STRING | (custom ? MF_CHECKED : 0), MenuWaterCustom, custom ? $"Water: custom ({w})…" : "Water: custom…");
+        AppendMenu(menu, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque water");
     }
 
     /// <summary>Handle a water colour menu command; false if it isn't one.</summary>

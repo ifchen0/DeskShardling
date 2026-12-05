@@ -27,9 +27,9 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Load glow: a soft amber halo behind the cube (saturated enough to show on a white background too), with the cube's edges warming halfway from white toward the same amber whose strength follows how hard the machine is working: the larger of the CPU (whole-machine load, or the busiest core's load x 0.75, 5 s average) and the GPU (busiest engine, read every 10 s since its counters are costly). Invisible below about 30%, full past about 90%, fading between levels.
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.
 - Paging fizz: while the machine keeps reading pages back from disk (`\Memory\Pages Input/sec`, 5 s average), small bubbles rise inside the liquid and pop at its surface. None below about 20 pages/s, the most past about 300 pages/s (log scale between); these are the common published rules of thumb, not tuned to one machine. Not shown while asleep or updating.
-- Quotes: pick a folder of notes (right-click → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
-- Water colour (right-click → Water colour): the default blue, the Windows accent colour (followed as it changes; a very dark accent is brightened so the water stays visible), or any colour from the Windows colour dialog. Stored as `WaterColor` in the settings file: `Default`, `Accent` or `#RRGGBB`. The speech bubble's dark glass takes a faint tint of the same colour, never bright enough to hurt the white text. **Opaque** in the same submenu draws the water solid instead of see-through, so a bright pick stays bright on a dark desktop (`OpaqueWater` in the settings file).
-- Right-click menu: say something / quote frequency (off, about every 30 or 10 minutes) / notes folder / open settings file / water colour / update / check for updates / start with Windows / help / exit.
+- Quotes: pick a folder of notes (right-click → Settings → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Click the bubble to dismiss it. Nothing is read until a folder is chosen.
+- Water colour (right-click → Settings, the *Water:* items): the default blue, the Windows accent colour (followed as it changes; a very dark accent is brightened so the water stays visible), or any colour from the Windows colour dialog. Stored as `WaterColor` in the settings file: `Default`, `Accent` or `#RRGGBB`. The speech bubble's dark glass takes a faint tint of the same colour, never bright enough to hurt the white text. **Opaque water** in the same submenu draws the water solid instead of see-through, so a bright pick stays bright on a dark desktop (`OpaqueWater` in the settings file).
+- Right-click menu: say something / Settings (quote frequency: off, about every 30 or 10 minutes; notes folder; show Claude activity; water colour; opaque water; start with Windows; check for updates; open settings file) / update, when a newer version is out / help / exit.
 
 ## Settings
 
@@ -55,7 +55,7 @@ To see what a folder would yield: `DeskShardling.exe --dump-quotes <folder> <out
 
 Unzip `DeskShardling-win-x64.zip` anywhere and run `DeskShardling.exe`; nothing to install.
 Windows 10 (2004) or later, 64-bit. Right-click the cube for the menu; Exit is there too.
-To start it with Windows, tick *Start with Windows* in the menu (it adds the exe to your user's
+To start it with Windows, tick *Start with Windows* under Settings in the menu (it adds the exe to your user's
 Run key; if the exe is moved, the moved copy takes over on its next start).
 
 ## Updates
