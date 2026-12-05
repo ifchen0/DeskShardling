@@ -84,11 +84,12 @@ entry like this per event:
 ]
 ```
 
-for `PreToolUse`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `Stop` and `Notification`.
+for `PreToolUse`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `Stop`, `StopFailure` and `Notification`.
 Unticking removes exactly those entries (any hook that runs `DeskShardling.exe` with `--hook`) and
 leaves every other setting and hook alone. A settings file that can't be parsed is never rewritten;
 comments in it are not kept when it is. If the exe is moved, the moved copy points the hooks at
-itself on its next start. New Claude Code sessions pick the hooks up; a running one usually does too.
+itself on its next start, and hooks added by an earlier version that listened to fewer events get the
+rest. New Claude Code sessions pick the hooks up; a running one usually does too.
 
 How it works: Claude Code runs `DeskShardling.exe --hook` for each event, with the event as JSON on
 stdin. That process passes it to the running cube over a named pipe (`\.\pipe\DeskShardling.Claude`,
@@ -108,7 +109,9 @@ What it shows:
   in view counts. Two Claude sessions in the same window can't be told apart.
 
 A line stays at least a second and a run of steps updates one bubble in place (even one that has begun to fade); a line not shown
-within 15 seconds is dropped. Nothing shows while you are away, in Do Not Disturb or a full-screen
+within 15 seconds is dropped. *Finished* is the exception: it waits until it can be shown, steps
+don't replace it, and it stays up until you are back: you bring the session's window to the front,
+rest the cursor on the bubble (it then goes a moment after the cursor leaves), or click it. Nothing shows while you are away, in Do Not Disturb or a full-screen
 app, or while you drag the cube. If it is lying in pieces, a line brings it back together. Until a
 minute after the last line it counts as at work: quotes and the new-version notice wait, idle tricks
 come a third as often, and it doesn't toss the die.

@@ -32,6 +32,9 @@ internal sealed partial class ToyWindow
     private int _bubbleLen;
     private bool _bubbleClosing;                        // clicked away (or the shape got busy): hovering no longer holds it
     private bool _bubbleThinking;                       // the dots while Claude picks: up until what was asked for replaces it
+    private bool _bubbleSticky;                         // "your turn": up until the user is back (see KeepSticky)
+    private string _stickyProject = "";
+    private double _lastFrontCheck = double.NegativeInfinity;
     private bool _saidPickLast;                         // Say something last said a pick: a quote's turn next
     private const string ThinkingDots = "• • •";
     private const double ThinkingStep = 0.4;            // seconds per dot
@@ -168,6 +171,7 @@ internal sealed partial class ToyWindow
         _bubble = q;
         _bubbleClosing = false;
         _bubbleThinking = false;
+        _bubbleSticky = false;
         _claudeBubble = false;
         _bubbleLen = q.Text.Length;
         _bubbleStart = t;
@@ -211,6 +215,7 @@ internal sealed partial class ToyWindow
         if (_scene.State != ToyState.Intact || _scene.Dragging) DismissBubble(t);
         // Held while the cursor is on it (brought back if it had started to fade), then a moment more.
         if (BubbleHovered()) _bubbleEnd = Math.Max(_bubbleEnd, t + HoverGrace);
+        if (_bubbleSticky) KeepSticky(t);
 
         float alpha, scale;
         if (t < _bubbleEnd)
@@ -253,6 +258,26 @@ internal sealed partial class ToyWindow
             _bubblePlaced = (px, alpha, scale);
         }
         return t < _revealEnd || alpha < 1 || scale != 1 || t >= _bubbleEnd;
+    }
+
+    /// <summary>
+    /// A sticky bubble stays until the user is back: clicked away, read (the cursor rested on it; it then
+    /// goes like any other once the cursor leaves), or the session's window brought to the front (looked
+    /// for once a second).
+    /// </summary>
+    private void KeepSticky(double t)
+    {
+        bool read = _bubbleClosing || BubbleHovered();
+        bool back = false;
+        if (!read && t - _lastFrontCheck >= 1)
+        {
+            _lastFrontCheck = t;
+            back = ClaudeInFront(_stickyProject);
+        }
+        if (!read && !back) return;
+        _bubbleSticky = false;
+        if (back) _bubbleEnd = t;
+        else if (!_bubbleClosing) _bubbleEnd = t + HoverGrace;
     }
 
     /// <summary>Overshoot a little, then settle: 0 -> 1 with a springy pop.</summary>

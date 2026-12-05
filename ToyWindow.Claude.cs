@@ -33,7 +33,7 @@ internal sealed partial class ToyWindow
         { "ToolSearch", "SubagentHandback", "SendMessage", "ListAgents", "TodoWrite", "TaskStop", "ScheduleWakeup" };
 
     private ClaudeFeed? _claude;
-    private (string text, string caption, double at)? _claudeNext;
+    private (string text, string caption, double at, string? stickyFor)? _claudeNext;   // stickyFor: the project it waits on
     private bool _claudeBubble;                         // the bubble showing is a Claude line
     private double _claudeShownAt = double.NegativeInfinity;
     private double _lastClaudeLine = double.NegativeInfinity;
@@ -77,13 +77,15 @@ internal sealed partial class ToyWindow
 
         _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
         if (_claudeNext is not { } next) return;
-        if (t - next.at > ClaudeStale) { _claudeNext = null; return; }
+        // A sticky one (a turn is over) waits however long it takes; a step soon means nothing.
+        if (next.stickyFor == null && t - next.at > ClaudeStale) { _claudeNext = null; return; }
         _scene.PullTogether();                          // in pieces: something to say brings it back
         if (_bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
+        if (_bubbleSticky && next.stickyFor == null) { _claudeNext = null; return; }   // a step doesn't push out "your turn"
         if (_claudeBubble && (t - _claudeShownAt < ClaudeMinShow || BubbleHovered())) return; // being read: the next waits
         if (!CanShowClaude()) return;
         _claudeNext = null;
-        ShowClaudeLine(next.text, next.caption, t);
+        ShowClaudeLine(next.text, next.caption, t, next.stickyFor);
     }
 
     /// <summary>Switched off from the menu: drop what's waiting and let a Claude line on screen fade.</summary>
@@ -168,17 +170,18 @@ internal sealed partial class ToyWindow
                         foreach (var task in tasks.EnumerateArray())
                             if (Str(task, "status") == "running") running++;
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
-                          project, t);
+                          project, t, stickyFor: project);
                 }
                 break;
         }
     }
 
-    private void Queue(string text, string caption, double t)
+    private void Queue(string text, string caption, double t, string? stickyFor = null)
     {
         text = text.ReplaceLineEndings(" ").Trim();
         if (text.Length > 90) text = text[..89].TrimEnd() + "…";
-        _claudeNext = (text, caption, t);
+        if (stickyFor == null && _claudeNext is { stickyFor: not null }) return;    // "your turn" waiting: keep it
+        _claudeNext = (text, caption, t, stickyFor);
         _lastClaudeLine = t;
     }
 
@@ -213,6 +216,21 @@ internal sealed partial class ToyWindow
 
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>
+    /// The window in front is one of an app Claude Code runs in, showing the project (VS Code names the
+    /// folder in its title), or one whose title names no folder at all (a terminal, the Claude app).
+    /// </summary>
+    private static bool ClaudeInFront(string project)
+    {
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out uint pid) == 0) return false;
+        if (ProcessName(pid) is not { } name || !ClaudeHosts.Contains(name)) return false;
+        var title = new StringBuilder(512);
+        GetWindowText(h, title, title.Capacity);
+        string s = title.ToString();
+        return NamesProject(s, project) || !s.Contains(" - ");
+    }
 
     /// <summary>
     /// Whether the session's conversation is likely in view: a window of an app Claude Code runs in, whose
@@ -290,7 +308,7 @@ internal sealed partial class ToyWindow
     /// Show a line: popping out as a fresh bubble, or, while a Claude line is still up (fading included),
     /// swapped in place without the pop so a run of steps reads as one bubble updating.
     /// </summary>
-    private void ShowClaudeLine(string text, string caption, double t)
+    private void ShowClaudeLine(string text, string caption, double t, string? stickyFor = null)
     {
         if (_gfx == null) return;
         // Still up, even fading out (it comes back): reuse it, unless it was clicked away.
@@ -314,6 +332,14 @@ internal sealed partial class ToyWindow
             _bubblePlaced = (new(float.NaN), -1, -1);
         }
         _bubbleEnd = _revealEnd + ClaudeHold;
+        _bubbleSticky = false;
+        if (stickyFor != null)
+        {
+            // Up until the user is back: switches to the session's window, rests the cursor on it, or clicks it.
+            _bubbleEnd = double.PositiveInfinity;
+            _bubbleSticky = true;
+            _stickyProject = stickyFor;
+        }
         _claudeBubble = true;
         _claudeShownAt = t;
     }
