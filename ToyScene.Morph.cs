@@ -205,6 +205,7 @@ public sealed partial class ToyScene
         _deskPoint = new Vector3(P, 0) + Down * h;
         _dropFloor = _deskPoint.Y - Down.Z * _deskPoint.Z / Down.Y;
         SpawnDrops(new Vector2(0, -40), 150);           // before the state change: the liquid is only defined while whole
+        _spilled = true;
 
         var q = DisplayQ;
         foreach (var s in _shards) { s.Pos = Target(s); s.Rot = q; }

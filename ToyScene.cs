@@ -312,6 +312,33 @@ public sealed partial class ToyScene
     /// </summary>
     public Action<Rgb>? KeepRecolour { get; set; }
 
+    private bool _spilled;                              // the water was poured out; it refills once whole again
+    private Rgb _dropWater = DefaultWater;              // colour of the drops in flight: the water they left
+
+    /// <summary>Random water, poured out and about to refill: a new colour, saved like a kept recolour.</summary>
+    private void NewRandomWater()
+    {
+        if (KeepRecolour == null) return;
+        WaterColor = RandomWaterAfter(WaterColor);
+        KeepRecolour(WaterColor);
+    }
+
+    /// <summary>
+    /// A bright, fairly saturated colour a fair way round the hue circle from <paramref name="from"/>,
+    /// so the change shows: the recolour trick's colours and random water's refills.
+    /// </summary>
+    private Rgb RandomWaterAfter(Rgb from) => FromHsv(Hue(from) + Rand(70, 290), Rand(0.75f, 1), 1);
+
+    /// <summary>Hue of <paramref name="c"/> in degrees (0 for greys).</summary>
+    private static float Hue(Rgb c)
+    {
+        float r = c.R / 255f, g = c.G / 255f, b = c.B / 255f;
+        float max = MathF.Max(r, MathF.Max(g, b)), d = max - MathF.Min(r, MathF.Min(g, b));
+        if (d <= 0) return 0;
+        float h = max == r ? (g - b) / d : max == g ? 2 + (b - r) / d : 4 + (r - g) / d;
+        return (h * 60 + 360) % 360;
+    }
+
     /// <summary>The colour the liquid shows now: its own, or a passing one from the recolour trick.</summary>
     private Rgb ShownWater => _tintAmt <= 0 ? WaterColor : Lerp(WaterColor, _tintWater, _tintAmt);
 
@@ -820,9 +847,10 @@ public sealed partial class ToyScene
         }
         if (_working)
         {
-            if (!_drained && _level <= 0.01f) _drained = true;
+            if (!_drained && _level <= 0.01f) { _drained = true; NewRandomWater(); }
             _levelTarget = _drained ? _progress : 0;
         }
+        if (_spilled && State == ToyState.Intact) { _spilled = false; NewRandomWater(); }
         // The liquid only fills while whole, so it visibly refills after reassembling.
         if (LevelMoving && State == ToyState.Intact)
         {
@@ -1172,14 +1200,10 @@ public sealed partial class ToyScene
                 _actDur = _variant switch { HopDouble => 2 * Rand(0.5f, 0.65f), HopTwirl => 0.85, _ => Rand(0.55f, 0.8f) };
                 break;
             case IdleAct.Recolour:
-                // One to four new colours, each a fair way round the hue circle from the last.
+                // One to four new colours, each a fair way round the hue circle from the one before.
                 _recolours = new Rgb[_rng.Next(1, 5)];
-                float hue = Rand(0, 360);
                 for (int i = 0; i < _recolours.Length; i++)
-                {
-                    _recolours[i] = FromHsv(hue, Rand(0.75f, 1), 1);
-                    hue += Rand(70, 290);
-                }
+                    _recolours[i] = RandomWaterAfter(i == 0 ? WaterColor : _recolours[i - 1]);
                 _recolourLanded = 0;
                 _hopHeight = MathF.Min(Edge * 0.6f * _size, headroom);
                 if (_hopHeight < 4) _hopHeight = 0;     // no headroom: bob in place
@@ -2297,6 +2321,7 @@ public sealed partial class ToyScene
     private void SpawnDrops(Vector2 push, float power)
     {
         if (LiquidSolid() is not var (_, up, o)) return;
+        _dropWater = ShownWater;                        // the old water keeps its colour if the refill gets a new one
         var q = DisplayQ;
         var c = new Vector3(DisplayP, 0);
         int count = (int)MathF.Ceiling(MaxDrops * _level);
@@ -2555,6 +2580,7 @@ public sealed partial class ToyScene
         _onDesk = false;
         _dropFloor = null;
         SpawnDrops(push, power); // before the state change: the liquid is only defined while whole
+        _spilled = true;
         SetState(ToyState.Shattered);
         _hueIndex = (_hueIndex + 1) % Tints.Length;
         _flash = 1;
@@ -2803,7 +2829,7 @@ public sealed partial class ToyScene
             float fade = Math.Clamp((d.Life - d.Age) / 0.4f, 0, 1);
             var tail = d.Pos - d.Vel * 0.012f;
             // Match the liquid's front faces inside the cube, not a highlight.
-            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(ShownWater, 0.7f), (OpaqueWater ? 1 : 0.45f) * fade, d.R * 2, roundCaps: true);
+            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(_dropWater, 0.7f), (OpaqueWater ? 1 : 0.45f) * fade, d.R * 2, roundCaps: true);
         }
     }
 
