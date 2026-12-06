@@ -36,7 +36,7 @@ internal sealed class ClaudePicks
 
     /// <summary>
     /// Picks from the last request that brought any (<see cref="Asked"/>), when one was last tried, and
-    /// whether that try failed.
+    /// whether that try failed (or never finished).
     /// </summary>
     private sealed record State(DateTime Asked, List<Quote> Picks, DateTime Tried = default, bool Failed = false);
 
@@ -67,7 +67,8 @@ internal sealed class ClaudePicks
         var now = DateTime.Now;
         lock (_lock)
         {
-            _state = _state with { Tried = now };
+            // Counted as failed until it ends well: a request cut off by the toy closing is retried soon.
+            _state = _state with { Tried = now, Failed = true };
             Save(StatePath, _state);
         }
         _task = Task.Run(() =>
