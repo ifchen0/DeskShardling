@@ -108,6 +108,10 @@ internal sealed partial class ToyWindow : IDisposable
     private bool _clickThrough = true, _quit;
 
     private double _lastT, _lastRoamCheck, _lastCpuSample = double.NegativeInfinity, _lastPaint = double.NegativeInfinity;
+    // Start-up stalls (setting up, the first paint) come before anything is on screen: until a couple of
+    // frames have been painted each step counts as one frame, so the entrance isn't spent unseen.
+    private const int WarmupPaints = 2;
+    private int _paints;
     private ScreenCapture? _prevShot;                   // last capture, compared against to spot moving content
     private ScreenCapture? _spareShot;                  // the one before: its buffer takes the next capture
     private const double ShotKeep = 60;                 // seconds unused before both are released
@@ -203,7 +207,8 @@ internal sealed partial class ToyWindow : IDisposable
             if (_quit) break;
 
             double t = _clock.Elapsed.TotalSeconds;
-            Update(t, Math.Min(t - _lastT, 0.25)); // a long stall (sleep, suspend) doesn't replay as motion
+            // A long stall (sleep, suspend) doesn't replay as motion; at start-up none does.
+            Update(t, Math.Min(t - _lastT, _paints < WarmupPaints ? 1.0 / 60 : 0.25));
             _lastT = t;
 
             ClaudeTick(t);
@@ -219,6 +224,7 @@ internal sealed partial class ToyWindow : IDisposable
             if (_dirty && (full || t - _lastPaint >= SlowFrame))
             {
                 painted = Paint(t);
+                if (painted && _paints < WarmupPaints) _paints++;
                 _dirty = !painted;
                 if (painted) _lastPaint = t;
             }
