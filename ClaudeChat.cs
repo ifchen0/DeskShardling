@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -97,7 +96,6 @@ internal sealed class ClaudeChat : IDisposable
         return tool;
     }
 
-    /// <summary>Start the CLI ahead of the first message (the window opened), if it isn't running.</summary>
     /// <summary>Start the CLI ahead of the first message (it then reports the limits), or ask it for them afresh.</summary>
     public void Warm(double t)
     {
@@ -229,22 +227,19 @@ internal sealed class ClaudeChat : IDisposable
     }
 
     /// <summary>Forget this conversation: the next message starts a new session.</summary>
-    public void NewChat()
-    {
-        Stop();
-        Entries.Clear();
-        _opening = null;
-        ContextUsed = 0;
-        Suggest("");
-        UsageChanged = true;
-        SessionId = null;
-        SessionChanged = Changed = true;
-    }
+    public void NewChat() => Reset(null);
 
     /// <summary>Switch to an earlier session from the history: its conversation is shown, the next message continues it.</summary>
     public void Open(string sessionId)
     {
         if (sessionId == SessionId && Entries.Count > 0) return;
+        Reset(sessionId);
+        LoadTranscript();
+    }
+
+    /// <summary>Stop the CLI and clear what belongs to the shown conversation, then switch to <paramref name="sessionId"/>.</summary>
+    private void Reset(string? sessionId)
+    {
         Stop();
         Entries.Clear();
         _opening = null;
@@ -253,7 +248,6 @@ internal sealed class ClaudeChat : IDisposable
         UsageChanged = true;
         SessionId = sessionId;
         SessionChanged = Changed = true;
-        LoadTranscript();
     }
 
     /// <summary>
@@ -606,255 +600,4 @@ internal sealed class ClaudeChat : IDisposable
 
     /// <summary>The app is closing: end the CLI now rather than leave it behind.</summary>
     public void Dispose() => Stop(wait: true);
-}
-
-/// <summary>One usage window of the plan: the share used (0-1) and when it starts afresh.</summary>
-internal readonly record struct ChatWindowUse(double Used, DateTimeOffset? Resets);
-
-/// <summary>The plan's usage limits as the CLI reports them: the five-hour and seven-day windows.</summary>
-internal sealed record ChatLimits(ChatWindowUse? FiveHour, ChatWindowUse? SevenDay, bool Rejected)
-{
-    /// <summary>The window nearer its limit: the one that would stop the chat first.</summary>
-    public ChatWindowUse? Tighter =>
-        FiveHour is { } f && SevenDay is { } s ? (f.Used >= s.Used ? f : s) : FiveHour ?? SevenDay;
-
-    /// <summary>Read a rate_limit_event's info; a window it leaves out keeps its last value.</summary>
-    public static ChatLimits From(JsonElement info, ChatLimits? previous)
-    {
-        ChatWindowUse? five = previous?.FiveHour, seven = previous?.SevenDay;
-        if (info.TryGetProperty("unifiedWindows", out var windows) && windows.ValueKind == JsonValueKind.Object)
-        {
-            five = Window(windows, "five_hour") ?? five;
-            seven = Window(windows, "seven_day") ?? seven;
-        }
-        else if (Use(info) is { } use)                  // only the window the status is about
-        {
-            string? type = info.TryGetProperty("rateLimitType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-            if (type == "five_hour") five = use;
-            else if (type == "seven_day") seven = use;
-        }
-        bool rejected = info.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == "rejected";
-        return new ChatLimits(five, seven, rejected);
-    }
-
-    /// <summary>
-    /// Read get_usage's rate_limits: per window a percentage (utilization_precise when given) and an ISO reset
-    /// time. A window set to null there (none on this plan) keeps its last value.
-    /// </summary>
-    public static ChatLimits FromUsage(JsonElement limits, ChatLimits? previous)
-    {
-        bool locked = false;
-        ChatWindowUse? Read(string name, ChatWindowUse? last)
-        {
-            if (!limits.TryGetProperty(name, out var w) || w.ValueKind != JsonValueKind.Object) return last;
-            if (!w.TryGetProperty("utilization_precise", out var u) || u.ValueKind != JsonValueKind.Number)
-                if (!w.TryGetProperty("utilization", out u) || u.ValueKind != JsonValueKind.Number) return last;
-            if (w.TryGetProperty("locked_reason", out var lr) && lr.ValueKind == JsonValueKind.String) locked = true;
-            DateTimeOffset? resets = w.TryGetProperty("resets_at", out var r) && r.ValueKind == JsonValueKind.String &&
-                                     DateTimeOffset.TryParse(r.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
-            return new ChatWindowUse(Math.Clamp(u.GetDouble() / 100, 0, 1), resets);
-        }
-        var five = Read("five_hour", previous?.FiveHour);
-        var seven = Read("seven_day", previous?.SevenDay);
-        return new ChatLimits(five, seven, locked);
-    }
-
-    private static ChatWindowUse? Window(JsonElement windows, string name) =>
-        windows.TryGetProperty(name, out var w) ? Use(w) : null;
-
-    private static ChatWindowUse? Use(JsonElement w)
-    {
-        if (w.ValueKind != JsonValueKind.Object || !w.TryGetProperty("utilization", out var u) || u.ValueKind != JsonValueKind.Number)
-            return null;
-        long at = ClaudeChat.Long(w, "resetsAt");
-        return new ChatWindowUse(Math.Clamp(u.GetDouble(), 0, 1), at > 0 ? DateTimeOffset.FromUnixTimeSeconds(at) : null);
-    }
-}
-
-/// <summary>
-/// The speech bubble a chat began with: the line it said (a quote from the notes, or Claude's remark on one),
-/// the note line a remark was about, and the note's path. It goes to Claude ahead of the user's first message
-/// in a tagged block, so the transcript keeps it and the chat can show it again as the opening line.
-/// </summary>
-internal sealed partial record ChatOpening(string Said, string? About, string Note)
-{
-    private const string Open = "<desk-bubble", Close = "</desk-bubble>";
-
-    public string Format()
-    {
-        var sb = new StringBuilder();
-        sb.Append($"{Open} note=\"{Esc(Note)}\">\n");
-        sb.Append("What a speech bubble on my desk just showed me; my reply follows.\n");
-        if (About != null)
-            sb.Append($"<note-line>{Esc(About)}</note-line>\n<your-remark>{Esc(Said)}</your-remark>\n");
-        else sb.Append($"<note-line>{Esc(Said)}</note-line>\n");
-        sb.Append(Close);
-        return sb.ToString();
-    }
-
-    /// <summary>A message that begins with the block: the bubble, and what the user wrote after it.</summary>
-    public static bool TryParse(string message, out ChatOpening opening, out string reply)
-    {
-        opening = null!;
-        reply = "";
-        if (!message.StartsWith(Open, StringComparison.Ordinal)) return false;
-        int end = message.IndexOf(Close, StringComparison.Ordinal);
-        if (end < 0) return false;
-        string block = message[..end];
-        var note = NoteAttr().Match(block);
-        var line = Tagged("note-line", block);
-        if (!note.Success || line == null) return false;
-        var remark = Tagged("your-remark", block);
-        opening = remark != null ? new ChatOpening(remark, line, Unesc(note.Groups[1].Value))
-                                 : new ChatOpening(line, null, Unesc(note.Groups[1].Value));
-        reply = message[(end + Close.Length)..].Trim();
-        return true;
-    }
-
-    private static string? Tagged(string tag, string block)
-    {
-        int a = block.IndexOf($"<{tag}>", StringComparison.Ordinal);
-        int b = block.IndexOf($"</{tag}>", StringComparison.Ordinal);
-        return a < 0 || b < a ? null : Unesc(block[(a + tag.Length + 2)..b]);
-    }
-
-    private static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
-    private static string Unesc(string s) => s.Replace("&quot;", "\"").Replace("&gt;", ">").Replace("&lt;", "<").Replace("&amp;", "&");
-
-    [System.Text.RegularExpressions.GeneratedRegex("^<desk-bubble note=\"([^\"]*)\">")]
-    private static partial System.Text.RegularExpressions.Regex NoteAttr();
-}
-
-/// <summary>A saved session's conversation, read back from the transcript Claude Code keeps for it.</summary>
-internal static class ChatTranscript
-{
-    private static string ProjectsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
-
-    /// <summary>The chat folder's sessions, newest first, titled by their first message.</summary>
-    public static List<(string id, string title, DateTime when)> List(string folder, int max = 60)
-    {
-        var result = new List<(string, string, DateTime)>();
-        var dir = DirectoryFor(folder);
-        FileInfo[] files;
-        try { files = new DirectoryInfo(dir).GetFiles("*.jsonl"); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return result; }
-        foreach (var f in files.OrderByDescending(f => f.LastWriteTime).Take(max))
-        {
-            string? title = FirstMessage(f.FullName);
-            if (title != null) result.Add((Path.GetFileNameWithoutExtension(f.Name), title, f.LastWriteTime));
-        }
-        return result;
-    }
-
-    /// <summary>The first thing the user typed in a transcript, on one line; null if there is none (nothing was said).</summary>
-    private static string? FirstMessage(string file)
-    {
-        try
-        {
-            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            string? line;
-            for (int n = 0; n < 400 && (line = reader.ReadLine()) != null; n++)
-            {
-                if (!line.Contains("\"type\":\"user\"")) continue;
-                foreach (var (kind, text) in Parse(line))
-                    if (kind is ChatKind.User or ChatKind.Opening)
-                    {
-                        // A chat begun from a bubble is known by the bubble's line rather than the reply to it.
-                        var first = kind == ChatKind.Opening && ChatOpening.TryParse(text, out var o, out _) ? o.Said : text;
-                        var one = first.ReplaceLineEndings(" ").Trim();
-                        return one.Length > 80 ? one[..79] + "…" : one;
-                    }
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return null;
-    }
-
-    /// <summary>Move a session's transcript (and its subagents' folder) to the Recycle Bin, without asking.</summary>
-    public static void Delete(string folder, string sessionId)
-    {
-        if (sessionId.Length == 0 || sessionId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || sessionId.Contains("..")) return;
-        var dir = DirectoryFor(folder);
-        var paths = new[] { Path.Combine(dir, sessionId + ".jsonl"), Path.Combine(dir, sessionId) }
-            .Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
-        if (paths.Count == 0) return;
-        var op = new SHFILEOPSTRUCT
-        {
-            wFunc = FO_DELETE,
-            pFrom = string.Join('\0', paths) + '\0',   // the marshaller adds the final null of the double-null list
-            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
-        };
-        SHFileOperation(ref op);
-    }
-
-    private const uint FO_DELETE = 3;
-    private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
-
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private struct SHFILEOPSTRUCT
-    {
-        public IntPtr hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
-        public int fAnyOperationsAborted; public IntPtr hNameMappings; public string? lpszProgressTitle;
-    }
-
-    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
-
-    /// <summary>Where Claude Code keeps a folder's transcripts: its path with every character but letters and digits made a dash.</summary>
-    private static string DirectoryFor(string folder) =>
-        Path.Combine(ProjectsRoot, new string(folder.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()));
-
-    public static List<(ChatKind kind, string text)> Read(string folder, string sessionId)
-    {
-        var result = new List<(ChatKind, string)>();
-        var file = Path.Combine(DirectoryFor(folder), sessionId + ".jsonl");
-        if (!File.Exists(file)) return result;
-
-        IEnumerable<string> lines;
-        try { lines = File.ReadAllLines(file); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return result; }
-        foreach (var line in lines) result.AddRange(Parse(line));
-        return result;
-    }
-
-    /// <summary>What one transcript line holds for the chat: the user's words, Claude's text, its steps.</summary>
-    private static List<(ChatKind kind, string text)> Parse(string line)
-    {
-        var result = new List<(ChatKind, string)>();
-        try
-        {
-            using var doc = JsonDocument.Parse(line);
-            var e = doc.RootElement;
-            string? type = e.TryGetProperty("type", out var t) ? t.GetString() : null;
-            if (type is not ("user" or "assistant") || !e.TryGetProperty("message", out var m)) return result;
-            if (e.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True) return result;
-            if (!m.TryGetProperty("content", out var c)) return result;
-            if (type == "user")
-            {
-                // What the user typed: a string, or text blocks (tool results are the CLI's, not theirs).
-                string text = c.ValueKind == JsonValueKind.String ? c.GetString() ?? ""
-                    : c.ValueKind == JsonValueKind.Array
-                        ? string.Join("\n", c.EnumerateArray().Where(b => b.TryGetProperty("type", out var bt) && bt.GetString() == "text")
-                                             .Select(b => b.GetProperty("text").GetString()))
-                        : "";
-                if (ChatOpening.TryParse(text, out _, out var reply))
-                {
-                    result.Add((ChatKind.Opening, text));
-                    result.Add((ChatKind.User, reply));
-                }
-                else if (text.Length > 0 && !text.StartsWith('<')) result.Add((ChatKind.User, text));
-            }
-            else if (c.ValueKind == JsonValueKind.Array)
-                foreach (var b in c.EnumerateArray())
-                {
-                    string? bt = b.TryGetProperty("type", out var x) ? x.GetString() : null;
-                    if (bt == "text" && b.GetProperty("text").GetString() is { Length: > 0 } text) result.Add((ChatKind.Assistant, text));
-                    else if (bt == "tool_use" && ToyWindow.StepLine(b.GetProperty("name").GetString() ?? "",
-                                 b.TryGetProperty("input", out var inp) ? inp : default) is { } step)
-                        result.Add((ChatKind.Step, step));
-                }
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
-        return result;
-    }
 }
