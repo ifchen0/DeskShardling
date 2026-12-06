@@ -44,7 +44,7 @@ internal sealed class ChatWindow
     public event Action? Activated;
     public event Action<int, bool>? PermissionAnswered;
     public event Action? HistoryRequested;
-    public event Action<string>? OpenRequested;
+    public event Action<string>? OpenRequested, DeleteRequested;
 
     /// <summary>The page is up and listening.</summary>
     public bool IsReady { get; private set; }
@@ -371,6 +371,7 @@ internal sealed class ChatWindow
                 case "history": HistoryRequested?.Invoke(); break;
                 case "link": OpenExternal(m.GetProperty("href").GetString() ?? ""); break;
                 case "open": OpenRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
+                case "delete": DeleteRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
                 case "drop":
                     var paths = new List<string>();
                     if (args.AdditionalObjects is { } objects)

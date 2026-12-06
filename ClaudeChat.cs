@@ -683,6 +683,36 @@ internal static class ChatTranscript
         return null;
     }
 
+    /// <summary>Move a session's transcript (and its subagents' folder) to the Recycle Bin, without asking.</summary>
+    public static void Delete(string folder, string sessionId)
+    {
+        if (sessionId.Length == 0 || sessionId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || sessionId.Contains("..")) return;
+        var dir = DirectoryFor(folder);
+        var paths = new[] { Path.Combine(dir, sessionId + ".jsonl"), Path.Combine(dir, sessionId) }
+            .Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+        if (paths.Count == 0) return;
+        var op = new SHFILEOPSTRUCT
+        {
+            wFunc = FO_DELETE,
+            pFrom = string.Join('\0', paths) + '\0',   // the marshaller adds the final null of the double-null list
+            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+        };
+        SHFileOperation(ref op);
+    }
+
+    private const uint FO_DELETE = 3;
+    private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct SHFILEOPSTRUCT
+    {
+        public IntPtr hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
+        public int fAnyOperationsAborted; public IntPtr hNameMappings; public string? lpszProgressTitle;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
+
     /// <summary>Where Claude Code keeps a folder's transcripts: its path with every character but letters and digits made a dash.</summary>
     private static string DirectoryFor(string folder) =>
         Path.Combine(ProjectsRoot, new string(folder.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()));

@@ -60,7 +60,12 @@
   blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--quote); }
   #history { position: absolute; inset: 0; overflow-y: auto; padding: 8px; display: none; background: var(--bg); }
   #history.open { display: block; }
-  #history .item { padding: 7px 10px; border-radius: 6px; cursor: pointer; border-left: 3px solid transparent; }
+  #history .item { padding: 7px 10px; border-radius: 6px; cursor: pointer; border-left: 3px solid transparent;
+                   display: flex; align-items: center; gap: 8px; }
+  #history .item .text { flex: 1; min-width: 0; }
+  /* To the Recycle Bin, on hover; the chat in use has none. */
+  #history .item .del { width: 28px; height: 28px; flex: none; visibility: hidden; }
+  #history .item:hover .del { visibility: visible; }
   #history .item:hover { background: var(--fill); }
   #history .item.current { background: var(--fill); border-left-color: var(--accent); }
   #history .item .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -215,6 +220,15 @@
     if (b) post({ type: 'perm', id: +b.dataset.perm, allow: b.dataset.allow === '1' });
   });
   history.addEventListener('click', e => {
+    const del = e.target.closest('button.del');
+    if (del) {
+      const it = del.closest('.item');
+      post({ type: 'delete', id: it.dataset.id });
+      it.remove();
+      if (!history.querySelector('.item')) history.innerHTML = '<div class="empty">No earlier chats yet.</div>';
+      input.focus();
+      return;
+    }
     const item = e.target.closest('.item');
     if (!item || (!item.classList.contains('current') && !mayLeave())) return;
     closeHistory(); post({ type: 'open', id: item.dataset.id }); input.focus();
@@ -237,7 +251,14 @@
       div.dataset.id = it.id;
       const t = document.createElement('div'); t.className = 't'; t.textContent = it.title || '(no message)';
       const d = document.createElement('div'); d.className = 'd'; d.textContent = it.when;
-      div.append(t, d);
+      const text = document.createElement('div'); text.className = 'text';
+      text.append(t, d);
+      div.append(text);
+      if (it.id !== current) {
+        const del = document.createElement('button'); del.className = 'icon del'; del.title = 'Move to the Recycle Bin';
+        del.innerHTML = '&#xE74D;';
+        div.append(del);
+      }
       history.appendChild(div);
     }
     history.classList.add('open');

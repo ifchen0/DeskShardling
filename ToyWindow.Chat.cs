@@ -56,6 +56,12 @@ internal sealed partial class ToyWindow
         w.NewChatRequested += () => { _chat?.NewChat(); _chatCleared = true; };
         w.PermissionAnswered += (id, allow) => _chat?.Answer(id, allow);
         w.HistoryRequested += () => w.ShowHistory(ChatTranscript.List(ClaudeChat.Folder), _chat?.SessionId);
+        w.DeleteRequested += id =>
+        {
+            // Not the chat in use: its CLI may still be writing to it (the page offers no button for it).
+            if (id.Length == 0 || id == _chat?.SessionId) return;
+            Task.Run(() => ChatTranscript.Delete(ClaudeChat.Folder, id));
+        };
         w.OpenRequested += id =>
         {
             if (_chat == null || id.Length == 0 || id == _chat.SessionId) return;
