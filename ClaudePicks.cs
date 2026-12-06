@@ -223,11 +223,16 @@ internal sealed class ClaudePicks
         sb.AppendLine("- voice: the thing in the line speaking for itself, in the first person;");
         sb.AppendLine("- toy: the toy's own first-person reaction, as a little glass cube on a desk;");
         sb.AppendLine("- bet: a bet or a prediction about how it turns out;");
-        sb.AppendLine("- parody: a famous saying, film or game line reworded to be about the line; only lines most people " +
-                      "know, so the original is recognised at once.");
+        sb.AppendLine("- parody: a famous saying, film or game line reworded to be about the line; only lines most speakers of " +
+                      "the remark's language know in that language (for Chinese: a chengyu, a common saying, a well-known " +
+                      "Chinese-language film or ad line), so the original is recognised at once; if none fits, use another form.");
         sb.AppendLine("Prefer forms whose frame is recognised at a glance (a news tag, a star rating, \"Wanted:\", \"Today's forecast:\"), " +
                       "so the remark lands even on a skim and without knowing the jargon. Avoid jokes that only work through a pun " +
                       "or wordplay on a technical term. Write the frame in the remark's language.");
+        sb.AppendLine("Write as a native speaker of the remark's language would, in phrasing they already use. Never carry over " +
+                      "an idiom, saying, quote or stock phrase from another language word for word (such as an English trailer's " +
+                      "\"This summer...\" or an English joke like \"no smoke\" for a smoke test): if it only makes sense in its " +
+                      "original language, it will read as nonsense.");
         sb.AppendLine();
         sb.AppendLine("Mostly name what the line is about in your own words; quote a short piece of it in quotation marks (「」 in " +
                       "Chinese or Japanese) only when its exact wording is the point, in at most a third of the remarks. Text in " +
