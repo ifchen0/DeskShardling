@@ -132,6 +132,11 @@ internal sealed partial class ToyWindow
 
         switch (ev)
         {
+            // Background work finishing wakes the session with a notification, which comes as a prompt too:
+            // the turn it continues is not a new one, so its Stop still counts as the end of the wait.
+            case "UserPromptSubmit" when Str(e, "prompt")?.StartsWith("<task-notification>", StringComparison.Ordinal) == true:
+                break;
+
             case "UserPromptSubmit":
                 _turnStart[session] = t;
                 _awaitingAgents.Remove(session);        // a new turn: its own Stop says what is still running
@@ -190,10 +195,7 @@ internal sealed partial class ToyWindow
 
             case "Stop" when agent == null:
             {
-                int running = 0;
-                if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
-                    foreach (var task in tasks.EnumerateArray())
-                        if (Str(task, "status") == "running") running++;
+                int running = InFlight(e);
                 bool announce;
                 if (_turnStart.Remove(session, out double start)) announce = t - start >= LongTurn;
                 // Woken by its background agents finishing, not by a prompt: the turn they kept open is over
@@ -242,10 +244,7 @@ internal sealed partial class ToyWindow
                 b.Tasks++;
                 break;
             case "Stop" when agent == null:
-                b.Tasks = 0;
-                if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
-                    foreach (var task in tasks.EnumerateArray())
-                        if (Str(task, "status") == "running") b.Tasks++;
+                b.Tasks = InFlight(e);
                 break;
         }
         if (b.Tasks == 0 && b.Agents.Count == 0) _background.Remove(session);
@@ -285,6 +284,16 @@ internal sealed partial class ToyWindow
         foreach (var turn in _mainTurns.Values)
             if (!(turn.FromChat ? ChatSeen(t) : FindClaudeOnScreen(turn.Project))) { _mainUnseen = true; break; }
         return _mainUnseen;
+    }
+
+    /// <summary>The background work a Stop lists as not finished yet: running, or pending its start.</summary>
+    private static int InFlight(JsonElement e)
+    {
+        int n = 0;
+        if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
+            foreach (var task in tasks.EnumerateArray())
+                if (Str(task, "status") is "running" or "pending") n++;
+        return n;
     }
 
     /// <summary>Some session has background work running.</summary>
