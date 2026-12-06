@@ -7,8 +7,10 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Quotes from the user's notes, shown now and then in a speech bubble above the shape.
-/// Never while the user is typing, away, presenting or in Do Not Disturb, or while the shape is busy.
+/// Things to say in a speech bubble above the shape: the toy's own built-in lines (<see cref="LinePack"/>) and,
+/// when the user lets it, quotes from their notes, about half and half. On request (Say something), or by
+/// itself now and then when that is on; never by itself while the user is typing, away, presenting or in Do
+/// Not Disturb, or while the shape is busy.
 /// </summary>
 internal sealed partial class ToyWindow
 {
@@ -22,6 +24,8 @@ internal sealed partial class ToyWindow
 
     private Settings _settings = Settings.Load();
     private readonly NoteQuotes _quotes = new();
+    private readonly LinePack _lines = new();
+    private const double NoteShare = 0.5;               // with notes quoted: how often a line comes from them
     private DateTime _settingsStamp;
     private double _lastSettingsCheck, _nextQuote = double.PositiveInfinity, _lastKeyAt = double.NegativeInfinity;
 
@@ -50,7 +54,7 @@ internal sealed partial class ToyWindow
 
     private void ApplySettings(double t)
     {
-        _quotes.SetSource(_settings.NotesFolder, _settings.Exclude);
+        _quotes.SetSource(_settings.UseNotes ? _settings.NotesFolder : null, _settings.Exclude);
         _scene.SetSize((float)_settings.Size);           // eases to an edited value
         ApplyWater();
         ScheduleQuote(t, first: true);
@@ -93,7 +97,7 @@ internal sealed partial class ToyWindow
         PicksTick(t);
 
         if (_bubble != null || t < _nextQuote) return;
-        if (CanTalk(t) && _quotes.Next() is { } q)     // picks wait for the cursor (PicksNear)
+        if (CanTalk(t) && NextLine() is { } q)         // picks wait for the cursor (PicksNear)
         {
             ShowQuote(q, t);
             ScheduleQuote(t);
@@ -112,7 +116,7 @@ internal sealed partial class ToyWindow
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 
     /// <summary>
-    /// "Say something" from the menu: Claude's next pick if one is waiting, else a quote from the notes,
+    /// "Say something" from the menu: Claude's next pick if one is waiting, else a line (<see cref="NextLine"/>),
     /// never a wait (an empty stock is refilled in the background, once the gap since the last try is
     /// over).
     /// </summary>
@@ -123,19 +127,15 @@ internal sealed partial class ToyWindow
         SayQuote(t);
     }
 
-    /// <summary>A quote right away, or a hint about why there is none.</summary>
-    private void SayQuote(double t)
+    /// <summary>A line right away; a shrug only if even the built-in lines couldn't be read.</summary>
+    private void SayQuote(double t) => ShowQuote(NextLine() ?? new Quote("Nothing to say right now.", "DeskShardling"), t);
+
+    /// <summary>A quote from the notes about half the time while they are quoted, else a built-in line.</summary>
+    private Quote? NextLine()
     {
-        if (_settings.Quotes != QuoteFrequency.Off && _quotes.Next() is { } q)
-        {
-            ShowQuote(q, t);
-            return;
-        }
-        string hint = _settings.Quotes == QuoteFrequency.Off ? "Nothing to say right now."
-            : _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
-            : _quotes.Scanning ? "Still reading your notes…"
-            : "Found nothing to quote in that folder (.md files).";
-        ShowQuote(new Quote(hint, "DeskShardling"), t);
+        bool notes = _settings.UseNotes && _quotes.Count > 0;
+        if (notes && Random.Shared.NextDouble() < NoteShare && _quotes.Next() is { } q) return q;
+        return _lines.Next(DateTime.Now) ?? (notes ? _quotes.Next() : null);
     }
 
     /// <summary>Put <paramref name="q"/> up in a bubble; false if it couldn't be shown (no graphics right now).</summary>
@@ -276,28 +276,46 @@ internal sealed partial class ToyWindow
     // ------------------------------------------------------------ menu
 
     private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
-                      MenuQuotesToggle = 14, MenuClaudeChime = 15;
+                      MenuQuotesToggle = 14, MenuClaudeChime = 15, MenuNotesToggle = 18;
 
     /// <summary>
-    /// The quotes group of Settings: an on tick (on when ticked), then what belongs to it, indented and
-    /// grayed while it is off: how often, the notes folder, and Claude's remarks on them.
+    /// The talking group of Settings, two ticks (on when ticked), each with what belongs to it indented and
+    /// grayed while it is off: talking by itself, with how often; quoting the notes, with the folder and
+    /// Claude's remarks on them.
     /// </summary>
     private void AddQuotesItems(IntPtr menu)
     {
         bool on = _settings.Quotes != QuoteFrequency.Off;
-        AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Quotes from my notes");
+        AppendMenu(menu, MF_STRING | (on ? MF_CHECKED : 0), MenuQuotesToggle, "Say things now and then");
         uint off = on ? 0 : MF_GRAYED;
-        var current = on ? _settings.Quotes : _settings.QuotesWhenOn;  // while off, the pace they come back at
+        var current = on ? _settings.Quotes : _settings.QuotesWhenOn;  // while off, the pace it comes back at
         (QuoteFrequency f, string label)[] options =
         {
-            (QuoteFrequency.Rare, "    Now and then (~30 min)"),
-            (QuoteFrequency.Often, "    Often (~10 min)"),
+            (QuoteFrequency.Rare, "    About every 30 min"),
+            (QuoteFrequency.Often, "    About every 10 min"),
         };
         foreach (var (f, label) in options)
             AppendMenu(menu, MF_STRING | off | (current == f ? MF_CHECKED : 0), MenuFrequency + (int)f, label);
+        bool notes = NotesQuoted;
+        AppendMenu(menu, MF_STRING | (notes ? MF_CHECKED : 0), MenuNotesToggle, "Quotes from my notes");
         string folder = _settings.NotesFolder is { } d ? $" ({Path.GetFileName(d.TrimEnd('\\', '/'))})" : "";
-        AppendMenu(menu, MF_STRING | off, MenuFolder, "    Notes folder…" + folder);
+        AppendMenu(menu, MF_STRING | (notes ? 0 : MF_GRAYED), MenuFolder, "    Notes folder…" + folder);
         AddPicksItems(menu);
+    }
+
+    /// <summary>The notes are quoted: allowed, and there is a folder to quote.</summary>
+    private bool NotesQuoted => _settings.UseNotes && _settings.NotesFolder != null;
+
+    /// <summary>Ask for a notes folder; true if one was picked.</summary>
+    private bool PickNotesFolder(double t)
+    {
+        ForceClickThrough();                            // the dialog is modal: don't block the rest of the screen
+        if (FolderPicker.Pick(_hwnd, "Choose a folder of notes to quote from", _settings.NotesFolder) is not { } path) return false;
+        _settings.NotesFolder = path;
+        _settings.UseNotes = true;
+        SaveSettings();
+        ApplySettings(t);
+        return true;
     }
 
     /// <summary>
@@ -344,10 +362,20 @@ internal sealed partial class ToyWindow
                 SayNow(t);
                 return true;
             case MenuFolder:
-                ForceClickThrough();                    // the dialog is modal: don't block the rest of the screen
-                if (FolderPicker.Pick(_hwnd, "Choose a folder of notes to quote from", _settings.NotesFolder) is { } path)
+                PickNotesFolder(t);
+                return true;
+            case MenuNotesToggle:
+                if (NotesQuoted)
                 {
-                    _settings.NotesFolder = path;
+                    _settings.UseNotes = false;         // the folder is kept, to come back to
+                    SaveSettings();
+                    ApplySettings(t);
+                    SyncPicksNotes();                   // Claude's picks no longer quote the notes either
+                }
+                else if (_settings.NotesFolder == null) PickNotesFolder(t);
+                else
+                {
+                    _settings.UseNotes = true;
                     SaveSettings();
                     ApplySettings(t);
                 }
@@ -372,7 +400,6 @@ internal sealed partial class ToyWindow
                 }
                 else _settings.Quotes = _settings.QuotesWhenOn;
                 SaveSettings();
-                SyncPicksNotes();                       // quotes off: Claude's picks no longer quote the notes either
                 ScheduleQuote(t, first: true);
                 return true;
             case >= MenuFrequency and < MenuFrequency + 3:

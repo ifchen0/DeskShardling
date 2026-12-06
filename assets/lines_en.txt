@@ -1,0 +1,779 @@
+# DeskShardling built-in lines (en): tags<TAB>text. Made by tools/linepack.
+	Mute button: because nobody needed that sigh.
+	Printers: turning 'just one page' into a quest.
+	Tomorrow: where all your unfinished tasks live happily.
+	Copy once. Paste everywhere. Regret later.
+	Ctrl+C, Ctrl+V. Hard work, minus the work.
+	New year, new notebook. Old habits sold separately.
+	Cozy socks. Because cold toes ruin great ideas.
+	Cold tea. Same as before, only sadder.
+	Reboot. Because yelling at it didn't work.
+	Remind Me Tomorrow: loyal since forever.
+	Reboot: the original fresh start. Now with extra waiting.
+	Loading spinner: because staring at nothing needs a hobby.
+	Our chair: because your back has been through enough.
+	Our chair: sit down, stay a while, stand up eventually.
+	Recycle bin: because delete deserves a second chance.
+	Lean back, spin once, forget the deadline.
+	Hot coffee, now with a free drinking window of ten minutes.
+	Heat it once, forget it twice. Our mugs understand.
+	Folders: where your desktop clutter goes to hide.
+	Microwave it again. Your cup believes in second chances.
+	Napkins: because your keyboard didn't ask for crumbs.
+	Rain: free water for the plants, free naps for you.
+	A shoulder roll a day keeps the hunch away.
+	The cursor: always ready, always waiting for you.
+	Hot tea: a warm hug that fits in a mug.
+	Desk Tidy Tray: because the pile won't sort itself.
+	Charger: the only friend there when you're at 1%.
+	The Weekend: two days, zero meetings. Limited time, weekly.
+	Stay-warm mugs: for when you'll get to it eventually.
+	Charge now, panic never. Plug in and breathe.
+	Q: Can I eat during calls? A: Mute first, chew second.
+	Q: Should I close my tabs? A: Yes. You won't, but yes.
+	Q: Can I keep every icon? A: Sure. You won't find any.
+	Q: Is a fifth coffee wise? A: Your hands already answered.
+	Q: Why do my cables always tangle? A: They enjoy company.
+	Q: Why is my tea cold again? A: You said 'one more email.'
+	Q: Should I sort my icons? A: Yes. Tomorrow. Like always.
+	Q: How do I know I'm muted? A: Ask. Then ask again.
+	Q: Is my messy desk a problem? A: Only when lunch moves in.
+	Q: Why does the printer hate me? A: It hates everyone.
+	Q: Why is my tea cold? A: You wandered off. Again.
+	Q: Screen too bright? A: Turn it down. Yes, that easy.
+	Q: Should I restart now? A: You already know the answer.
+	Q: Back sore? A: The chair has opinions. Go stand a bit.
+	Q: Why does my back hurt? A: Stand up. Walk. Return.
+	Q: Why so many tabs? A: You keep them as promises.
+	Q: Why is my tea cold again? A: You were busy being busy.
+	Q: Is cold coffee bad? A: Only if you wanted it hot.
+	Q: How do I start? A: Open the file. That's a start.
+	Q: Rain ruined my plans. A: Plan a nap. Naps never cancel.
+	Q: Why is my neck stiff? A: You've been staring since nine.
+	Q: Is it Friday yet? A: Check back at five.
+	Q: Why am I sleepy at 3? A: You're human. Go stretch.
+	Q: Should I restart it? A: Save first, then yes.
+	Q: Is reusing one password okay? A: Only if you like chaos.
+	Q: Empty the bin without looking? A: Look first. Always.
+	Q: Should I update now? A: Not before a big deadline.
+	Q: Too many tasks? A: Cross one off. Any one.
+	Q: Should I restart? A: Yes. You already know you should.
+	Q: Should I start now? A: Yes. Even badly. Even briefly.
+	Q: How do I leave a meeting? A: Say thanks and stand up.
+	Deadline at midnight? Check whose midnight it is.
+	The bumps on F and J keys help fingers find home row.
+	Every 20 minutes, look 20 feet away for 20 seconds.
+	Every open tab uses memory, even the ones you forgot.
+	Headset mics often have a mute switch apart from the app.
+	Nuts keep longer in the fridge than in a warm drawer.
+	Raindrops aren't teardrop-shaped. Big ones look like buns.
+	A longer password usually beats a trickier short one.
+	Some Pacific islands start the new year before anyone else.
+	Staring at a screen makes you blink less. Blink on purpose.
+	Hold a stretch 20 to 30 seconds; bouncing doesn't help.
+	A day has 86,400 seconds; a weekend has 172,800 of them.
+	You blink less while staring at a screen. Blink now.
+	A bug that vanishes when you watch it is still a bug.
+	Bet you a coffee it stops raining the moment you leave.
+	Bet: you'll empty the bin right before needing a file.
+	I bet five coffees your resolution dies by February.
+	Bet: that file is on the desktop, under the other file.
+	Bet: someone says 'you're on mute' within one minute.
+	Prediction: this quick task eats your whole afternoon.
+	I bet you sit up straight for exactly one minute.
+	Bet: that restart prompt gets 'later' five more times.
+	Bet: you'll reopen the bin within a minute of emptying it.
+	I bet you reheat that coffee twice, then drink it cold.
+	Bet: the restart takes longer than the problem it fixes.
+	Bet: ten more minutes of scrolling will become an hour.
+	I bet the last 1% of loading takes the longest.
+	I predict rain the day you leave your umbrella home.
+	I bet the restart takes longer than you promised yourself.
+	Bet: your snack lasts under ten minutes.
+	I bet you'll still have this tab open next week.
+	I bet you look at the clock within a minute.
+	I bet you check your phone within a minute of this.
+	I bet the bug is a typo. Loser buys the coffee.
+	Bet: this list will still be here tomorrow.
+	Bet: you'll paste into the wrong window before lunch.
+	I bet the coffee is cold before your next sip.
+	Bet: that spinner outlasts your coffee. Any takers?
+	Prediction: this deadline gets done in the last hour.
+	I bet the cup is cold by the time you remember it.
+	Bet: your next password will start with a capital letter.
+	Bet: the umbrella is at home when the rain starts.
+	Bet: the snack bag is empty before the meeting ends.
+	I bet the first frost comes before you find your gloves.
+	I bet the printer jams on the one page that matters.
+	Bet: the battery hits 1% just before you save.
+	I predict that tea gets finished cold. Again.
+	I bet your password ends with a 1.
+	Bet: that 'quick fix' takes until dinner.
+	I bet your resolution lasts until the third week.
+	fix: squash the bug nobody admitted to writing
+	fix: removed bug, added three smaller bugs
+	fix: turned it off and on again, no further questions
+	feat: add second snack drawer, refs hunger
+	feat: close 30 tabs, keep the one that matters
+	fix: move 63 icons into one folder named 'Later'
+	feat: add new year, keep all the old bugs
+	fix: stop blaming the cache, it was me
+	feat: finish one task before adding three more
+	fix: stop promising the deadline is flexible
+	feat: add a spinner that admits it doesn't know
+	fix: stop blaming the keyboard for the missing semicolon
+	chore: move the pile on the left to the pile on the right
+	fix: stop starting the work the night before
+	fix: check mute before commenting on the meeting
+	fix: stop using the dog's name as the password
+	fix: remove three mugs from desk, stability improved
+	fix: stop printer from jamming on page one of two
+	fix: clock runs slower whenever a meeting is on
+	fix: stop adding tasks, start doing tasks
+	feat: add a second reboot because the first one lied
+	feat: add one tiny resolution, remove the other nine
+	fix: remember to unmute before speaking
+	fix: stop cursor hiding behind the other window
+	fix: stop checking the clock every two minutes
+	feat: add second cup of tea before the meeting
+	fix: stop routing every cable through the same knot
+	fix: reconnect to Wi-Fi by walking closer to the router
+	fix: remove the second paste, nobody needed two
+	fix: cursor no longer hides behind the third window
+	fix: stop slouching, reset spine to default
+	fix: restart once more before asking for help
+	feat: add scarf to morning routine
+	feat: reheat the tea, again
+	fix: stop answering email after sundown
+	fix: drink coffee before it reaches room temperature
+	fix: shorten weekly meeting from 60 minutes to 15
+	Today's forecast: rain, with a high chance of staying in.
+	Today's forecast: sunny, with scattered 'you're on mute'.
+	Today's horoscope: you start something. Finishing is next year.
+	Today's forecast: tabs rising, focus falling by noon.
+	Horoscope: today you will rewrite the list, not do it.
+	Today's forecast: your coffee, warm at 9, cold by 9:10.
+	Today's forecast: full bars in the kitchen, none at desk.
+	Horoscope: a warm drink awaits you. It will not be warm.
+	Today's horoscope: a snack finds you at 3 p.m. Accept.
+	Today's forecast: light rain, heavy sighing, clear by noon.
+	Horoscope: a snack you forgot about will find you today.
+	Horoscope: a charger will cross your path. Grab it.
+	Horoscope: the file you deleted will be needed by noon.
+	Horoscope: a pop-up asks you to restart. Stay strong.
+	Today's forecast: strong coffee early, cold tea by noon.
+	Today's forecast: scattered chores, 90% chance of snacks.
+	Horoscope: a snack in your drawer brings luck today.
+	Today's forecast: tabs piling up by noon.
+	Daily horoscope: a stretch is written in your stars.
+	Today's horoscope: your chair leans back; so should you.
+	Today's forecast: scattered pings, clearing by evening.
+	Taurus: a snack you hide today will be found by noon.
+	Today's horoscope: a tangle awaits you behind the desk.
+	Horoscope: a deadline approaches. Mercury is not to blame.
+	Today's forecast: scattered papers, a chance of lost pen.
+	Today's forecast: calm morning, heavy deadlines by four.
+	Today's horoscope: you will forget a password. Stay calm.
+	Today's forecast: cursor drifts left, misclicks likely.
+	Today's forecast: cold hands, warm mug, staying in.
+	Today's forecast: paper jams, clearing by lunch.
+	Horoscope: a cold cup waits under your paperwork.
+	Horoscope: an old password returns at the worst moment.
+	Horoscope: your meeting will run over. Bring snacks.
+	You call it good posture. The chair calls it a rumor.
+	Your to-do list has a to-do list. Impressive.
+	Turning it off and on again counts as a plan, I suppose.
+	You unmuted to say nothing. Bold strategy.
+	Your Wi-Fi bars are full. Your excuses are not.
+	That's your third snack run. The chair has noticed.
+	Your cursor isn't lost. You just stopped looking at it.
+	You call it research. The tabs call it hoarding.
+	The chair has held you up longer than your resolutions.
+	Your resolution list is still a draft. Like last year's.
+	The clock isn't slow. It's just watching you watch it.
+	You call it ergonomic. Your spine calls it a rumor.
+	You muted the chat, then checked it nine times. Bold.
+	That's the third "just one" chip. Math is not your thing.
+	Fourth coffee. Productivity left a note: "Nice try."
+	Forty tabs open, and you're reading none of them.
+	Calling it a feature won't make the bug leave.
+	You untangle one cable and somehow tie three new ones.
+	Full Wi-Fi bars, and the page still won't load. Classic.
+	Forty icons on the desktop, and you search for one.
+	That deadline was visible from space. You blinked.
+	Copy, paste, rename it 'final'. Original work, truly.
+	Your desk has layers. Archaeologists would call it a dig.
+	A new calendar won't fix the old you. Nice try, though.
+	Shaking the mouse to find your cursor? I saw that.
+	'Restart later,' you said. That was three weeks ago.
+	"Works on my machine" is not a bug fix.
+	Battery at 5%, and you still opened one more tab.
+	That cup has been 'just one more minute' since ten.
+	Turning it off and on again is not a personality.
+	Your password is 'password1'. Very secret. Very bold.
+	Closing the laptop at 5:01 counts as a sprint finish.
+	Deadline's tomorrow? You've had a week. Bold of you.
+	Your battery is at 4%, and you're still opening more tabs.
+	Tidied the desk twice. The work is still waiting.
+	Fifty minutes of meeting, one minute of decision.
+	You'll reboot it later. The 47 tabs know you won't.
+	The spinner is very confident. The page, less so.
+	Forty icons, and you still search for the one file.
+	Adding a task to the list does not count as doing it.
+	Your coffee went cold. You went to another tab.
+	It works on my machine, said everyone before the crash.
+	The deadline isn't closer. You're just finally looking.
+	Nothing says security like a sticky note on the monitor.
+	Same password everywhere is not loyalty. It's laziness.
+	That blinking cursor is waiting. So is your deadline.
+	Cold again, and you still refuse to find your scarf.
+	The printer works fine until you're in a hurry.
+	Staring at the clock never made the weekend come sooner.
+	Deleted it to free space. The recycle bin disagrees.
+	Your tea has been cold since nine. It isn't waiting for you.
+	Rebooting fixed it again. What was your other plan, hope?
+	Full Wi-Fi bars, empty page. Confidence without delivery.
+	It worked five minutes ago. I touched nothing.
+	Please be the restart. Please be the restart. Please.
+	Of course I left the umbrella at home. Of course.
+	Oh no, was I on mute that whole time?
+	Who made this screen so bright? Oh. It was me.
+	It says ready. It is lying.
+	Who took the last biscuit and left the empty packet?
+	Just one more item, then I'll start. Honest.
+	Why are there seven cables and I need the bottom one?
+	Did I just reheat this same coffee three times?
+	I'll start it tomorrow. Tomorrow me hates this.
+	Where did I save that file? Oh. Desktop. Of course.
+	Where did I put it? It was right here. Under everything.
+	Why is it pasted in that font? Why. Whyyy.
+	It was working a minute ago. I touched nothing.
+	It's due at five. It's four fifty-eight. Great.
+	Eight characters, one capital, one symbol... why, though?
+	Who ate my yogurt? It had a name on it.
+	There's a fly in the office and it's winning.
+	Who wrote this? ...oh. It was me.
+	It worked yesterday. I changed nothing. Nothing!
+	Did it just restart? Why? I had eleven tabs. Eleven.
+	Who took my mug? ...Oh. It's here. Stone cold.
+	Who maxed the brightness? My eyes want a lawyer.
+	Who ate the last cookie? I saw the crumbs.
+	Wi-Fi, buddy, not now. Not in the middle of saving.
+	Why is the cursor spinning? It was fine a minute ago.
+	Did I just empty the bin? Please say I didn't.
+	Who took my chair? It was exactly the right height.
+	Same me, new calendar. Great plan, honestly.
+	Who took my chair again? It was set perfectly.
+	Where is that tab? I swear it was right here.
+	Ugh, it's been spinning since my last birthday.
+	Of course I forgot the umbrella. Of course.
+	Eight characters, one symbol, one miracle. Really?
+	Did it just restart? I was mid-sentence!
+	Why is it colder in here than outside? Thermostat, anyone?
+	Who left a half-eaten cracker in my pen tray?
+	Freezing in here again. Who touched the thermostat?
+	Why does it say 'ready' and then print nothing?
+	I swear I just made this tea.
+	Forgot my password again. Third reset this week.
+	It's only 2 p.m.? This clock must be broken.
+	Ping, ping, ping. Nobody needs me that much.
+	Why is the deadline always sooner than I remember?
+	Same resolution as last year. I'll just reuse the list.
+	Please don't ask me anything, please don't ask me anything.
+	Did I copy that, or did I just think about copying it?
+	Why is it only slow when I'm on the call.
+	BREAKING: Man says 'can you hear me?' eleven times.
+	BREAKING: Spinner still spinning, sources say it's trying.
+	BREAKING: Man speaks ten minutes on mute; no one told him.
+	BREAKING: One tiny moth takes over the entire lamp.
+	BREAKING: Printer jam reported. Nobody admits to anything.
+	BREAKING: Charger located three desks away, still in use.
+	BREAKING: Update 'ready in 2 minutes' now at 47 minutes.
+	BREAKING: Restart fixes everything; experts baffled.
+	BREAKING: Desk chair rolls away two inches; no witnesses.
+	BREAKING: Wi-Fi drops the moment the file is 99% sent.
+	BREAKING: Last office biscuit vanishes, no witnesses.
+	BREAKING: Cursor crosses whole screen to hit tiny button.
+	BREAKING: Recycle bin full, nobody admits to anything.
+	BREAKING: Gym resolutions missing, last seen mid-January.
+	BREAKING: Folder 'New Folder (7)' still unopened.
+	BREAKING: Printer jam declared with no paper in sight.
+	BREAKING: Man opens snack drawer, finds only crumbs.
+	BREAKING: Local desk worker checks phone, forgets why.
+	BREAKING: Tab count hits 50. Browser says it's fine.
+	BREAKING: Bug found. It was in the last place you looked.
+	BREAKING: Desk cables tied themselves in a knot overnight.
+	BREAKING: Wi-Fi drops the moment the video call begins.
+	BREAKING: Local mug abandoned mid-sip, now room temperature.
+	BREAKING: Desktop at capacity; icons now stacking on icons.
+	BREAKING: Snack drawer empty again; suspects unknown.
+	BREAKING: Cursor lost for three seconds. Search ongoing.
+	BREAKING: Last cookie in the office vanishes; nobody saw.
+	BREAKING: Worker sits four hours, chair files complaint.
+	BREAKING: Computer restarts overnight; nobody surprised.
+	BREAKING: Missing stapler found under four weeks of paper.
+	BREAKING: Weekend now visible on the horizon, closing fast.
+	BREAKING: Forgotten tea reaches room temperature.
+	BREAKING: Computer restarts, claims it was 'just updating'.
+	BREAKING: Local desk worker leaves on time, colleagues stunned.
+	BREAKING: Local deadline moves closer, as deadlines do.
+	BREAKING: Tea forgotten for three hours, now officially iced.
+	BREAKING: Local laptop hits 1%, owner calmly opens a video.
+	BREAKING: Plan to start Monday moved to next Monday.
+	BREAKING: Meeting scheduled to discuss too many meetings.
+	BREAKING: Wi-Fi returns after one dramatic router stare.
+	BREAKING: Train arrives on time; passengers deeply suspicious.
+	BREAKING: Browser tab count passes 40, no end in sight.
+	BREAKING: Clock reports it is later than you hoped.
+	BREAKING: Kettle boils, tea forgotten for the third time.
+	BREAKING: Cup of tea forgotten again, now room temperature.
+	BREAKING: Tea made two hours ago found cold. Still full.
+	BREAKING: Stapler lost since Tuesday, buried in papers.
+	BREAKING: Gym sign-ups soar as resolutions begin.
+	BREAKING: Cold snap reaches desk; fingers report stiffness.
+	BREAKING: Cold snap hits; your coat is still at home.
+	BREAKING: Man forgets password minutes after setting it.
+	BREAKING: Weekend spotted approaching, due Friday evening.
+	BREAKING: Recycle bin reported full for the 400th day running.
+	BREAKING: Bug found after release, to nobody's surprise.
+	BREAKING: Computer restarts mid-sentence. Witnesses weep.
+	BREAKING: Local computer fixed by turning it off and on.
+	Notice: mugs left overnight may grow roommates.
+	Caution: contents hot. Then, shortly after, not hot.
+	Warning: this chair leans back further than your courage.
+	NOTICE: Printer out of order. It has been for a while.
+	Notice: the biscuit tin is not a personal storage unit.
+	WARNING: Contents were hot. They are no longer.
+	WARNING: Crumbs between the keys are not a filing system.
+	NOTICE: Printer is out of paper. It was yesterday, too.
+	NOTICE: Do not tap the glass. The water is resting.
+	CAUTION: Unsaved work is a very brave choice.
+	Warning: this sofa turns a 5-minute break into an hour.
+	Notice: Keyboard crumbs are not a food group.
+	NOTICE: This clock is not responsible for missed deadlines.
+	Caution: tea is hot. So is that email. Breathe first.
+	NOTICE: Unread badges are not an emergency.
+	Warning: bugs may appear right before the demo.
+	NOTICE: Cables left alone will tie themselves in knots.
+	NOTICE: Unattended cups will be declared cold at noon.
+	WARNING: Spinner may spin forever. Patience not included.
+	WARNING: Fixing one bug may adopt two more.
+	CAUTION: Wet floor. Rain has entered the building.
+	Warning: contents of this desk drawer are mostly snacks.
+	WARNING: Battery below 10%. Productivity may vanish.
+	Warning: contents may slosh when desk is bumped.
+	WARNING: Contents of this bin may be wanted later.
+	NOTICE: Deadlines are not responsive to wishing.
+	Notice: Resolutions expire on 15 January unless renewed.
+	Every cloud has a silver lining, and a wet sock.
+	Don't count your resolutions before January hatches.
+	A watched cursor never types.
+	A charger in time saves nine percent.
+	Rome wasn't built in a day, but its to-do list was.
+	A watched screen never restarts.
+	A watched router never connects.
+	A chair in time saves nine aches.
+	A watched clock never strikes five.
+	A watched kettle never boils; a checked phone never rests.
+	A watched pot never boils; a watched cup never stays hot.
+	A watched spinner never loads.
+	Don't count your bugs before they hatch.
+	Don't count your passwords before they're reset.
+	An apple a day keeps the vending machine away.
+	It never rains but the umbrella is at home.
+	A warm mug a day keeps the shivers away.
+	A wipe in time saves nine crumbs.
+	A watched printer never prints.
+	A watched kettle never boils; a forgotten one always cools.
+	If at first you don't succeed, restart it.
+	A watched pot never boils; an ignored cup always cools.
+	A charge in time saves nine panics.
+	Never do today what you can ignore until next week.
+	Many hands make light work; many guests make long meetings.
+	A bug hides well / until the demo starts / then it waves
+	Crumbs on the keys / the long afternoon waits / one more cracker
+	Moth taps the glass / lamp hums back softly / night goes on
+	Water in glass / tilts when you sigh / I sigh back
+	Little red dot / you shout and I obey / I should not
+	Rain on the glass / tea going cold beside me / no hurry now
+	Wi-Fi bars fade / the page spins, spins, spins / I sigh
+	Small arrow roams / over empty space / waiting for a click
+	Four wheels turn / the day rolls slowly by / I never stood
+	Old year closes / the calendar turns a page / pencil ready
+	Click, hum, grind / then silence, one red light / jam again
+	Steam rises slow / tea cools, the inbox waits / sip first
+	Crumbs on keys / one chip left in the bag / now none
+	Buzz in the pocket / nothing important inside / still I looked
+	One missing comma / three hours of searching hard / then, quiet joy
+	One bar, then none / pages spin and spin / arm held high
+	Steam rose, then left / the cup sat unseen / now lukewarm
+	Steam rose, then left / I looked up once / the tea sat cold
+	A circle turns / nothing comes, nothing goes / I wait
+	Steam once rose / now the tea sits quiet / room temperature
+	Due date nears / cursor blinks, waiting / tea goes cold
+	Crisp packet crinkles / every head turns / then, sharing
+	Rain on the roof / cursor blinks, then rests / tea cools
+	New page, new year / same mug on the desk / begin anyway
+	Shoulders drop low / one slow breath / the neck remembers
+	Cold wind outside / mug warm in both hands / slow, sleepy day
+	Blink, blink, blink / a tiny line awaits your words / begin
+	Paper goes in / the light blinks red / nothing comes out
+	Two percent left / the screen goes dim / find the cord
+	Tea was hot / then the email came / now it is a lake
+	One task done / three more appear / the list smiles
+	Bug in the code / I stare, it stares back / coffee cools
+	Steam rises slow / then thinks better of it / the cup is cold
+	The screen goes dark / a small wheel starts to spin / we wait together
+	Ten percent left / the cable is far away / I type faster now
+	A new year begins / the old list, still unfinished / I turn the page
+	★★☆☆☆ Squeaks at every serious thought. Would sit again.
+	★★★★★ Rain on the window. Quiet, free, no setup needed.
+	★★★★★ Desk snack: gone in a minute, would buy again.
+	★★★☆☆ Great chair, but it can't make you stand up.
+	★★★★☆ Follows me everywhere. Occasionally ignores me.
+	★☆☆☆☆ Jammed twice, then blamed me. Would not reprint.
+	★★★★☆ Great support. Lost one star for the squeak.
+	★★☆☆☆ This list grew overnight. Would not trust again.
+	★★☆☆☆ Wi-Fi: works perfectly anywhere I am not sitting.
+	★☆☆☆☆ Deadline: arrives early, never as described.
+	★★★★☆ Spinner. Very round, very busy, no results.
+	★★☆☆☆ Found one bug, now I have forty. Would not recommend.
+	★★★☆☆ Tidy desk for one day. Chaos was simply more cozy.
+	★★☆☆☆ Mute button: works only after you've said it.
+	★★★★★ Desk chocolate. Gone in a day, would buy again.
+	★☆☆☆☆ New Year. Same problems, now with a new date.
+	★★☆☆☆ Desk chair: great for sitting, terrible for leaving.
+	★★★★☆ Follows my every move. Sometimes hides.
+	★★☆☆☆ Cold office. Would not shiver again.
+	★☆☆☆☆ Bug in my room. Rude guest, no tip.
+	★★☆☆☆ Printer: great at jamming, weak at printing.
+	★★★★★ Weekend. Highly recommended, ships every Saturday.
+	★★★★☆ Reboot fixed everything except my mood.
+	★★★★★ This to-do list is great. Zero items done, though.
+	★★☆☆☆ Meeting lasted an hour. Would not attend again.
+	★☆☆☆☆ Resolution broke within a week. No refund offered.
+	★★★★☆ Rebooting: fixes most things, forgets the rest.
+	★★☆☆☆ Video call: too many faces, not enough sound.
+	★★★★☆ New year. Fresh start, minor assembly required.
+	★★☆☆☆ Notifications: too many, none about snacks.
+	★★★★★ Copy and paste: saved my hands, would copy again.
+	★★☆☆☆ Rain. Too wet, no refund, but great for napping.
+	★☆☆☆☆ Cold weather. Too chilly. Would not recommend.
+	★★☆☆☆ Cup kept my tea warm for about nine minutes.
+	★★☆☆☆ Notifications: constant company, none of it welcome.
+	★★☆☆☆ Update moved a button. Nobody asked.
+	★★☆☆☆ Mug kept my tea warm for ten minutes. Honest, at least.
+	I'm just a glass cube, but I sloshed when the rain began.
+	I slosh quietly, unlike your keyboard.
+	I sit among your icons. I'm the only one who sloshes.
+	I'm a cube of water on your desk. I have no deadlines.
+	Someone bumped the desk. I regret nothing and everything.
+	Another ping? I'll slosh in sympathy.
+	I'm a glass cube of water. Snacks? I just wobble.
+	I slosh harder when you type faster. Deadline?
+	I'm a muted cube. My sloshing is silent. Mostly.
+	Rain outside, water inside me. We understand each other.
+	I watch your cursor and slosh in sympathy. Left. Right.
+	I slosh when you stretch. Do it again; I enjoy it.
+	A bug crawled by. I sloshed. Neither of us moved.
+	I slosh a little faster when the weekend gets close.
+	The printer jammed again. I sloshed in sympathy.
+	I'm a small glass cube. I wobble when you slump.
+	Splash. I just waved at you with my whole body.
+	Weekend soon: I slosh a little with excitement.
+	I tell time by sloshing. Right now it says now-ish.
+	I slosh when you sigh. Long day?
+	Update on my end: still just water. Very stable.
+	I slosh when you sigh at the restart screen. Solidarity.
+	I run on water, not batteries, but I worry about yours.
+	A new year: I'll try sloshing less. Won't happen.
+	I'm a cube of water. I have no meetings, only waves.
+	I have no Wi-Fi, but I do have waves.
+	Don't carry me on the train. I'd become a wave.
+	Your chair spins. I just tilt. We both go along.
+	Water in me shakes whenever you slam the keys.
+	I have no Wi-Fi, no snacks, just water. Still fine.
+	I slosh when you chase the cursor. Please slow down.
+	I'm a cube of water; your chair rolls and I wobble.
+	So many tabs. I'm just a cube and I feel dizzy.
+	Bright screen makes my water sparkle. Dim makes it nap.
+	I slosh when you sigh at the screen. It's okay.
+	Tab number 41? I'll just keep sloshing quietly.
+	My water has a to-do list too: settle down.
+	I slosh in sympathy for your cold coffee.
+	I wobble when you tug the cable. Please be gentle.
+	I need no Wi-Fi. Only a table and a little wobble.
+	I slosh in sympathy while your tea goes cold.
+	My water swirls too, but I don't ask you to wait.
+	Small glass cube, big deadline energy. I'll just slosh.
+	I slosh when you slam the desk. I'm only glass, you know.
+	Your desk is cluttered. I sit in a clear spot, proudly.
+	I'm only water and glass. Share a snack?
+	New year, same cube. Still wet, still doing fine.
+	Brr. My water is cold and slow today.
+	Restart if you must. I'll keep sloshing until you're back.
+	Your desk is a storm. I'm sloshing for safety.
+	Glass walls, water inside. Honestly, a nice life.
+	I slosh nervously every time a deadline gets closer.
+	I'm only water in glass, and even I can tell that tea is cold.
+	In a world with one clock... it is still 2:47.
+	Coming soon: the task you've postponed nine times.
+	In a world of deadlines, one hero alphabetized the pens.
+	In a world of red lights, one bus dared to be late.
+	One frozen screen. One button. No second chances.
+	In a world of meetings, one voice was on mute.
+	In a world of full drives, one bin dares to empty.
+	This time, one window. Sixty tabs. No escape.
+	In a world of 90 icons, one file must be found.
+	In a world of endless pings, one cube chose silence.
+	In a world of clean code, one small bug woke up.
+	In a world with one spinner, one man simply waited.
+	One deadline. One night. One mug, long gone cold.
+	In a world of Ctrl+C, one paste went to the wrong window.
+	Coming soon: one cup, one meeting, zero sips.
+	In a world with one hour left, one document remains.
+	One login. Three attempts. No memory.
+	In a world of forgotten passwords, one reset link remains.
+	In a world of endless meetings, one person stood to stretch.
+	In a world where nothing responds, one button remains.
+	In a world of crumbs and cables, one desk dares to stay messy.
+	In a world with one printer, one page stands alone.
+	One mug. One forgotten morning. Zero steam.
+	In a world of 12-character rules, one man typed 'abc123'.
+	One clock. One deadline. Nobody is ready.
+	In a world of endless pings, one person pressed mute.
+	In a world of 99 open tabs, one bug hides.
+	In a world with one mug, one tea went cold. Alone.
+	This time, one laptop. Three percent. No charger in sight.
+	I'm the router. Yes, I'm blinking. No, I'm not okay.
+	I'm an icon, third row. You've never opened me. Hi.
+	I'm the dust bunny. Rent-free since March.
+	I'm the progress bar. Honestly, I'm guessing too.
+	I'm the power button. People only find me in bad times.
+	I'm the mute button. Press me before you sigh.
+	I'm your mouse. Please stop shaking me when it lags.
+	I'm tab number 31. Do you even remember me?
+	I'm the trash icon. Yes, I'm full. Yes, again.
+	Chair here. I hold you all day. A thank-you would be nice.
+	Printer here. I print when you stop looking. Don't look.
+	Clock here. I only have two hands. Stop asking.
+	I'm your mug. Yes, I've been empty since ten.
+	I'm the phone. Face down won't stop me buzzing.
+	I'm the tab you meant to read last Tuesday.
+	I'm a red dot. I'm not that urgent, really.
+	I'm a bug. I only show up when someone is watching.
+	I'm the charger cable. I was straight when you bought me.
+	I'm your mug. I was hot once. You remember, right?
+	I'm the router. Restart me and I forgive everything.
+	I'm not stuck. I'm just very, very thoughtful.
+	I'm the sticky note. I said 'urgent' three weeks ago.
+	I'm your mug. I was hot once. You were on a call.
+	I'm a tiny bug. I only show up on demo day.
+	I'm the sticky note with your password. Shh.
+	I'm your chair. You've sat on me for six hours.
+	I'm the snack drawer. I know what you did at 4 p.m.
+	I'm the pen you lost. Under the notebook. Again.
+	I'm your coffee. Cold now. Still waiting.
+	I'm the charger cable. You only call when it's urgent.
+	I'm the recycle bin. I keep your secrets and your typos.
+	I'm your phone. Face down is not the same as off.
+	I'm the sticky note. You've ignored me since March.
+	I'm the spinning wheel. Be patient, I'm trying my best.
+	I'm your charger. I've been coiled here for hours, waiting.
+	I'm the calendar. Yes, you have another meeting at three.
+	I'm the unopened notebook. Any day now, right?
+	I'm the clipboard. Whatever you copy next, I forget this.
+	I'm the router. I'm fine. It's you that's far away.
+	I am your screen. Full brightness is shouting. Please.
+	I hold you up all day. A thank-you spin would be nice.
+	I'm the chair. You've been leaning on me all day.
+	I'm the bin. I keep your secrets until you empty me.
+	I'm the desk calendar. The next page is new. I'm nervous.
+	I'm your cursor. I go where you point. Mostly.
+	I'm your old password. Please stop writing me on notes.
+	I'm the umbrella by the door. Remember me tomorrow.
+	I'm your mug. Fill me with something hot. I'm freezing.
+	I am the printer. I choose when we work today.
+	I'm the mug. I was hot once. Remember that.
+	I'm the screen. Please blink; I can see you staring.
+	I'm the cup. Still holding on, even if I'm cold.
+	I'm the wall clock. I'm right. You just don't like it.
+	I'm the sticky note under your keyboard. I know everything.
+	I'm the calendar. Saturday is circled twice. I notice.
+	Missing: one black umbrella, last seen on a sunny day.
+	Wanted: my mouse cursor, last seen leaving the screen.
+	Lost: the mute button, last seen when I needed it.
+	Lost: the comfy chair. Last seen at someone else's desk.
+	Wanted: my January motivation. Last seen on the 1st.
+	Lost: page 3 of 5. Last seen entering the printer.
+	Wanted: the tab with the song playing. Reward: silence.
+	Missing: one to-do item, last seen under 'urgent'.
+	Lost: the text I copied, before I copied something else.
+	Wanted: the password I changed yesterday. Reward: thanks.
+	Wanted: small white arrow, last seen near the Save button.
+	Missing: New Year's resolution. Last seen January 2nd.
+	Wanted: the pen I swear was on my desk. Reward: a snack.
+	Missing: my lunch break. Last seen on Tuesday.
+	Missing: my warm hands. Last seen in summer. Please return.
+	Wanted: my pen. Last seen under a pile. Answers to nothing.
+	Lost: left glove, wool, gray. Misses its right hand.
+	Wanted: my charger. Last seen at 100%. Please return.
+	Wanted: the motivation last seen before lunch.
+	Missing: one password, last seen yesterday. Answers to nothing.
+	Wanted: the document I saved somewhere last Tuesday.
+	Wanted: the bug that only shows up in front of the boss.
+	Wanted: text I copied. Last seen before my second copy.
+	Lost: one Wi-Fi signal, last seen near the kitchen.
+	Lost: 30 seconds, last seen beside a spinning circle.
+	Wanted: my pen, last seen near the chair. Reward: a snack.
+	Wanted: small arrow, last seen near the screen corner.
+	Lost: the perfect brightness setting. Reward: happy eyes.
+	Missing: one hour. Last seen before the long meeting.
+	Wanted: my mug. Last seen near a meeting. Reward: tea.
+	Missing: one chocolate bar, last seen in the top drawer.
+	Lost: Wi-Fi signal. Last seen right before the meeting.
+	Wanted: the file I saved somewhere, last seen on desktop.
+	Missing: one warm cup. Last seen near the keyboard.
+	Wanted: the pen that was in my hand a moment ago.
+	Wanted: the cause of this bug. Last seen near line 40.
+	Wanted: my cursor. Last seen near the screen's edge.
+	Wanted: the last sheet of printer paper. Reward: thanks.
+	Lost: my motivation. Last seen before the deadline.
+	Wanted: my charger. Last seen under a pile of paper.
+	Missing: motivation. Last seen on 1 January. Reward offered.
+afternoon	Bet: you check the clock again within two minutes.
+afternoon	I predict this task gets done at 4:59 pm.
+afternoon	Bet: you check the clock three times in ten minutes.
+afternoon	fix: stop trusting the 3 PM version of me
+afternoon	Today's forecast: Wi-Fi clear, showers of buffering by 3.
+afternoon	Today's forecast: drowsy at 3, brighter after a snack.
+afternoon	Why is 3 PM always four hours long?
+afternoon	Who sends a ping at 4:59? Who does that?
+afternoon	A meeting invite at 4:55? Who does that?
+afternoon	BREAKING: Area worker stares at screen, reads nothing.
+afternoon	BREAKING: Afternoon slump spotted; eyelids at half-mast.
+afternoon	The early bird gets the worm; the afternoon bird naps.
+afternoon	Glass cube here. Even my water is sleepy at 3 p.m.
+afternoon	In a world after lunch, one person fights their eyelids.
+afternoon	I am your coffee mug. It's 3 p.m. and I'm empty again.
+afternoon	Wanted: my energy. Last seen around 1 p.m. Reward: nap.
+afternoon	Missing: my motivation, last seen around 3 p.m.
+afternoon,fri	Q: Can I leave at 3 on Friday? A: Your chair says yes.
+afternoon,fri	Q: Can I leave at 4? A: Your chair says yes, your inbox no.
+afternoon,fri	I bet you open one more email at 4:59 p.m.
+afternoon,fri	I bet nobody starts a big task after 4 on Friday.
+afternoon,fri	feat: log off early on Friday afternoon
+afternoon,fri	Friday forecast: light work, scattered daydreams after 3.
+afternoon,fri	Today's forecast: sunny, with a chance of leaving early.
+afternoon,fri	Today's forecast: 90% chance of Friday-afternoon daydreams.
+afternoon,fri	Friday, 3 p.m.: the work is done, the clock disagrees.
+afternoon,fri	Friday, 3 p.m.: your productivity left an hour ago.
+afternoon,fri	Friday, 3 p.m. Your to-do list is now decorative.
+afternoon,fri	It's Friday at 3 p.m. Your productivity left at lunch.
+afternoon,fri	Why does 3 p.m. on a Friday last three days?
+afternoon,fri	Please nobody schedule a meeting now. Please nobody.
+afternoon,fri	Don't start anything new. It's Friday after three.
+afternoon,fri	Two more hours. Just look busy for two more hours.
+afternoon,fri	BREAKING: Local worker declares Friday over at 2:47 p.m.
+afternoon,fri	BREAKING: Friday 4 p.m. is moving slowly, officials say.
+afternoon,fri	BREAKING: Friday 4:59 p.m. brings a sudden new task.
+afternoon,fri	NOTICE: Friday after 3 p.m. is for tidying and sighing only.
+afternoon,fri	Friday afternoon: I slosh, you stare. Same energy.
+afternoon,fri	This Friday, one worker faces the 4:55 p.m. email.
+afternoon,fri	This Friday, one man tries to leave at 4:59.
+afternoon,fri	I'm your chair. I know you're half out the door.
+afternoon,fri	Lost: Friday afternoon. Last seen at 3 p.m. Please return.
+autumn	Today's forecast: leaves falling, sweaters rising.
+autumn	One leaf does not make an autumn.
+autumn	Leaves let go / the window turns gray / tea steams on
+autumn	This autumn, one leaf will fall. Nothing will be the same.
+evening	Prediction: this quick task ends after six.
+evening	feat: leave at five, repeat daily
+evening	The screen goes dim / one last tab closes softly / home at last
+evening	★★★★★ Going home at five. Would leave again.
+evening	Everyone leaves at six. I stay and wobble quietly.
+evening	I'm your chair. Nine hours is plenty. Please go home.
+fri	feat: add weekend, ship it Friday at 5 p.m.
+fri	chore: postpone hard tasks until Monday
+fri	Today's forecast: sunny, with a 90% chance of weekend.
+fri	BREAKING: Friday arrives; offices report widespread smiling.
+fri	NOTICE: No new big tasks after 4 p.m. on Fridays.
+fri	Friday! I slosh with joy, but only slightly.
+fri	Friday. Even my water wants to leave early.
+fri	It's Friday. My water and I are ready for the weekend.
+fri	This Friday, one inbox will not be opened.
+fri	This Friday, one worker. One clock. Zero patience.
+late	Midnight oil: burns bright, billed to your breakfast.
+late	Q: Should I answer at midnight? A: The email can wait too.
+late	Max brightness at midnight. The moon feels outshone.
+late	Fixing bugs at midnight makes new bugs. Go to sleep.
+late	Five more minutes, then I'm going home. Honest.
+late	NOTICE: Work done after midnight is billed to tomorrow's you.
+late	Early to bed beats a laptop lit till two.
+late	Night keys clicking / one lamp, one cold cup of tea / dawn still far
+late	★★☆☆☆ Screen too bright at night. Eyes still awake.
+late	★★★☆☆ Midnight deadline: very quiet, slightly lonely.
+late	Midnight again? I'll keep the water calm for you.
+lunarnewyear	Q: How many dumplings is too many? A: Ask after twenty.
+lunarnewyear	I bet you'll say 'one more' dumpling at least twice.
+lunarnewyear	Lunar New Year diet: starts the day after the last dumpling.
+lunarnewyear	I'm a red envelope. Please don't spend me too fast.
+lunch	Eat away from the screen. Crumbs sold separately.
+lunch	Rice left out for hours can make you sick; chill it.
+lunch	feat: add 10-minute walk after lunch
+lunch	Lunch forecast: sandwich, with a chance of afternoon snacks.
+lunch	Today's forecast: sunny at lunch, sleepy by three.
+lunch	Why is the office microwave always busy at noon?
+lunch	Keys tap softly / a crumb hides below / lunch remains
+lunch	★☆☆☆☆ Sad desk salad: too much desk, not enough salad.
+lunch	Lunch break? I'll just sit here being 100% water.
+mon	Mondays. Free to everyone, whether you want one or not.
+mon	fix: skip Monday, revert to Sunday evening
+mon	feat: add rain to Monday, requested by nobody
+mon	fix: remove Monday from the calendar (rejected)
+mon	Monday horoscope: a restart will solve what you can't.
+mon	Monday again. You act surprised every single week.
+mon	Is it Friday yet? No? Then why am I here.
+mon	It's only Monday and I'm already on my second coffee.
+mon	BREAKING: Monday arrives on schedule once more. Nobody is ready.
+mon	★★★★★ Coffee. Made Monday possible. Would sip again.
+mon	★☆☆☆☆ Monday. Starts too early, ends too late.
+mon	★☆☆☆☆ Monday: arrived early, felt endless, would not repeat.
+mon	Monday again. I slosh in sympathy.
+mon	Mondays don't bother me. I just slosh and stay a cube.
+mon	This Monday, one computer will refuse to wake up.
+mon	Missing: my motivation. Last seen Friday. Reward: coffee.
+mon,morning	revert: Monday morning. Too many conflicts to merge
+mon,morning	Today's horoscope: a 'quick question' will not be quick.
+mon,morning	Monday, 9 a.m.: your coffee is doing most of the work.
+mon,morning	This Monday, one alarm clock. No mercy.
+mon,morning	Wanted: my Monday motivation. Last seen Friday, 5 p.m.
+morning	I bet you'll hear 'you're on mute' before noon.
+morning	Today's forecast: warm mug at 9, cold mug by 10.
+morning	Wanted: my tea, last seen hot around nine this morning.
+spring	Bet: the first warm day, everyone eats lunch outside.
+spring	Today's forecast: sunny spells, some pollen, pack tissues.
+spring	Sneezing again. The trees are showing off.
+spring	BREAKING: Spring has arrived; coat debate continues.
+spring	BREAKING: Spring arrives, sweater count still unresolved.
+spring	★★★★★ Spring: great weather, would sneeze again.
+summer	Ice water: the original cooling system.
+summer	Ice cubes: the original desktop cooling solution.
+summer	Q: Too hot to work. A: Water, shade, lower expectations.
+summer	Today's forecast: hot at your desk, hotter in meetings.
+summer	It's hot. Your fan is just stirring the warm around.
+summer	Is the AC broken, or am I just melting?
+summer	Who set the office to 'sauna'? Nobody? Great.
+summer	Don't count your ice cubes before the heat arrives.
+summer	Fan hums softly / the ice cube slowly gives up / so do I
+summer	★☆☆☆☆ Summer. Too hot, no refund, would not renew.
+summer	Hot day. I'm just a cube of water, plotting to evaporate.
+summer	This summer: one office, one weak fan, no escape.
+xmas	Tinsel. Because everything needs a little extra sparkle.
+xmas	Q: Too early for Christmas music? A: It's December. Press play.
+xmas	Horoscope: you will find tangled lights. Stay calm.
+xmas	Your Christmas shopping list still just says 'something'.
+xmas	Did I buy that gift, or just think about buying it?
+xmas	Snow on the glass / lights blink, one by one / warm tea, quiet desk
+xmas	★★★★☆ Christmas break: wonderful, but ends far too fast.
+xmas	Tiny glass cube here. Want a snow globe? Shake me.

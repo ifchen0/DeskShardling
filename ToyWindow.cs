@@ -566,8 +566,8 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        // Say something: one of Claude's picks if one is waiting, else a quote.
-        if (_settings.Quotes != QuoteFrequency.Off) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        // Say something: one of Claude's picks if one is waiting, else a built-in line or a quote.
+        AppendMenu(menu, MF_STRING, MenuSay, "Say something");
         if (ChatEnabled) AppendMenu(menu, MF_STRING, MenuChatOpen, "Chat with Claude");
         // Every setting in one flat submenu, grouped: quotes, Claude activity, water, the app itself.
         var settings = CreatePopupMenu();
@@ -618,8 +618,9 @@ internal sealed partial class ToyWindow : IDisposable
         "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, eyes the cursor doubtfully now and then, and closes them asleep.\n" +
         "\n" +
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
-        "when you are away, and now and then says a line from your notes\n" +
-        "(right-click > Settings > Quotes > Notes folder..., .md files).\n" +
+        "when you are away. Right-click > Say something for a line of its own, or a quote\n" +
+        "from your notes (Settings > Quotes from my notes, .md files); Settings > Say things\n" +
+        "now and then lets it talk by itself.\n" +
         "\n" +
         "Claude Code users: Settings > Claude > Show Claude activity adds hooks to Claude Code's\n" +
         "settings. Untick it before deleting DeskShardling, or Claude keeps trying to\n" +

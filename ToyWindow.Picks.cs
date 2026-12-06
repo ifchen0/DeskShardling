@@ -4,8 +4,8 @@ namespace DeskShardling;
 
 /// <summary>
 /// Claude's remarks on the notes (<see cref="ClaudePicks"/>): lines of the toy's own about lines from the
-/// notes. Offered only with Claude Code's CLI installed, and only while quotes from the notes
-/// are on (that is the user's leave to send them).
+/// notes. Offered only with Claude Code's CLI installed, and only while the notes are quoted (that is
+/// the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
 /// background once the last one is said, so Say something rarely finds it empty. When the user comes
@@ -36,8 +36,8 @@ internal sealed partial class ToyWindow
     /// <summary>Whether the option can be offered at all: the CLI installed.</summary>
     private static bool PicksPossible => ClaudePicks.CliAvailable;
 
-    /// <summary>Quotes from the notes are on and there is a folder: the notes may go to Claude.</summary>
-    private bool PicksUseNotes => _settings.Quotes != QuoteFrequency.Off && _settings.NotesFolder != null;
+    /// <summary>The notes are quoted: they may go to Claude.</summary>
+    private bool PicksUseNotes => NotesQuoted;
 
     private bool PicksEnabled => _settings.ClaudePicks && PicksPossible && PicksUseNotes;
 
@@ -121,7 +121,7 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>Last in the quotes group of Settings; grayed without Claude Code's CLI or while quotes from the notes are off.</summary>
+    /// <summary>Last in the talking group of Settings; grayed without Claude Code's CLI or while the notes aren't quoted.</summary>
     private void AddPicksItems(IntPtr menu)
     {
         uint state = (!PicksPossible || !PicksUseNotes ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);

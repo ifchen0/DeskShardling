@@ -16,14 +16,21 @@ public sealed class Settings
     /// <summary>Folder of .md notes to quote from; null until the user picks one.</summary>
     public string? NotesFolder { get; set; }
 
-    public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Rare;
+    /// <summary>
+    /// Quote the notes folder (Say something, the timed bubbles, Claude's remarks); off, nothing is read
+    /// from it. Files from before it existed take it from <see cref="Quotes"/>, which used to mean both.
+    /// </summary>
+    public bool UseNotes { get; set; } = true;
 
-    /// <summary>How often quotes came while they were on, to go back to when they are turned on again.</summary>
+    /// <summary>How often the toy says something by itself (built-in lines and notes); off for new users.</summary>
+    public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Off;
+
+    /// <summary>How often it talked while that was on, to go back to when it is turned on again.</summary>
     public QuoteFrequency QuotesWhenOn { get; set; } = QuoteFrequency.Rare;
 
     /// <summary>
     /// Let the Claude Code CLI pick a few lines from the notes and say one line of the toy's own about each.
-    /// Sends a sample of quotes from the notes (only while quotes are on); off until turned on.
+    /// Sends a sample of quotes from the notes (only while the notes are quoted); off until turned on.
     /// </summary>
     public bool ClaudePicks { get; set; }
 
@@ -96,13 +103,30 @@ public sealed class Settings
         try
         {
             if (File.Exists(FilePath))
-                return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings()).Normalized();
+            {
+                string text = File.ReadAllText(FilePath);
+                var s = JsonSerializer.Deserialize<Settings>(text, Json) ?? new Settings();
+                // Before UseNotes, turning quotes off was also the way to stop quoting the notes.
+                if (!HasProperty(text, nameof(UseNotes))) s.UseNotes = s.Quotes != QuoteFrequency.Off;
+                return s.Normalized();
+            }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
             System.Diagnostics.Debug.WriteLine($"settings: {e.Message}; using defaults");
         }
         return new Settings();
+    }
+
+    private static bool HasProperty(string json, string name)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                   doc.RootElement.EnumerateObject().Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>Hand-edited values made safe: nulls become defaults, numbers come back into range.</summary>
@@ -112,7 +136,7 @@ public sealed class Settings
         Exclude.RemoveAll(string.IsNullOrWhiteSpace);
         if (!double.IsFinite(Size)) Size = 1;
         Size = Math.Clamp(Size, 0.5, 2);
-        if (!Enum.IsDefined(Quotes)) Quotes = QuoteFrequency.Rare;
+        if (!Enum.IsDefined(Quotes)) Quotes = QuoteFrequency.Off;
         if (!Enum.IsDefined(QuotesWhenOn) || QuotesWhenOn == QuoteFrequency.Off) QuotesWhenOn = QuoteFrequency.Rare;
         if (string.IsNullOrWhiteSpace(NotesFolder)) NotesFolder = null;
         WaterColor = WaterColor?.Trim() ?? DefaultWater;
