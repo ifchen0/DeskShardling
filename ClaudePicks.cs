@@ -233,6 +233,10 @@ internal sealed class ClaudePicks
                       "an idiom, saying, quote or stock phrase from another language word for word (such as an English trailer's " +
                       "\"This summer...\" or an English joke like \"no smoke\" for a smoke test): if it only makes sense in its " +
                       "original language, it will read as nonsense.");
+        sb.AppendLine("Every remark names its subject outright (the thing the line is about, such as \"padding\" or \"PERST#\"), " +
+                      "never only through a pronoun or a metaphor; a metaphor may only sit beside the named subject. It must make " +
+                      "sense on one read to someone who hasn't seen the note for weeks: when the length is too short for both, drop " +
+                      "the joke and keep the meaning. A plain remark that is understood beats a clever one that is a riddle.");
         sb.AppendLine();
         sb.AppendLine("Mostly name what the line is about in your own words; quote a short piece of it in quotation marks (「」 in " +
                       "Chinese or Japanese) only when its exact wording is the point, in at most a third of the remarks. Text in " +
