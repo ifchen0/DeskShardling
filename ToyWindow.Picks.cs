@@ -3,8 +3,8 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Claude's remarks on the notes (<see cref="ClaudePicks"/>): quotes from the notes, each with a remark
-/// of the toy's own. Offered only with Claude Code's CLI installed, and only while quotes from the notes
+/// Claude's remarks on the notes (<see cref="ClaudePicks"/>): lines of the toy's own about lines from the
+/// notes. Offered only with Claude Code's CLI installed, and only while quotes from the notes
 /// are on (that is the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
@@ -81,7 +81,13 @@ internal sealed partial class ToyWindow
     /// <summary>Which notes the picks may quote: none while quotes from the notes are off.</summary>
     private void SyncPicksNotes() => _picks.NotesFolder = PicksUseNotes ? _settings.NotesFolder : null;
 
-    private void AskPicks() => _picks.Ask(_quotes.Candidates(recent: 12, total: 40));
+    private void AskPicks() => _picks.Ask(PickCandidates(_quotes));
+
+    /// <summary>
+    /// The sample a request picks from. Lines under 30 wide (15 CJK characters: mostly a bare acronym and its
+    /// expansion) were almost never picked, so they don't take up places in it.
+    /// </summary>
+    internal static List<(Quote q, bool recent)> PickCandidates(NoteQuotes quotes) => quotes.Candidates(recent: 12, total: 40, minWidth: 30);
 
     /// <summary>
     /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a

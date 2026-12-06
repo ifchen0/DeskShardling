@@ -37,8 +37,8 @@ internal static class Program
             var notes = new NoteQuotes();
             notes.SetSource(s.NotesFolder, s.Exclude);
             while (notes.Scanning) Thread.Sleep(50);
-            var (picks, error) = ClaudePicks.Run(notes.Candidates(recent: 12, total: 40), DateTime.Now);
-            File.WriteAllLines(args[1], (picks ?? new()).Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}")
+            var (picks, error) = ClaudePicks.Run(ToyWindow.PickCandidates(notes), DateTime.Now);
+            File.WriteAllLines(args[1], (picks ?? new()).Select(q => $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}\n    → {q.Text}")
                                         .Append(error == null ? "" : $"error: {error}"));
             return 0;
         }

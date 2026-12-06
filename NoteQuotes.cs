@@ -92,11 +92,12 @@ public sealed partial class NoteQuotes
 
     /// <summary>
     /// A sample to choose today's lines from: up to <paramref name="recent"/> from notes edited in the last
-    /// two weeks (one per note first, so a long new note doesn't fill them all), then random others.
+    /// two weeks (one per note first, so a long new note doesn't fill them all), then random others. Only
+    /// lines at least <paramref name="minWidth"/> wide: a bare term or a few words leave little to say.
     /// </summary>
-    public List<(Quote q, bool recent)> Candidates(int recent, int total)
+    public List<(Quote q, bool recent)> Candidates(int recent, int total, int minWidth = 0)
     {
-        var all = Volatile.Read(ref _quotes);
+        var all = Volatile.Read(ref _quotes).Where(q => Width(q.Text) >= minWidth).ToList();
         var cutoff = DateTime.Now.AddDays(-14);
         var fresh = all.Where(q => q.Edited >= cutoff).OrderBy(_ => _rng.Next()).ToList();
         var chosen = fresh.GroupBy(q => q.Note ?? q.Source).Select(g => g.First()).Take(recent).ToList();

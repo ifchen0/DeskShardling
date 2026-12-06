@@ -11,8 +11,9 @@ namespace DeskShardling;
 
 /// <summary>
 /// Remarks on the user's notes, by Claude: a sample of candidate quotes goes to the Claude Code CLI, and
-/// back come the few that draw the best remark, each with a one-line remark of the toy's own (a dry jab, a
-/// sharp aside, a coworker's mutter), said in the bubble after the quote. Runs rarely (when the user
+/// back come the few that draw the best remark, each as one line of the toy's own (a dry jab, a sharp
+/// aside, a coworker's mutter) that brings the quote up itself, at most quoting a short piece of it; the
+/// bubble shows that line alone. Runs rarely (when the user
 /// comes back to the computer, when the stock runs out), in the background, isolated from the user's own
 /// Claude Code setup: its own working folder whose settings are the only ones loaded (so none of the
 /// user's hooks, and no CLAUDE.md), no tools, no MCP servers, no saved session. Nothing but the notes
@@ -170,7 +171,7 @@ internal sealed class ClaudePicks
             string? cost = null;
             if (output != null) (picks, cost, error) = ParsePicks(output, candidates);
             Log($"remarks  cost {cost ?? "?"} USD  {error ?? "ok"}", prompt,
-                picks != null ? string.Join("\n", picks.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}")) : output);
+                picks != null ? string.Join("\n", picks.Select(q => $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}\n    → {q.Text}")) : output);
             return (picks, error);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -192,19 +193,27 @@ internal sealed class ClaudePicks
     private static string Prompt(IReadOnlyList<(Quote q, bool recent)> candidates, List<Said> said, DateTime now)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Below are lines from the owner's own notes. A tiny glass-cube desktop toy shows one now and then in a speech " +
-                      "bubble, followed by a one-line remark of its own. The quote alone is what it says anyway: the remark is the " +
-                      "point, so pick the lines that draw the best remarks.");
+        sb.AppendLine("Below are lines from the owner's own notes. A tiny glass-cube desktop toy now and then says one sentence of its " +
+                      "own about one of them in a speech bubble. The line itself is not shown: the sentence must bring it up by itself, " +
+                      "so the owner knows which note it is about (its file name is shown above the bubble). Pick the lines that draw " +
+                      "the best remarks.");
         sb.AppendLine();
-        sb.AppendLine($"Choose up to {MaxPicks} lines, and for each write the remark in whichever voice suits that line best, mixing them:");
+        sb.AppendLine($"Choose up to {MaxPicks} lines, and for each write one sentence in whichever voice suits that line best, mixing them:");
         sb.AppendLine("- a dry, teasing jab at the line itself: its jargon, its obviousness, the pain it hints at, the way it is written;");
         sb.AppendLine("- a sharp aside that adds something: a lesser-known fact, a practical catch, a \"yes, but\" (only facts you are sure of);");
         sb.AppendLine("- what a sharp coworker reading over the shoulder would mutter: a doubt, a question, a knowing groan.");
         sb.AppendLine();
+        sb.AppendLine("Weave the line into the sentence the way one speaks of something just read. Mostly just name what it is about " +
+                      "in your own words; quote a short piece of it in quotation marks (「」 in Chinese or Japanese) only when its exact " +
+                      "wording is the point, in at most a third of the sentences. Text in quotation marks must be copied exactly from " +
+                      "the line, never reworded; anything said about the line outside them must be true to it. Vary how the " +
+                      "sentences are built: not the same pattern twice in a row. Bringing the line up is not the remark: a sentence " +
+                      "that only restates it, with no jab, catch or doubt of its own, is a weak one.");
         sb.AppendLine("Stand on the line itself: you know nothing about the owner, so don't guess at their life or mood. Don't make " +
                       "fun of the owner for how they wrote their notes more than once. Lines marked \"recent\" come from notes edited in " +
                       "the last two weeks: favour them a little.");
-        sb.AppendLine($"Write every remark in {Language.Name}, whatever the language of the line, at most {Language.Length}. " +
+        sb.AppendLine($"Write every sentence in {Language.Name}, whatever the language of the line (a quoted piece stays as it is), " +
+                      $"at most {Language.Length}. " +
                       "No emoji, no greetings; never mention being an AI or a toy. Others may see the screen: name no person, " +
                       "company or customer the line doesn't already name.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();
@@ -228,7 +237,7 @@ internal sealed class ClaudePicks
         return sb.ToString();
     }
 
-    /// <summary>The CLI's JSON envelope, then the JSON array in its result text: each pick the quote with its remark under it.</summary>
+    /// <summary>The CLI's JSON envelope, then the JSON array in its result text: each pick its remark alone, keyed by the quote.</summary>
     private static (List<Quote>? picks, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates)
     {
         var (text, cost, error) = Result(output);
@@ -243,12 +252,12 @@ internal sealed class ClaudePicks
             {
                 if (picks.Count == MaxPicks) break;
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                string say = Str(item, "say", 80);
+                string say = Str(item, "say", 120);
                 if (Language.Traditional) say = Traditional(say);
                 if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
                     continue;
                 var q = candidates[i - 1].q;
-                picks.Add(q with { Text = $"{q.Text}\n{say}", Key = q.Text });
+                picks.Add(q with { Text = say, Key = q.Text });
             }
             return (picks, cost, picks.Count == 0 ? "nothing picked" : null);
         }
@@ -267,7 +276,7 @@ internal sealed class ClaudePicks
 
     private static (string, string, bool) PickLanguage(CultureInfo ui)
     {
-        const string cjkLength = "30 characters, with full-width punctuation";
+        const string cjkLength = "40 characters, with full-width punctuation";
         var lang = ui.IsNeutralCulture || ui.Parent == CultureInfo.InvariantCulture ? ui : ui.Parent;
         string name = lang == CultureInfo.InvariantCulture ? "English" : lang.EnglishName;
         switch (ui.TwoLetterISOLanguageName)
@@ -282,7 +291,7 @@ internal sealed class ClaudePicks
             case "ko":
                 return (name, cjkLength, false);
             default:
-                return (name, "60 characters", false);
+                return (name, "90 characters", false);
         }
     }
 
