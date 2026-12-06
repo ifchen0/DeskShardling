@@ -55,6 +55,8 @@ internal sealed partial class ToyWindow
         {
             if (_chat == null) return;
             _chat.CommandsChanged = _chat.Commands.Count > 0;
+            _chat.UsageChanged = true;
+            _chat.SuggestionChanged = true;
             foreach (var e in _chat.Entries) e.Dirty = true;
             _chat.Changed = true;
             _chatBusyShown = !_chat.Busy;               // send the state afresh
@@ -94,6 +96,16 @@ internal sealed partial class ToyWindow
         {
             _chat.CommandsChanged = false;
             w.SetCommands(_chat.Commands);
+        }
+        if (_chat.UsageChanged)
+        {
+            _chat.UsageChanged = false;
+            w.SetUsage(_chat.Limits, _chat.ContextUsed, _chat.ContextWindow);
+        }
+        if (_chat.SuggestionChanged)
+        {
+            _chat.SuggestionChanged = false;
+            w.SetSuggestion(_chat.Suggestion);
         }
         if (!_chat.Changed || t - _chatFlushedAt < ChatFlushGap) return;
         _chatFlushedAt = t;

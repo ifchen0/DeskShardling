@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -173,6 +174,47 @@ internal sealed class ChatWindow
             list.Add(new JsonObject { ["id"] = id, ["title"] = title, ["when"] = when.ToString("yyyy-MM-dd HH:mm") });
         Post(new JsonObject { ["type"] = "history", ["items"] = list, ["current"] = current });
     }
+
+    /// <summary>
+    /// The input box fills with what is left of the plan's tighter usage window; hovering it lists both windows
+    /// and the context in use. No fill until the CLI has reported the limits.
+    /// </summary>
+    public void SetUsage(ChatLimits? limits, long contextUsed, long contextWindow)
+    {
+        var lines = new List<string>();
+        if (limits?.FiveHour is { } five) lines.Add("5-hour limit: " + Describe(five));
+        if (limits?.SevenDay is { } seven) lines.Add("Weekly limit: " + Describe(seven));
+        if (contextUsed > 0)
+            lines.Add($"Context: {Tokens(contextUsed)}" + (contextWindow > 0 ? $" of {Tokens(contextWindow)}" : ""));
+        var message = new JsonObject { ["type"] = "usage", ["tip"] = string.Join("\n", lines) };
+        if (limits?.Tighter is { } tight)
+        {
+            message["left"] = Math.Round(1 - tight.Used, 3);
+            // Used up: an empty box would look like no reading at all, so the placeholder says so, and when it lifts.
+            if (limits.Rejected || tight.Used >= 1)
+                message["out"] = "Limit reached" + (tight.Resets is { } at ? " · resets " + When(at) : "");
+        }
+        Post(message);
+    }
+
+    private static string Describe(ChatWindowUse use)
+    {
+        string text = $"{use.Used:P0} used";
+        return use.Resets is { } at ? $"{text}, resets {When(at)}" : text;
+    }
+
+    private static string When(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.Date == DateTime.Today ? local.ToString("HH:mm", CultureInfo.InvariantCulture)
+                                            : local.ToString("ddd M/d HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private static string Tokens(long n) =>
+        n >= 1_000_000 ? $"{n / 1e6:0.#}M" : n >= 1000 ? $"{n / 1e3:0}k" : n.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The CLI's suggested next message, shown as the input box's placeholder ("" for none).</summary>
+    public void SetSuggestion(string text) => Post(new JsonObject { ["type"] = "suggest", ["text"] = text });
 
     public void SetBusy(bool busy, string status) =>
         Post(new JsonObject { ["type"] = "busy", ["on"] = busy, ["text"] = status });

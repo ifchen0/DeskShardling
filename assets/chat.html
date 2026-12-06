@@ -8,6 +8,7 @@
      --accent for lines and links against the background, --accent-fill under white text. */
   :root { color-scheme: dark; --hue: 200; --sat: 60%;
           --accent: hsl(var(--hue) var(--sat) 64%); --accent-fill: hsl(var(--hue) var(--sat) 34%);
+          --meter: hsl(var(--hue) calc(var(--sat) * 0.8) 24%);
           --bg: #1f1f1f; --panel: #181818; --line: rgba(255,255,255,0.09); --text: #e2e4e8; --dim: #9aa0a8; --quote: #c4cad3;
           --fill: rgba(255,255,255,0.06); --fill-hover: rgba(255,255,255,0.11); --edge: rgba(255,255,255,0.13);
           --code: #141414; --inline: rgba(255,255,255,0.08); --error: #ff9b8f;
@@ -15,6 +16,7 @@
   @media (prefers-color-scheme: light) {
     :root { color-scheme: light;
             --accent: hsl(var(--hue) var(--sat) 38%); --accent-fill: hsl(var(--hue) var(--sat) 40%);
+            --meter: hsl(var(--hue) calc(var(--sat) * 0.8) 89%);
             --bg: #ffffff; --panel: #f8f8f8; --line: rgba(0,0,0,0.09); --text: #1f2328; --dim: #636c76; --quote: #454c55;
             --fill: rgba(0,0,0,0.04); --fill-hover: rgba(0,0,0,0.08); --edge: rgba(0,0,0,0.14);
             --code: #f6f8fa; --inline: rgba(0,0,0,0.06); --error: #c62828;
@@ -68,6 +70,10 @@
   textarea { flex: 1; resize: none; height: 38px; max-height: 200px; overflow-y: hidden; background: var(--bg); color: var(--text);
              border: 1px solid var(--edge); border-radius: 8px; padding: 7px 9px; font: inherit; line-height: 22px; outline: none; }
   textarea:focus { border-color: var(--accent); }
+  /* What is left of the plan's tighter usage window fills the box from the left (set by the app). The fill
+     starts one step in, so even nothing left reads apart from no reading at all. */
+  textarea.meter { --step: 8px;
+                   background: linear-gradient(to right, var(--meter) calc(var(--step) + var(--left) * (100% - var(--step))), var(--bg) 0); }
   #send { height: 38px; padding: 0 16px; font-size: 13.5px; }
   button.icon { width: 38px; height: 38px; padding: 0; font: 16px "Segoe Fluent Icons", "Segoe MDL2 Assets"; color: var(--dim); }
   button.icon:hover { color: var(--text); }
@@ -90,7 +96,7 @@
 <div id="main"><div id="log"></div><div id="history"></div><div id="commands"></div></div>
 <div id="status"></div>
 <footer>
-  <textarea id="input" rows="1" placeholder="Message Claude, / for commands" title="Enter to send, Shift+Enter for a new line. Drop files to add their paths."></textarea>
+  <textarea id="input" rows="1" placeholder="Message Claude, / for commands" title="Enter to send, Shift+Enter for a new line, Tab to take a suggestion. Drop files to add their paths."></textarea>
   <button id="send" class="primary">Send</button>
   <button id="historyBtn" class="icon" title="Earlier chats">&#xE81C;</button>
   <button id="new" class="icon" title="New chat">&#xE710;</button>
@@ -98,8 +104,11 @@
 <script>
   const $ = id => document.getElementById(id);
   const log = $('log'), input = $('input'), send = $('send'), status = $('status'), history = $('history'),
-        menu = $('commands'), historyBtn = $('historyBtn');
+        menu = $('commands'), historyBtn = $('historyBtn'), inputTitle = input.title,
+        inputPlaceholder = input.placeholder;
   let busy = false, commands = [], shown = [], sel = 0;
+  let limitText = '', suggestion = '';               // the placeholder shows the first there is, else the usual one
+  const placeholder = () => { input.placeholder = limitText || suggestion || inputPlaceholder; };
   const post = o => chrome.webview.postMessage(o);
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
 
@@ -114,6 +123,7 @@
     if (!text.trim()) return;
     post({ type: 'send', text });
     input.value = ''; grow();
+    suggestion = ''; placeholder();                    // it was for the turn just answered
   }
   function closeHistory() { history.classList.remove('open'); historyBtn.classList.remove('on'); }
 
@@ -167,6 +177,12 @@
       if (e.key === 'Escape') { e.preventDefault(); closeMenu(); return; }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    else if (e.key === 'Tab' && !e.shiftKey && suggestion && !limitText && !input.value) {
+      e.preventDefault();                              // take the suggested next step, to send or change
+      input.value = suggestion;
+      grow();
+      input.selectionStart = input.selectionEnd = input.value.length;
+    }
     else if (e.key === 'Escape') {
       if (history.classList.contains('open')) { e.preventDefault(); closeHistory(); }
       else if (busy) { e.preventDefault(); post({ type: 'stop' }); }
@@ -249,6 +265,17 @@
       case 'history': showHistory(m.items, m.current); break;
       case 'commands': commands = m.items; updateMenu(); break;
       case 'focus': input.focus(); break;
+      case 'suggest':
+        suggestion = m.text || '';
+        placeholder();
+        break;
+      case 'usage':
+        input.classList.toggle('meter', typeof m.left === 'number');
+        limitText = m.out || '';
+        placeholder();
+        if (typeof m.left === 'number') input.style.setProperty('--left', m.left);
+        input.title = inputTitle + (m.tip ? '\n\n' + m.tip : '');
+        break;
     }
     if (stick) log.scrollTop = log.scrollHeight;
   });

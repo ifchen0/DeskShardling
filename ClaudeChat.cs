@@ -62,6 +62,16 @@ internal sealed class ClaudeChat : IDisposable
     public bool SessionChanged;
     /// <summary>The command list arrived: to be sent to the window.</summary>
     public bool CommandsChanged;
+    /// <summary>The plan's usage limits as last reported (the CLI reports them when they change); null until then.</summary>
+    public ChatLimits? Limits { get; private set; }
+    /// <summary>Tokens the conversation takes of the model's context, as of the last reply; 0 when unknown.</summary>
+    public long ContextUsed { get; private set; }
+    public long ContextWindow { get; private set; }
+    /// <summary>The limits or the context use changed: to be sent to the window.</summary>
+    public bool UsageChanged;
+    /// <summary>The CLI's guess at the next message, after a turn (not in a conversation's first turns); "" for none.</summary>
+    public string Suggestion { get; private set; } = "";
+    public bool SuggestionChanged;
 
     public ClaudeChat(Action wake, string? sessionId)
     {
@@ -90,6 +100,7 @@ internal sealed class ClaudeChat : IDisposable
         if (text.Length == 0) return;
         if (_process == null && !Start()) return;
         Add(ChatKind.User, text);
+        Suggest("");
         Write(new JsonObject
         {
             ["type"] = "user",
@@ -133,6 +144,9 @@ internal sealed class ClaudeChat : IDisposable
     {
         Stop();
         Entries.Clear();
+        ContextUsed = 0;
+        Suggest("");
+        UsageChanged = true;
         SessionId = null;
         SessionChanged = Changed = true;
     }
@@ -143,6 +157,9 @@ internal sealed class ClaudeChat : IDisposable
         if (sessionId == SessionId && Entries.Count > 0) return;
         Stop();
         Entries.Clear();
+        ContextUsed = 0;
+        Suggest("");
+        UsageChanged = true;
         SessionId = sessionId;
         SessionChanged = Changed = true;
         LoadTranscript();
@@ -200,6 +217,7 @@ internal sealed class ClaudeChat : IDisposable
             "--include-partial-messages", "--setting-sources", "user,project,local",
             "--permission-prompt-tool", "stdio",
             "--permission-mode", "auto",                // as VS Code runs it: only what auto mode won't pass is asked
+            "--prompt-suggestions",                     // a next message to offer after each turn
             "--disallowedTools", "AskUserQuestion",     // no UI for its questions yet: Claude asks in text
         };
         if (SessionId != null) { args.Add("--resume"); args.Add(SessionId); }
@@ -353,6 +371,11 @@ internal sealed class ClaudeChat : IDisposable
 
             case "assistant" when e.TryGetProperty("message", out var m) && m.TryGetProperty("content", out var content) &&
                                   content.ValueKind == JsonValueKind.Array:
+                if (Str(e, "parent_tool_use_id") == null && m.TryGetProperty("usage", out var use) && use.ValueKind == JsonValueKind.Object)
+                {
+                    long used = Long(use, "input_tokens") + Long(use, "cache_creation_input_tokens") + Long(use, "cache_read_input_tokens");
+                    if (used > 0 && used != ContextUsed) { ContextUsed = used; UsageChanged = true; }
+                }
                 foreach (var b in content.EnumerateArray())
                 {
                     switch (Str(b, "type"))
@@ -409,7 +432,23 @@ internal sealed class ClaudeChat : IDisposable
                 }
                 break;
 
+            case "prompt_suggestion":
+                if (_turns == 0) Suggest(Str(e, "suggestion") ?? "");   // one that lands after a new message is stale
+                break;
+
+            case "rate_limit_event" when e.TryGetProperty("rate_limit_info", out var info) && info.ValueKind == JsonValueKind.Object:
+                Limits = ChatLimits.From(info, Limits);
+                UsageChanged = true;
+                break;
+
             case "result":
+                if (e.TryGetProperty("modelUsage", out var models) && models.ValueKind == JsonValueKind.Object)
+                    foreach (var model in models.EnumerateObject())
+                        if (Long(model.Value, "contextWindow") is > 0 and var window && window != ContextWindow)
+                        {
+                            ContextWindow = window;
+                            UsageChanged = true;
+                        }
                 _turns = Math.Max(0, _turns - 1);
                 _streaming = null;
                 if (_turns == 0) CancelWaiting();       // nothing left running to answer them
@@ -418,6 +457,14 @@ internal sealed class ClaudeChat : IDisposable
                 Changed = true;
                 break;
         }
+    }
+
+    private void Suggest(string text)
+    {
+        text = text.Trim();
+        if (text == Suggestion) return;
+        Suggestion = text;
+        SuggestionChanged = true;
     }
 
     private ChatEntry Add(ChatKind kind, string text)
@@ -431,8 +478,52 @@ internal sealed class ClaudeChat : IDisposable
     private static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
+    internal static long Long(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long n) ? n : 0;
+
     /// <summary>The app is closing: end the CLI now rather than leave it behind.</summary>
     public void Dispose() => Stop(wait: true);
+}
+
+/// <summary>One usage window of the plan: the share used (0-1) and when it starts afresh.</summary>
+internal readonly record struct ChatWindowUse(double Used, DateTimeOffset? Resets);
+
+/// <summary>The plan's usage limits as the CLI reports them: the five-hour and seven-day windows.</summary>
+internal sealed record ChatLimits(ChatWindowUse? FiveHour, ChatWindowUse? SevenDay, bool Rejected)
+{
+    /// <summary>The window nearer its limit: the one that would stop the chat first.</summary>
+    public ChatWindowUse? Tighter =>
+        FiveHour is { } f && SevenDay is { } s ? (f.Used >= s.Used ? f : s) : FiveHour ?? SevenDay;
+
+    /// <summary>Read a rate_limit_event's info; a window it leaves out keeps its last value.</summary>
+    public static ChatLimits From(JsonElement info, ChatLimits? previous)
+    {
+        ChatWindowUse? five = previous?.FiveHour, seven = previous?.SevenDay;
+        if (info.TryGetProperty("unifiedWindows", out var windows) && windows.ValueKind == JsonValueKind.Object)
+        {
+            five = Window(windows, "five_hour") ?? five;
+            seven = Window(windows, "seven_day") ?? seven;
+        }
+        else if (Use(info) is { } use)                  // only the window the status is about
+        {
+            string? type = info.TryGetProperty("rateLimitType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            if (type == "five_hour") five = use;
+            else if (type == "seven_day") seven = use;
+        }
+        bool rejected = info.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == "rejected";
+        return new ChatLimits(five, seven, rejected);
+    }
+
+    private static ChatWindowUse? Window(JsonElement windows, string name) =>
+        windows.TryGetProperty(name, out var w) ? Use(w) : null;
+
+    private static ChatWindowUse? Use(JsonElement w)
+    {
+        if (w.ValueKind != JsonValueKind.Object || !w.TryGetProperty("utilization", out var u) || u.ValueKind != JsonValueKind.Number)
+            return null;
+        long at = ClaudeChat.Long(w, "resetsAt");
+        return new ChatWindowUse(Math.Clamp(u.GetDouble(), 0, 1), at > 0 ? DateTimeOffset.FromUnixTimeSeconds(at) : null);
+    }
 }
 
 /// <summary>A saved session's conversation, read back from the transcript Claude Code keeps for it.</summary>
