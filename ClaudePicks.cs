@@ -11,9 +11,10 @@ namespace DeskShardling;
 
 /// <summary>
 /// Remarks on the user's notes, by Claude: a sample of candidate quotes goes to the Claude Code CLI, and
-/// back come the few that draw the best remark, each as one line of the toy's own (a dry jab, a sharp
-/// aside, a coworker's mutter) that brings the quote up itself, at most quoting a short piece of it; the
-/// bubble shows that line alone. Runs rarely (when the user
+/// back come remarks on some of them, each one short line of the toy's own in one of many forms (a dry
+/// jab, a news flash, a star review, the thing speaking for itself...) that brings the quote up itself, at
+/// most quoting a short piece of it; the bubble shows that line alone. Many light, varied remarks rather
+/// than a few polished ones: the bubble is glanced at in passing, and what wears it out is sameness. Runs rarely (when the user
 /// comes back to the computer, when the stock runs out), in the background, isolated from the user's own
 /// Claude Code setup: its own working folder whose settings are the only ones loaded (so none of the
 /// user's hooks, and no CLAUDE.md), no tools, no MCP servers, no saved session. Nothing but the notes
@@ -22,7 +23,8 @@ namespace DeskShardling;
 internal sealed class ClaudePicks
 {
     private const string Model = "sonnet";
-    private const int MaxPicks = 6;
+    private const int MaxPicks = 10;
+    private const int MaxPerForm = 2;                                     // remarks of one form in a batch
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KeepFor = TimeSpan.FromHours(12);    // a stock this old is dropped
     private const string Budget = "0.2";                                   // USD cap per call (one costs about 0.02)
@@ -169,10 +171,11 @@ internal sealed class ClaudePicks
             string prompt = Prompt(candidates, history.Said, now);
             var (output, error) = Invoke(prompt);
             List<Quote>? picks = null;
+            List<string> forms = new();
             string? cost = null;
-            if (output != null) (picks, cost, error) = ParsePicks(output, candidates);
+            if (output != null) (picks, forms, cost, error) = ParsePicks(output, candidates);
             Log($"remarks  cost {cost ?? "?"} USD  {error ?? "ok"}", prompt,
-                picks != null ? string.Join("\n", picks.Select(q => $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}\n    → {q.Text}")) : output);
+                picks != null ? string.Join("\n", picks.Select((q, i) => $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}\n    → ({forms[i]}) {q.Text}")) : output);
             return (picks, error);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -188,40 +191,59 @@ internal sealed class ClaudePicks
     }
 
     /// <summary>
-    /// The request: pick the lines that draw the best remark, in whichever of three voices suits each. It
-    /// sees nothing about the owner: remarks leaning on a portrait kept coming back to the same few facts.
+    /// The request: a remark on each of several lines, in many forms and few of any one. Forms whose frame
+    /// is known at a glance (a news tag, a star rating) are preferred, so the joke lands on a skim and
+    /// without knowing the jargon. It sees nothing about the owner: remarks leaning on a portrait kept
+    /// coming back to the same few facts.
     /// </summary>
     private static string Prompt(IReadOnlyList<(Quote q, bool recent)> candidates, List<Said> said, DateTime now)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Below are lines from the owner's own notes. A tiny glass-cube desktop toy now and then says one sentence of its " +
-                      "own about one of them in a speech bubble. The line itself is not shown: the sentence must bring it up by itself, " +
-                      "so the owner knows which note it is about (its file name is shown above the bubble). Pick the lines that draw " +
-                      "the best remarks.");
+        sb.AppendLine("Below are lines from the owner's own notes. A tiny glass-cube desktop toy now and then says one short line of its " +
+                      "own about one of them in a speech bubble. The note line itself is not shown: the remark must bring it up by " +
+                      "itself, so the owner knows which note it is about (its file name is shown above the bubble). The bubble is " +
+                      "background chatter, glanced at in passing: many light, varied remarks beat a few polished ones, and what " +
+                      "wears it out is sameness.");
         sb.AppendLine();
-        sb.AppendLine($"Choose up to {MaxPicks} lines, and for each write one sentence in whichever voice suits that line best, mixing them:");
-        sb.AppendLine("- a dry, teasing jab at the line itself: its jargon, its obviousness, the pain it hints at, the way it is written;");
-        sb.AppendLine("- a sharp aside that adds something: a lesser-known fact, a practical catch, a \"yes, but\" (only facts you are sure of);");
-        sb.AppendLine("- what a sharp coworker reading over the shoulder would mutter: a doubt, a question, a knowing groan.");
+        sb.AppendLine($"Choose {MaxPicks} lines (fewer only if few lines leave anything to say) and write one remark on each, in one of " +
+                      $"these forms. Use many different forms, at most {MaxPerForm} of any one, and pick for each line a form that suits it:");
+        sb.AppendLine("- jab: a dry, teasing jab at the line itself: its jargon, its obviousness, the pain it hints at;");
+        sb.AppendLine("- aside: a lesser-known fact or practical catch it brings to mind (only facts you are sure of);");
+        sb.AppendLine("- mutter: what a coworker reading over the shoulder would mutter: a doubt, a question, a groan;");
+        sb.AppendLine("- news: a breaking-news flash, opening with a tag like 【快訊】 or \"BREAKING:\";");
+        sb.AppendLine("- ad: an advertising slogan selling the thing in the line;");
+        sb.AppendLine("- commit: a commit message (\"fix: ...\", \"feat: ...\");");
+        sb.AppendLine("- forecast: a weather forecast or a daily horoscope;");
+        sb.AppendLine("- notice: an official notice or a warning sticker;");
+        sb.AppendLine("- review: a product review opening with a star rating like ★★☆☆☆;");
+        sb.AppendLine("- trailer: a movie-trailer line;");
+        sb.AppendLine("- wanted: a lost-and-found or missing-person notice;");
+        sb.AppendLine("- advice: an advice column: a reader's short question and the answer;");
+        sb.AppendLine("- poem: a three-line short poem, the lines joined by \" / \";");
+        sb.AppendLine("- voice: the thing in the line speaking for itself, in the first person;");
+        sb.AppendLine("- toy: the toy's own first-person reaction, as a little glass cube on a desk;");
+        sb.AppendLine("- bet: a bet or a prediction about how it turns out;");
+        sb.AppendLine("- parody: a famous saying, film or game line reworded to be about the line; only lines most people " +
+                      "know, so the original is recognised at once.");
+        sb.AppendLine("Prefer forms whose frame is recognised at a glance (a news tag, a star rating, \"Wanted:\", \"Today's forecast:\"), " +
+                      "so the remark lands even on a skim and without knowing the jargon. Avoid jokes that only work through a pun " +
+                      "or wordplay on a technical term. Write the frame in the remark's language.");
         sb.AppendLine();
-        sb.AppendLine("Weave the line into the sentence the way one speaks of something just read. Mostly just name what it is about " +
-                      "in your own words; quote a short piece of it in quotation marks (「」 in Chinese or Japanese) only when its exact " +
-                      "wording is the point, in at most a third of the sentences. Text in quotation marks must be copied exactly from " +
-                      "the line, never reworded; anything said about the line outside them must be true to it. Vary how the " +
-                      "sentences are built: not the same pattern twice in a row. Bringing the line up is not the remark: a sentence " +
-                      "that only restates it, with no jab, catch or doubt of its own, is a weak one.");
+        sb.AppendLine("Mostly name what the line is about in your own words; quote a short piece of it in quotation marks (「」 in " +
+                      "Chinese or Japanese) only when its exact wording is the point, in at most a third of the remarks. Text in " +
+                      "quotation marks must be copied exactly from the line, never reworded; anything said about the line outside " +
+                      "them must be true to it. A remark that only restates the line, with nothing of its own, is a weak one.");
         sb.AppendLine("Stand on the line itself: you know nothing about the owner, so don't guess at their life or mood. Don't make " +
                       "fun of the owner for how they wrote their notes more than once. Lines marked \"recent\" come from notes edited in " +
                       "the last two weeks: favour them a little.");
-        sb.AppendLine($"Write every sentence in {Language.Name}, whatever the language of the line (a quoted piece stays as it is), " +
+        sb.AppendLine($"Write every remark in {Language.Name}, whatever the language of the line (a quoted piece stays as it is), " +
                       $"at most {Language.Length}. " +
-                      "No emoji, no greetings; never mention being an AI or a toy. Others may see the screen: name no person, " +
-                      "company or customer the line doesn't already name.");
+                      "No emoji, no greetings; never mention being an AI. Others may see the screen: name no person, company or " +
+                      "customer the line doesn't already name, and never make a named person the butt of a joke or a mock headline.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();
         if (lately.Count > 0)
             sb.AppendLine("What the toy said lately is listed at the end: don't repeat a remark, a joke or an angle from it.");
-        sb.AppendLine("A weak remark is worse than none: choose fewer if few lines give a good one.");
-        sb.AppendLine("Reply with JSON only, best first: [{\"n\": <line number>, \"say\": \"<remark>\"}]");
+        sb.AppendLine("Reply with JSON only: [{\"n\": <line number>, \"form\": \"<form name>\", \"say\": \"<remark>\"}]");
         sb.AppendLine();
         sb.AppendLine("Lines:");
         for (int i = 0; i < candidates.Count; i++)
@@ -238,17 +260,23 @@ internal sealed class ClaudePicks
         return sb.ToString();
     }
 
-    /// <summary>The CLI's JSON envelope, then the JSON array in its result text: each pick its remark alone, keyed by the quote.</summary>
-    private static (List<Quote>? picks, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates)
+    /// <summary>
+    /// The CLI's JSON envelope, then the JSON array in its result text: each pick its remark alone, keyed by
+    /// the quote, with the form it was written in (for the log). Past <see cref="MaxPerForm"/> of one form,
+    /// the rest of that form are dropped.
+    /// </summary>
+    private static (List<Quote>? picks, List<string> forms, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates)
     {
+        var forms = new List<string>();
         var (text, cost, error) = Result(output);
-        if (text == null) return (null, cost, error);
+        if (text == null) return (null, forms, cost, error);
         try
         {
             using var arr = FirstArray(text);
-            if (arr == null) return (null, cost, "no JSON array in the reply");
+            if (arr == null) return (null, forms, cost, "no JSON array in the reply");
             var picks = new List<Quote>();
             var used = new HashSet<int>();
+            var perForm = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in arr.RootElement.EnumerateArray())
             {
                 if (picks.Count == MaxPicks) break;
@@ -257,14 +285,19 @@ internal sealed class ClaudePicks
                 if (Language.Traditional) say = Traditional(say);
                 if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
                     continue;
+                string form = Str(item, "form", 20);
+                int count = perForm.GetValueOrDefault(form);
+                if (count >= MaxPerForm) continue;
+                perForm[form] = count + 1;
                 var q = candidates[i - 1].q;
                 picks.Add(q with { Text = say, Key = q.Text });
+                forms.Add(form.Length > 0 ? form : "?");
             }
-            return (picks, cost, picks.Count == 0 ? "nothing picked" : null);
+            return (picks, forms, cost, picks.Count == 0 ? "nothing picked" : null);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
-            return (null, cost, "unreadable reply: " + e.Message);
+            return (null, forms, cost, "unreadable reply: " + e.Message);
         }
     }
 
@@ -277,7 +310,7 @@ internal sealed class ClaudePicks
 
     private static (string, string, bool) PickLanguage(CultureInfo ui)
     {
-        const string cjkLength = "40 characters, with full-width punctuation";
+        const string cjkLength = "25 characters, with full-width punctuation";
         var lang = ui.IsNeutralCulture || ui.Parent == CultureInfo.InvariantCulture ? ui : ui.Parent;
         string name = lang == CultureInfo.InvariantCulture ? "English" : lang.EnglishName;
         switch (ui.TwoLetterISOLanguageName)
@@ -292,7 +325,7 @@ internal sealed class ClaudePicks
             case "ko":
                 return (name, cjkLength, false);
             default:
-                return (name, "90 characters", false);
+                return (name, "60 characters", false);
         }
     }
 
