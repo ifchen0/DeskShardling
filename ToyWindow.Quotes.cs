@@ -134,7 +134,7 @@ internal sealed partial class ToyWindow
         string hint = _settings.Quotes == QuoteFrequency.Off ? "Nothing to say right now."
             : _settings.NotesFolder == null ? "Nothing to say yet: right-click → Settings → Notes folder…"
             : _quotes.Scanning ? "Still reading your notes…"
-            : "Found nothing to quote in that folder (.md and .txt files).";
+            : "Found nothing to quote in that folder (.md files).";
         ShowQuote(new Quote(hint, "DeskShardling"), t);
     }
 

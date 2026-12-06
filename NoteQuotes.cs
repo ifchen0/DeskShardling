@@ -12,7 +12,7 @@ namespace DeskShardling;
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null);
 
 /// <summary>
-/// Short quotable lines pulled from a folder of Markdown / text notes, in any layout:
+/// Short quotable lines pulled from a folder of Markdown notes, in any layout:
 /// a heading with its first line (glossary style), list items, and single sentences of paragraphs.
 /// Code, tables, tables of contents, HTML and front matter are skipped, Markdown syntax is stripped,
 /// and only lines of a readable length are kept. Scanning runs in the background.
@@ -137,7 +137,7 @@ public sealed partial class NoteQuotes
         foreach (var path in Directory.EnumerateFiles(folder, "*", opts))
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is not (".md" or ".markdown" or ".txt")) continue;
+            if (ext is not (".md" or ".markdown")) continue;
             if (Excluded(Path.GetRelativePath(folder, path), exclude)) continue;
             if (++files > MaxFiles) break;
             try
@@ -145,7 +145,7 @@ public sealed partial class NoteQuotes
                 if (new FileInfo(path).Length > MaxFileBytes) continue;
                 // UTF-8 by default; a byte order mark switches to UTF-16 / UTF-32.
                 int first = list.Count;
-                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), File.GetLastWriteTime(path), markdown: ext != ".txt", list);
+                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), File.GetLastWriteTime(path), list);
                 for (int i = first; i < list.Count; i++) list[i] = list[i] with { Note = path };
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -169,7 +169,7 @@ public sealed partial class NoteQuotes
         return false;
     }
 
-    private static void Extract(string text, string file, DateTime edited, bool markdown, List<Quote> list)
+    private static void Extract(string text, string file, DateTime edited, List<Quote> list)
     {
         string? section = null;                         // nearest heading, for the caption
         string? term = null;                            // heading still waiting for its first paragraph
@@ -202,18 +202,15 @@ public sealed partial class NoteQuotes
             string raw = lines[i].TrimEnd('\r');
             string t = raw.Trim();
 
-            if (markdown)
-            {
-                if (i == 0 && t == "---") { inFront = true; continue; }   // YAML front matter
-                if (inFront) { if (t is "---" or "...") inFront = false; continue; }
-                if (t.StartsWith("```") || t.StartsWith("~~~")) { Flush(); inCode = !inCode; continue; }
-                if (inCode) continue;
-                if (inComment) { if (t.Contains("-->")) inComment = false; continue; }
-                if (t.StartsWith("<!--")) { Flush(); inComment = !t.Contains("-->"); continue; }
-            }
+            if (i == 0 && t == "---") { inFront = true; continue; }   // YAML front matter
+            if (inFront) { if (t is "---" or "...") inFront = false; continue; }
+            if (t.StartsWith("```") || t.StartsWith("~~~")) { Flush(); inCode = !inCode; continue; }
+            if (inCode) continue;
+            if (inComment) { if (t.Contains("-->")) inComment = false; continue; }
+            if (t.StartsWith("<!--")) { Flush(); inComment = !t.Contains("-->"); continue; }
             if (t.Length == 0) { Flush(); continue; }
 
-            if (markdown && t.StartsWith('#'))
+            if (t.StartsWith('#'))
             {
                 Flush();
                 if (term != null && TermLike(term)) Add(list, term, file, edited);  // a term with no explanation
@@ -221,19 +218,19 @@ public sealed partial class NoteQuotes
                 term = section;
                 continue;
             }
-            if (markdown && (t.StartsWith('|') || t.StartsWith('<') || Rule().IsMatch(t) || TocLine().IsMatch(t))) { Flush(); continue; }
+            if (t.StartsWith('|') || t.StartsWith('<') || Rule().IsMatch(t) || TocLine().IsMatch(t)) { Flush(); continue; }
 
-            bool item = markdown && ListMarker().Match(t).Length > 0;
+            bool item = ListMarker().Match(t).Length > 0;
             // Indented code: four spaces or a tab, unless it is a list item or continues one.
-            if (markdown && !item && para.Length == 0 && (raw.StartsWith("    ") || raw.StartsWith('\t'))) continue;
+            if (!item && para.Length == 0 && (raw.StartsWith("    ") || raw.StartsWith('\t'))) continue;
 
             // A list item, or a line after an intentional line break, starts a new unit;
             // other lines continue the paragraph (notes are often wrapped by hand).
             if (item || hardBreak) Flush();
-            string piece = markdown ? ListMarker().Replace(t, "") : t;
+            string piece = ListMarker().Replace(t, "");
             if (para.Length > 0) para.Append(NeedsSpace(para[^1], piece[0]) ? " " : "");
             para.Append(piece);
-            hardBreak = markdown && (raw.EndsWith("  ") || raw.EndsWith('\\'));
+            hardBreak = raw.EndsWith("  ") || raw.EndsWith('\\');
         }
         Flush();
         if (term != null && TermLike(term)) Add(list, term, file, edited);

@@ -48,7 +48,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - `Quotes`: `Off`, `Rare` (about every 30 minutes) or `Often` (about every 10).
 - `Size`: 0.5 to 2.
 - `Exclude`: wildcard patterns matched against each file's path relative to the notes folder and against its name.
-- Notes: `.md`, `.markdown`, `.txt`, UTF-8 or UTF-16 with a byte order mark; up to 2000 files of up to 1 MB, 8 folders deep.
+- Notes: `.md`, `.markdown` (plain `.txt` files are skipped: in a notes folder they are mostly logs), UTF-8 or UTF-16 with a byte order mark; up to 2000 files of up to 1 MB, 8 folders deep.
 
 To see what a folder would yield: `DeskShardling.exe --dump-quotes <folder> <out.txt>`.
 

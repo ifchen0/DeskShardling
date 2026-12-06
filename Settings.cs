@@ -13,7 +13,7 @@ public enum QuoteFrequency { Off, Rare, Often }
 /// </summary>
 public sealed class Settings
 {
-    /// <summary>Folder of .md / .txt notes to quote from; null until the user picks one.</summary>
+    /// <summary>Folder of .md notes to quote from; null until the user picks one.</summary>
     public string? NotesFolder { get; set; }
 
     public QuoteFrequency Quotes { get; set; } = QuoteFrequency.Rare;

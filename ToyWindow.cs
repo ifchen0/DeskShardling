@@ -606,7 +606,7 @@ internal sealed partial class ToyWindow : IDisposable
         "\n" +
         "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
         "when you are away, and now and then says a line from your notes\n" +
-        "(right-click > Settings > Quotes > Notes folder..., .md or .txt files).\n" +
+        "(right-click > Settings > Quotes > Notes folder..., .md files).\n" +
         "\n" +
         "Claude Code users: Settings > Claude > Show Claude activity adds hooks to Claude Code's\n" +
         "settings. Untick it before deleting DeskShardling, or Claude keeps trying to\n" +
