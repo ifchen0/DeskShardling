@@ -451,7 +451,7 @@ public sealed partial class ToyScene
     private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
 
     /// <summary>Leaving and fully faded: the window can close.</summary>
-    public bool Left => _leaving && Gone;
+    public bool Left => _leaving && (Gone || PoppedOut);
 
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
@@ -757,9 +757,9 @@ public sealed partial class ToyScene
     /// <summary>The user played with it (click, drag, swipe): less bored.</summary>
     public void Played(float amount = 0.35f) => _boredom = MathF.Max(0, _boredom - amount);
 
-    /// <summary>Whole, untouched and at rest.</summary>
+    /// <summary>Whole, untouched and at rest (not popping in or out).</summary>
     private bool Calm =>
-        State == ToyState.Intact && !Dragging && _flash <= 0 &&
+        State == ToyState.Intact && !Dragging && _flash <= 0 && _pop == Pop.None &&
         Vel.LengthSquared() <= 4 && W.LengthSquared() <= 0.0004f;
 
     // Physics pose, then idle act, then ambient layers (sleep posture, nod).
@@ -852,6 +852,7 @@ public sealed partial class ToyScene
         UpdateVisit(dtD);
         UpdateRoam(dt);
         UpdateIdle(dtD);
+        UpdatePop(dt);
         UpdateLook(dt);
         UpdateFace(dt);
         UpdateEyes(dt);
@@ -935,14 +936,22 @@ public sealed partial class ToyScene
         Intro();
     }
 
+    /// <summary>Entrance where it is: the shards flying in, or popping up whole (<see cref="PopIn"/>), either as likely.</summary>
+    public void Intro()
+    {
+        if (_leaving) return;
+        if (_rng.Next(2) == 0) PopIn();
+        else FlyIn();
+    }
+
     /// <summary>
     /// Entrance: shards start scattered around the current position, tumbling, and fly in
     /// with staggered timing to assemble the shape there.
     /// </summary>
-    public void Intro()
+    private void FlyIn()
     {
-        if (_leaving) return;
         Interrupt();
+        _pop = Pop.None;
         Vel = Vector2.Zero;
         W = Vector3.Zero;
         _hueIndex = _rng.Next(Tints.Length);
@@ -1005,7 +1014,7 @@ public sealed partial class ToyScene
         if (_act != IdleAct.Recolour && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
         if (_drowsy > 0 && _act != IdleAct.Doze && !(_act == IdleAct.Roll && _rollLanded))
             _drowsy = MathF.Max(0, _drowsy - (float)dt / 0.35f);
-        if (_act != IdleAct.Shrink && _travel != Travel.Vanish && _shrink != 1)
+        if (_act != IdleAct.Shrink && _travel != Travel.Vanish && _pop == Pop.None && _shrink != 1)
             _shrink = _shrink < 1 ? MathF.Min(1, _shrink + (float)dt / 0.25f) : MathF.Max(1, _shrink - (float)dt / 0.25f);
         if (_act == IdleAct.None)
         {
@@ -2605,12 +2614,19 @@ public sealed partial class ToyScene
     }
 
     /// <summary>
-    /// Exit: burst apart and fade away for good (<see cref="Left"/> turns true once nothing is visible).
-    /// A shape already in pieces or still assembling just scatters from where its pieces are.
+    /// Exit: burst apart and fade away for good, or, whole and free to, shrink away (<see cref="PopOut"/>),
+    /// either as likely (<see cref="Left"/> turns true once nothing is visible). A shape already in pieces
+    /// or still assembling just scatters from where its pieces are.
     /// </summary>
     public void Leave()
     {
         if (_leaving) return;
+        if (State == ToyState.Intact && !Dragging && _pop == Pop.None && _rng.Next(2) == 0)
+        {
+            PopOut();
+            _leaving = true;
+            return;
+        }
         if (State == ToyState.Intact) Shatter(Vector2.Zero, 500);
         else
         {
