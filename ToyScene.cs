@@ -172,7 +172,8 @@ public sealed partial class ToyScene
     private const float SloshRate = 10f;                // rad/s, the surface spring's natural rate
     private Vector2 _sloshPush;                         // extra force on the surface tilt while rocking
 
-    // Stir: while Claude has work running in the background, the liquid swirls like a blender's, the
+    // Stir: while Claude has work running in the background (or a main turn running out of the user's
+    // sight), the liquid swirls like a blender's, the
     // cube itself still: a push that turns round at the surface's swing rate tips the surface toward
     // each side in turn, steadily until the work is done.
     private const float StirPush = 9f;                  // force on the surface tilt
@@ -181,7 +182,7 @@ public sealed partial class ToyScene
     private double _stirTime;                           // seconds into the current swirl
     private float _stirDir = 1;                         // which way round it turns
 
-    /// <summary>Claude has work running in the background (agents, commands): swirl the liquid now and then.</summary>
+    /// <summary>Claude has work running out of sight (agents, background commands, a main turn in a hidden window): swirl the liquid.</summary>
     public bool Stirring { get; set; }
 
     // Doze: nod off where it stands, then jerk awake; or (variant 1) come round slowly and shake it off.

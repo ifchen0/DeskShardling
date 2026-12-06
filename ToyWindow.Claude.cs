@@ -82,7 +82,7 @@ internal sealed partial class ToyWindow
         }
 
         _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
-        _scene.Stirring = BackgroundBusy(t);
+        _scene.Stirring = BackgroundBusy(t) || MainTurnUnseen(t);
         if (_claudeNext is not { } next) return;
         // A sticky one (a turn is over) waits however long it takes; a step soon means nothing.
         if (next.stickyFor == null && t - next.at > ClaudeStale) { _claudeNext = null; return; }
@@ -103,6 +103,7 @@ internal sealed partial class ToyWindow
         _agentNames.Clear();
         _turnStart.Clear();
         _awaitingAgents.Clear();
+        _mainTurns.Clear();
         if (_claudeBubble) DismissBubble(t);
     }
 
@@ -127,6 +128,7 @@ internal sealed partial class ToyWindow
             if (t - heard > ProjectForget) { _projects.Remove(p); break; }   // one an event is plenty
         string? agent = Str(e, "agent_id");
         TrackBackground(e, ev, session, agent, t);
+        TrackMainTurn(ev, session, agent, project, t);
 
         switch (ev)
         {
@@ -247,6 +249,42 @@ internal sealed partial class ToyWindow
                 break;
         }
         if (b.Tasks == 0 && b.Agents.Count == 0) _background.Remove(session);
+    }
+
+    // Main turns in progress, for the swirl: from the prompt to its Stop. A turn cut short (interrupted,
+    // window closed) sends no Stop, so one that goes quiet for long is forgotten; a single long foreground
+    // command can outlast that and end the swirl early, which is the lesser fault.
+    private sealed class MainTurn { public required string Project; public bool FromChat; public double Heard; }
+    private readonly Dictionary<string, MainTurn> _mainTurns = new();
+    private const double MainTurnForget = 600;
+    private double _mainSeenAt = double.NegativeInfinity;
+    private bool _mainUnseen;
+
+    private void TrackMainTurn(string ev, string session, string? agent, string project, double t)
+    {
+        if (ev == "UserPromptSubmit")
+            _mainTurns[session] = new MainTurn { Project = project, FromChat = _eventFromChat, Heard = t };
+        else if (ev is "Stop" or "StopFailure" && agent == null)
+            _mainTurns.Remove(session);
+        else if (_mainTurns.TryGetValue(session, out var turn))
+            turn.Heard = t;
+    }
+
+    /// <summary>
+    /// A main turn is running where the user can't see it (its window hidden or mostly covered).
+    /// Window checks run at most once per <see cref="SeenReuse"/>.
+    /// </summary>
+    private bool MainTurnUnseen(double t)
+    {
+        if (_mainTurns.Count == 0) return false;
+        if (t - _mainSeenAt < SeenReuse) return _mainUnseen;
+        _mainSeenAt = t;
+        foreach (var (session, turn) in _mainTurns)
+            if (t - turn.Heard > MainTurnForget) { _mainTurns.Remove(session); break; }   // one a check is plenty
+        _mainUnseen = false;
+        foreach (var turn in _mainTurns.Values)
+            if (!(turn.FromChat ? ChatSeen(t) : FindClaudeOnScreen(turn.Project))) { _mainUnseen = true; break; }
+        return _mainUnseen;
     }
 
     /// <summary>Some session has background work running.</summary>
