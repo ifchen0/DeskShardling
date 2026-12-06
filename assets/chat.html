@@ -275,6 +275,11 @@
       case 'history': showHistory(m.items, m.current); break;
       case 'commands': commands = m.items; updateMenu(); break;
       case 'focus': input.focus(); break;
+      case 'prefill':
+        input.value = input.value.trim() ? input.value.replace(/\s*$/, '\n') + m.text : m.text;
+        grow(); input.focus();
+        input.selectionStart = input.selectionEnd = input.value.length;
+        break;
       case 'suggest':
         suggestion = m.text || '';
         placeholder();

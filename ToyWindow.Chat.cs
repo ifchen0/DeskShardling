@@ -22,6 +22,7 @@ internal sealed partial class ToyWindow
     private Rgb? _chatTintShown;
     private (double at, bool seen) _chatSeenCache = (double.NegativeInfinity, false);
     private LoopContext? _loopContext;
+    private string? _chatPrefill;                       // a topic to put in the message box once the window is ready
 
     private bool ChatEnabled => _settings.ClaudeChat && ClaudePicks.CliAvailable;
 
@@ -33,10 +34,20 @@ internal sealed partial class ToyWindow
     private void InitLoopContext() =>
         _loopContext = new LoopContext(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
 
-    private void OpenChat()
+    /// <summary>
+    /// Opening the window starts a blank chat (earlier ones are in the history), and so does a new topic from a
+    /// bubble (<paramref name="newTopic"/>) while it is open; never while Claude is still at work on the last one.
+    /// </summary>
+    private void OpenChat(bool newTopic = false)
     {
         _chat ??= new ClaudeChat(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero), _settings.ChatSession);
-        _chat.LoadTranscript();
+        bool isOpen = _chatWindow is { IsOpen: true };
+        if ((!isOpen || newTopic) && !_chat.Busy && !_chat.Waiting && (_chat.SessionId != null || _chat.Entries.Count > 0))
+        {
+            _chat.NewChat();
+            _chatCleared = true;
+        }
+        else _chat.LoadTranscript();
         if (_chatWindow is { IsOpen: true } open) { open.Activate(); return; }
         var at = ToPx(_scene.P.X, _scene.P.Y);
         var w = _loopContext!.Run(() => new ChatWindow((int)at.X, (int)at.Y));
@@ -88,6 +99,11 @@ internal sealed partial class ToyWindow
             SaveSettings();
         }
         if (_chatWindow is not { IsReady: true } w) return;
+        if (_chatPrefill != null)
+        {
+            w.Prefill(_chatPrefill);
+            _chatPrefill = null;
+        }
         if (_chatTintShown != _scene.WaterColor)        // the glass follows the water, recoloured or not
         {
             _chatTintShown = _scene.WaterColor;
@@ -162,6 +178,39 @@ internal sealed partial class ToyWindow
                                  StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    /// <summary>
+    /// A bubble that can be carried on in the chat: a quote from the notes or Claude's remark on one, not the
+    /// toy's own lines, notices or what a session is doing.
+    /// </summary>
+    private bool Chattable => ChatEnabled && _bubble?.Note != null && !_claudeBubble;
+
+    /// <summary>
+    /// A click sends the bubble away; one that can go on in the chat is kept for a double-click's time first,
+    /// so the second click still finds it.
+    /// </summary>
+    private void ClickBubble(double t) =>
+        DismissBubble(Chattable ? t + Math.Min(GetDoubleClickTime() / 1000.0, MaxClickWait) : t);
+
+    /// <summary>A double-click on a quote or a remark opens a new chat with it in the message box, not sent.</summary>
+    private void DoubleClickBubble(double t)
+    {
+        if (Chattable && _bubble is { } q)
+        {
+            _chatPrefill = ChatTopic(q);
+            OpenChat(newTopic: true);
+        }
+        DismissBubble(t);
+    }
+
+    /// <summary>The quote, or the remark and the line it was about, with the note's path for Claude to read.</summary>
+    private static string ChatTopic(Quote q)
+    {
+        static string Line(string s) => s.Replace("\r", "").Replace("\n", " — ");
+        return q.Key != null
+            ? $"You said \"{Line(q.Text)}\" about this line in my notes: \"{Line(q.Key)}\" ({q.Note})\n"
+            : $"This line from my notes: \"{Line(q.Text)}\" ({q.Note})\n";
     }
 
     /// <summary>In the Claude group of Settings, shown only with the CLI installed.</summary>
