@@ -43,7 +43,7 @@ internal sealed class ChatWindow
     /// <summary>The window came to the front (opened, clicked, or switched to).</summary>
     public event Action? Activated;
     public event Action<int, bool>? PermissionAnswered;
-    public event Action? HistoryRequested;
+    public event Action? HistoryRequested, LoginRequested;
     public event Action<string>? OpenRequested;
 
     /// <summary>The page is up and listening.</summary>
@@ -249,6 +249,8 @@ internal sealed class ChatWindow
                     : $"<div class=\"answer\">{Enc(e.Answer)}</div>";
                 return html;
             }
+            case ChatKind.Error when e.SignIn:
+                return Enc(e.Text) + "<div class=\"buttons\"><button class=\"primary\" data-login=\"1\">Sign in</button></div>";
             default:
                 return Enc(e.Text);
         }
@@ -369,6 +371,7 @@ internal sealed class ChatWindow
                 case "new": NewChatRequested?.Invoke(); break;
                 case "perm": PermissionAnswered?.Invoke(m.GetProperty("id").GetInt32(), m.GetProperty("allow").GetBoolean()); break;
                 case "history": HistoryRequested?.Invoke(); break;
+                case "login": LoginRequested?.Invoke(); break;
                 case "link": OpenExternal(m.GetProperty("href").GetString() ?? ""); break;
                 case "open": OpenRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
                 case "drop":

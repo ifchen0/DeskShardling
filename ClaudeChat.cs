@@ -19,6 +19,8 @@ internal sealed class ChatEntry
     public string? RequestId;
     public JsonNode? Input;
     public string? Answer;
+    /// <summary>An error from being signed out: it offers to sign in, until that has been started.</summary>
+    public bool SignIn;
 }
 
 internal enum ChatKind { User, Assistant, Step, Permission, Error, Info }
@@ -54,6 +56,9 @@ internal sealed class ClaudeChat : IDisposable
     private double _usageAskedAt = double.NegativeInfinity;
     private int _turns;                                 // messages sent whose turn hasn't ended (more queue while one runs)
     private string? _permissionArrived;                 // the tool of a permission request not yet announced
+    private bool _authFailed;                           // the turn's reply said the CLI isn't signed in
+    private Process? _login;                            // "claude auth login" in a console of its own
+    private volatile bool _loginEnded;                  // set on its exit (a pool thread); handled in Pump
 
     public List<ChatEntry> Entries { get; } = new();
     public string? SessionId { get; private set; }
@@ -122,6 +127,13 @@ internal sealed class ClaudeChat : IDisposable
     {
         text = text.Trim();
         if (text.Length == 0) return;
+        if (text.Equals("/login", StringComparison.OrdinalIgnoreCase))
+        {
+            // Print mode has no /login (it is the terminal's interactive sign-in): run the CLI's own instead.
+            Add(ChatKind.User, text);
+            Login();
+            return;
+        }
         if (_process == null && !Start()) return;
         Add(ChatKind.User, text);
         Suggest("");
@@ -132,6 +144,58 @@ internal sealed class ClaudeChat : IDisposable
         });
         _turns++;
         Changed = true;
+    }
+
+    /// <summary>
+    /// Sign in with "claude auth login" in a console window of its own (it opens the browser, and may ask for
+    /// a code). When it ends the CLI is restarted with the next message, so it picks up the new credentials.
+    /// </summary>
+    public void Login()
+    {
+        foreach (var e in Entries)
+            if (e.SignIn) { e.SignIn = false; e.Dirty = Changed = true; }
+        if (_login != null) { Add(ChatKind.Info, "Signing in already: finish it in its window."); return; }
+        if (ClaudePicks.CliPath is not { } cli)
+        {
+            Add(ChatKind.Error, "Claude Code's CLI is not on the PATH.");
+            return;
+        }
+        var psi = new ProcessStartInfo(cli) { UseShellExecute = false, CreateNoWindow = false };
+        psi.ArgumentList.Add("auth");
+        psi.ArgumentList.Add("login");
+        try
+        {
+            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            p.Exited += (_, _) => { _loginEnded = true; _wake(); };
+            p.Start();
+            _login = p;
+            Add(ChatKind.Info, "Signing in: follow the steps in the window that opened.");
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Add(ChatKind.Error, $"Couldn't start the sign-in: {e.Message}");
+        }
+    }
+
+    private void LoginEnded()
+    {
+        _loginEnded = false;
+        if (_login is not { } p) return;
+        _login = null;
+        int code;
+        try { code = p.ExitCode; }
+        catch (InvalidOperationException) { code = -1; }
+        p.Dispose();
+        if (code == 0)
+        {
+            if (!Busy) Stop();                          // the next message starts it afresh, signed in
+            Add(ChatKind.Info, "Signed in.");
+        }
+        else
+        {
+            var e = Add(ChatKind.Error, "The sign-in didn't finish.");
+            e.SignIn = true;
+        }
     }
 
     /// <summary>Stop the turn under way, as Esc does in the terminal.</summary>
@@ -201,6 +265,7 @@ internal sealed class ClaudeChat : IDisposable
     /// <summary>On the UI thread: take what the CLI wrote, and quit it once it has been quiet long enough.</summary>
     public void Pump(double t)
     {
+        if (_loginEnded) LoginEnded();
         while (_lines.TryDequeue(out var item))
         {
             if (item.run != _run) continue;             // from a process already stopped
@@ -396,6 +461,7 @@ internal sealed class ClaudeChat : IDisposable
 
             case "assistant" when e.TryGetProperty("message", out var m) && m.TryGetProperty("content", out var content) &&
                                   content.ValueKind == JsonValueKind.Array:
+                if (Str(e, "error") == "authentication_failed") _authFailed = true;   // signed out, or the login expired
                 if (Str(e, "parent_tool_use_id") == null && m.TryGetProperty("usage", out var use) && use.ValueKind == JsonValueKind.Object)
                 {
                     long used = Long(use, "input_tokens") + Long(use, "cache_creation_input_tokens") + Long(use, "cache_read_input_tokens");
@@ -453,6 +519,8 @@ internal sealed class ClaudeChat : IDisposable
                     foreach (var c in cmds.EnumerateArray())
                         if (Str(c, "name") is { Length: > 0 } name)
                             Commands.Add((name, Str(c, "description") ?? "", Str(c, "argumentHint") ?? ""));
+                    if (!Commands.Exists(c => c.name == "login"))  // print mode leaves it out; Send runs it
+                        Commands.Add(("login", "Sign in to your Anthropic account (in a window of its own)", ""));
                     CommandsChanged = true;
                 }
                 break;
@@ -487,7 +555,8 @@ internal sealed class ClaudeChat : IDisposable
                 _streaming = null;
                 if (_turns == 0) CancelWaiting();       // nothing left running to answer them
                 if (e.TryGetProperty("is_error", out var isErr) && isErr.ValueKind == JsonValueKind.True)
-                    Add(ChatKind.Error, Str(e, "result") ?? Str(e, "subtype") ?? "The turn ended with an error.");
+                    Add(ChatKind.Error, Str(e, "result") ?? Str(e, "subtype") ?? "The turn ended with an error.").SignIn = _authFailed;
+                _authFailed = false;
                 Changed = true;
                 break;
         }

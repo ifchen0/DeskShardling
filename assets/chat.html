@@ -48,7 +48,7 @@
   .Permission { background: var(--ask); border: 1px solid var(--ask-edge); border-radius: 8px; padding: 8px 11px; }
   .Permission .tool { font-weight: 600; }
   .Permission pre { margin: 6px 0; }
-  .Permission .buttons { margin-top: 6px; display: flex; gap: 8px; }
+  .Permission .buttons, .Error .buttons { margin-top: 6px; display: flex; gap: 8px; }
   .Permission .answer { color: var(--dim); font-size: 12px; margin-top: 4px; }
   pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; }
   code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
@@ -213,6 +213,7 @@
   log.addEventListener('click', e => {
     const b = e.target.closest('button[data-perm]');
     if (b) post({ type: 'perm', id: +b.dataset.perm, allow: b.dataset.allow === '1' });
+    if (e.target.closest('button[data-login]')) post({ type: 'login' });
   });
   history.addEventListener('click', e => {
     const item = e.target.closest('.item');
