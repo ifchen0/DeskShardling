@@ -87,7 +87,7 @@ internal sealed class ClaudeFeed : IDisposable
             using var data = new MemoryStream();
             input.CopyTo(data);
             if (data.Length == 0 || data.Length > MaxMessage) return;
-            Send(data.ToArray());
+            Send(WithProjectDir(data.ToArray()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -140,8 +140,25 @@ internal sealed class ClaudeFeed : IDisposable
                 !doc.RootElement.TryGetProperty("hook_event_name", out _)) return false;
         }
         catch (System.Text.Json.JsonException) { return false; }
-        Send(bytes);
+        Send(WithProjectDir(bytes));
         return true;
+    }
+
+    /// <summary>
+    /// The event with the session's project folder added as "project_dir": CLAUDE_PROJECT_DIR, which Claude
+    /// Code gives its hooks. Unlike the event's "cwd" it stays put when a command changes directory, so a
+    /// session that went into bin\Release is still the project its window names. Unchanged without it.
+    /// </summary>
+    private static byte[] WithProjectDir(byte[] data)
+    {
+        if (Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") is not { Length: > 0 } dir) return data;
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(data) is not System.Text.Json.Nodes.JsonObject o) return data;
+            o["project_dir"] = dir;
+            return System.Text.Encoding.UTF8.GetBytes(o.ToJsonString());
+        }
+        catch (System.Text.Json.JsonException) { return data; }
     }
 
     private const int StdInput = -10;

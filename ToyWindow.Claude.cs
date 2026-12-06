@@ -119,7 +119,8 @@ internal sealed partial class ToyWindow
         string session = Str(e, "session_id") ?? "";
         // The chat window's own session: "on screen" means that window is in view (see ClaudeOnScreen).
         _eventFromChat = IsChatFolder(Str(e, "cwd"));
-        string project = Str(e, "cwd") is { } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "Claude";
+        // The session's project folder (see ClaudeFeed.WithProjectDir), else where it is working now.
+        string project = (Str(e, "project_dir") ?? Str(e, "cwd")) is { } dir ? Path.GetFileName(dir.TrimEnd('\\', '/')) : "Claude";
         _projects[project] = t;
         foreach (var (p, heard) in _projects)
             if (t - heard > ProjectForget) { _projects.Remove(p); break; }   // one an event is plenty
