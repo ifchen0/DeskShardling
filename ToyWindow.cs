@@ -186,6 +186,7 @@ internal sealed partial class ToyWindow : IDisposable
 
     public int Run()
     {
+        InitLoopContext();
         BuildField();
         ResetPosition();
         if (StartAt is { } at && _scene.Field != null)
@@ -212,6 +213,7 @@ internal sealed partial class ToyWindow : IDisposable
             _lastT = t;
 
             ClaudeTick(t);
+            ChatTick(t);
             PicksNear(t);
             bool bubbleMoving = UpdateBubble(t);
 
@@ -478,7 +480,8 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _pressed = false;
             _pendingPoke = null;                        // the first click's knock never happens
-            _scene.Shatter((_scene.P - p) * 8, 700);
+            if (ChatEnabled) OpenChat();                // the chat takes over the double-click
+            else _scene.Shatter((_scene.P - p) * 8, 700);
             return;
         }
         _pressed = true;
@@ -564,11 +567,13 @@ internal sealed partial class ToyWindow : IDisposable
         var menu = CreatePopupMenu();
         // Say something: one of Claude's picks if one is waiting, else a quote.
         if (_settings.Quotes != QuoteFrequency.Off) AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        if (ChatEnabled) AppendMenu(menu, MF_STRING, MenuChatOpen, "Chat with Claude");
         // Every setting in one flat submenu, grouped: quotes, Claude activity, water, the app itself.
         var settings = CreatePopupMenu();
         AddQuotesItems(settings);
         AppendMenu(settings, MF_SEPARATOR, 0, null);
         AddClaudeItems(settings);
+        AddChatItems(settings);
         AppendMenu(settings, MF_SEPARATOR, 0, null);
         AddWaterItems(settings);
         AppendMenu(settings, MF_SEPARATOR, 0, null);
@@ -593,6 +598,7 @@ internal sealed partial class ToyWindow : IDisposable
         else if (OnStartupMenu(cmd)) { }
         else if (OnWaterMenu(cmd)) { }
         else if (OnPicksMenu(cmd)) { }
+        else if (OnChatMenu(cmd)) { }
         else OnQuoteMenu(cmd);
     }
 
@@ -801,6 +807,7 @@ internal sealed partial class ToyWindow : IDisposable
     {
         _gfx?.Dispose();
         _claude?.Dispose();
+        DisposeChat();
         _gpu.Dispose();
         _paging.Dispose();
         if (_hwnd != IntPtr.Zero && IsWindow(_hwnd)) DestroyWindow(_hwnd);

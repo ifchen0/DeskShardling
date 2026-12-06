@@ -117,6 +117,7 @@ internal sealed partial class ToyWindow
         var e = doc.RootElement;
         string ev = Str(e, "hook_event_name") ?? "";
         string session = Str(e, "session_id") ?? "";
+        if (FromShownChat(Str(e, "cwd"))) return;     // the chat window shows its own steps
         string project = Str(e, "cwd") is { } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "Claude";
         _projects[project] = t;
         foreach (var (p, heard) in _projects)
@@ -239,7 +240,7 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>A short line for a tool call, or null for bookkeeping not worth showing.</summary>
-    private static string? StepLine(string tool, JsonElement input)
+    internal static string? StepLine(string tool, JsonElement input)
     {
         if (QuietTools.Contains(tool)) return null;
         string? Arg(string name) => input.ValueKind == JsonValueKind.Object ? Str(input, name) : null;

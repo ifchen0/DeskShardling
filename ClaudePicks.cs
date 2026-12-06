@@ -412,6 +412,9 @@ internal sealed class ClaudePicks
     /// <summary>Whether the Claude Code CLI is on the PATH.</summary>
     public static bool CliAvailable => Cli.Value != null;
 
+    /// <summary>Where the CLI is, or null.</summary>
+    public static string? CliPath => Cli.Value;
+
     /// <summary>claude.exe (native install) or, failing that, claude.cmd (npm) on the PATH.</summary>
     private static string? FindCli()
     {

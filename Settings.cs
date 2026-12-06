@@ -33,6 +33,15 @@ public sealed class Settings
     /// </summary>
     public bool ClaudeChime { get; set; }
 
+    /// <summary>
+    /// Double-click opens a chat with Claude Code (through its CLI, with the user's own settings)
+    /// instead of shattering the cube. Off until turned on.
+    /// </summary>
+    public bool ClaudeChat { get; set; }
+
+    /// <summary>The chat's session, continued the next time it opens; null for a new one.</summary>
+    public string? ChatSession { get; set; }
+
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;
 
