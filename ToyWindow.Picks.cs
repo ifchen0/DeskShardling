@@ -13,7 +13,8 @@ namespace DeskShardling;
 /// for the occasion, is offered without being pushed: coming back is when the user is busiest, and a
 /// timed bubble is easily missed. Instead the toy peeks at the cursor more while it has something to
 /// say, and says the next pick when the cursor comes near enough that it watches it, until the stock
-/// runs out; never over another bubble, and only a while after the last one is gone. A refill made after
+/// runs out; never over another bubble, only a while after the last one is gone, and at least
+/// <see cref="PickGap"/> after the last pick it said by itself. A refill made after
 /// that is kept for Say something only.
 /// </summary>
 internal sealed partial class ToyWindow
@@ -23,6 +24,7 @@ internal sealed partial class ToyWindow
     private static readonly TimeSpan FailedPickGap = TimeSpan.FromMinutes(15);  // after a failed one (a usage limit, say)
     private const double NearToHear = 0.5;              // seconds of watching the nearby cursor before it says a pick
     private const double PickCooldown = 60;             // seconds after any bubble is gone before the next pick
+    private const double PickGap = 10 * 60;             // seconds from one pick said by itself to the next
     private const int MenuPicksToggle = 40;
 
     private readonly ClaudePicks _picks = new();
@@ -32,6 +34,7 @@ internal sealed partial class ToyWindow
     private bool _picksEager;                           // offering the stock: peek at the cursor, say when it's near
     private bool _picksPending;                         // picks waiting to be heard when the cursor comes near
     private double _nearSince;                          // since when it could say one: the cursor watched, no bubble
+    private double _lastNearPick = double.NegativeInfinity;    // the last pick said by itself (PicksNear)
 
     /// <summary>Whether the option can be offered at all: the CLI installed.</summary>
     private static bool PicksPossible => ClaudePicks.CliAvailable;
@@ -52,7 +55,7 @@ internal sealed partial class ToyWindow
         }
         if (!_picks.HasPending) _picksEager = false;
         _picksPending = PicksEnabled && _picksEager;
-        _scene.Eager = _picksPending;
+        _scene.Eager = _picksPending && t - _lastNearPick >= PickGap;    // peeks more only once it may speak
 
         if (!PicksEnabled || _lastInputTick == 0 || _picks.Asking || _quotes.Scanning) return;
         double idle = UserInput.SecondsSince(_lastInputTick);
@@ -92,18 +95,19 @@ internal sealed partial class ToyWindow
     /// <summary>
     /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a
     /// bubble that is up (a Say something, a quote, a Claude line), and only once <see cref="PickCooldown"/>
-    /// has passed since the last one went, so nothing follows straight on from another bubble.
+    /// has passed since the last one went, so nothing follows straight on from another bubble, and
+    /// <see cref="PickGap"/> since the last pick it said this way.
     /// </summary>
     private void PicksNear(double t)
     {
-        bool can = _picksPending && _bubble == null && t - _bubbleGoneAt >= PickCooldown &&
+        bool can = _picksPending && _bubble == null && t - _bubbleGoneAt >= PickCooldown && t - _lastNearPick >= PickGap &&
                    _scene.WatchingCursor && !_pressed && !_scene.Dozing;
         if (!can) { _nearSince = t; return; }
         if (t - _nearSince < NearToHear) return;
         _nearSince = t;
-        SayPick(t);                                     // the pick only counts as said once its bubble is up
+        if (SayPick(t)) _lastNearPick = t;              // the pick only counts as said once its bubble is up
         _picksPending = _picksEager && _picks.HasPending;
-        _scene.Eager = _picksPending;
+        _scene.Eager = false;                            // quiet until the gap is over (PicksTick)
     }
 
     /// <summary>
