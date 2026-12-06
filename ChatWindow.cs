@@ -36,6 +36,7 @@ internal sealed class ChatWindow
     private IntPtr _hwnd;
     private CoreWebView2Controller? _controller;
     private bool _pageLoaded;
+    private (CoreWebView2ScriptDialogOpeningEventArgs args, CoreWebView2Deferral deferral)? _dialog;   // a confirm() to show
 
     public event Action<string>? SendRequested;
     public event Action? StopRequested, NewChatRequested, Ready, Closed;
@@ -302,6 +303,15 @@ internal sealed class ChatWindow
             wv.Settings.IsStatusBarEnabled = false;
             wv.Settings.AreDevToolsEnabled = false;
             wv.Settings.AreBrowserAcceleratorKeysEnabled = false;   // no F5 / Ctrl+R wiping the conversation
+            // The page's confirm() as a Windows message box titled like the window, not Chromium's dialog
+            // naming the page's address. Shown from the window's own message, not inside this event.
+            wv.Settings.AreDefaultScriptDialogsEnabled = false;
+            wv.ScriptDialogOpening += (_, e) =>
+            {
+                if (e.Kind != CoreWebView2ScriptDialogKind.Confirm || _dialog != null) return;
+                _dialog = (e, e.GetDeferral());
+                NativeWindow.PostMessage(_hwnd, NativeWindow.WM_APP_DIALOG, IntPtr.Zero, IntPtr.Zero);
+            };
             wv.WebMessageReceived += OnWebMessage;
             // Links open in the browser; the page itself never navigates away.
             wv.NavigationStarting += (_, e) =>
@@ -407,6 +417,11 @@ internal sealed class ChatWindow
                         Activated?.Invoke();
                     }
                     break;
+                case NativeWindow.WM_APP_DIALOG when _dialog is var (args, deferral):
+                    _dialog = null;
+                    if (NativeWindow.MessageBox(_hwnd, args.Message, "Claude", 0x31) == 1) args.Accept();   // OK/Cancel, warning; IDOK
+                    deferral.Complete();
+                    break;
                 case NativeWindow.WM_GETMINMAXINFO:
                 {
                     float s = NativeWindow.GetDpiForWindow(hwnd) / 96f;
@@ -436,7 +451,7 @@ internal static class NativeWindow
 {
     public const int WS_OVERLAPPEDWINDOW = 0x00CF0000, SW_SHOW = 5, SW_RESTORE = 9;
     public const uint WM_MOVE = 0x3, WM_SIZE = 0x5, WM_ACTIVATE = 0x6, WM_DESTROY = 0x2, WM_GETMINMAXINFO = 0x24, WM_SETICON = 0x80,
-                       WM_SETTINGCHANGE = 0x1A;
+                       WM_SETTINGCHANGE = 0x1A, WM_APP_DIALOG = 0x8000 + 1;
 
     public delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -466,6 +481,7 @@ internal static class NativeWindow
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint flags);
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO info);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dpiX, out uint dpiY);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
