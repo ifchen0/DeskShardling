@@ -102,7 +102,7 @@ What it shows:
   command's description, ...), with the agent's task and the project under it. Their steps never
   appear in the chat, so these always come through.
 - The main session's steps, permission requests, an agent's start and end, and *Finished* when a turn
-  of 20 seconds or more ends: only while that session's window is out of view, meaning the window of
+  of 20 seconds or more ends (or, if it left background agents running, once the last of them is done): only while that session's window is out of view, meaning the window of
   VS Code, Cursor, Windsurf, Windows Terminal or Claude whose title names the project folder (for
   VS Code: *file - folder - Visual Studio Code*) is minimized or less than half uncovered. When no
   window title names the project (a terminal, a multi-root workspace, or a custom `window.title`), any

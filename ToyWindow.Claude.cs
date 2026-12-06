@@ -42,6 +42,7 @@ internal sealed partial class ToyWindow
     private (string desc, string type)? _agentLaunch;   // the last Agent call, named before its SubagentStart
     private readonly Dictionary<string, string> _agentNames = new();
     private readonly Dictionary<string, double> _turnStart = new();
+    private readonly HashSet<string> _awaitingAgents = new();   // sessions whose turn ended with background agents running
     // Projects of sessions heard from lately, and when: a window naming one of them belongs to that session.
     private readonly Dictionary<string, double> _projects = new(StringComparer.OrdinalIgnoreCase);
     private const double ProjectForget = 12 * 3600;     // seconds of silence before a project is forgotten
@@ -100,6 +101,7 @@ internal sealed partial class ToyWindow
         _lastClaudeLine = double.NegativeInfinity;
         _agentNames.Clear();
         _turnStart.Clear();
+        _awaitingAgents.Clear();
         if (_claudeBubble) DismissBubble(t);
     }
 
@@ -125,6 +127,7 @@ internal sealed partial class ToyWindow
         {
             case "UserPromptSubmit":
                 _turnStart[session] = t;
+                _awaitingAgents.Remove(session);        // a new turn: its own Stop says what is still running
                 break;
 
             case "SubagentStart" when agent != null:
@@ -174,20 +177,31 @@ internal sealed partial class ToyWindow
 
             case "StopFailure" when agent == null:   // the turn ended on an API error (a usage limit, say): no Stop comes
                 _turnStart.Remove(session);
+                _awaitingAgents.Remove(session);
                 break;
 
             case "Stop" when agent == null:
-                if (_turnStart.Remove(session, out double start) && t - start >= LongTurn && !ClaudeOnScreen(project, t))
+            {
+                int running = 0;
+                if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
+                    foreach (var task in tasks.EnumerateArray())
+                        if (Str(task, "status") == "running") running++;
+                bool announce;
+                if (_turnStart.Remove(session, out double start)) announce = t - start >= LongTurn;
+                // Woken by its background agents finishing, not by a prompt: the turn they kept open is over
+                // once none is left. However short this last stretch, the whole wait wasn't.
+                else if (_awaitingAgents.Contains(session)) announce = running == 0;
+                else break;
+                if (running > 0) _awaitingAgents.Add(session);
+                else _awaitingAgents.Remove(session);
+                if (announce && !ClaudeOnScreen(project, t))
                 {
-                    int running = 0;
-                    if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
-                        foreach (var task in tasks.EnumerateArray())
-                            if (Str(task, "status") == "running") running++;
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
                           project, t, stickyFor: project);
                     ChimeFor(t);
                 }
                 break;
+            }
         }
     }
 
