@@ -120,9 +120,6 @@ internal sealed class ChatWindow
 
     public void Clear() => Post(new JsonObject { ["type"] = "clear" });
 
-    /// <summary>Put <paramref name="text"/> in the message box (after what is typed there), not sent: while Claude is busy.</summary>
-    public void Prefill(string text) => Post(new JsonObject { ["type"] = "prefill", ["text"] = text });
-
     /// <summary>The commands offered when the message starts with "/".</summary>
     public void SetCommands(IEnumerable<(string name, string description, string hint)> commands)
     {

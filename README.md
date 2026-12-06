@@ -154,8 +154,8 @@ view (shown and at least half uncovered), the double-click shatters the cube as 
 A double-click on a speech bubble with a quote from your notes, or Claude's remark on one, carries it
 on in a new chat: the chat opens with the bubble's line as its first message (a remark under the line it
 was about, the note's name below), and you just reply. Claude gets the line and the note's path with your
-reply, so it can read the note. While Claude is still answering, the line goes in the current chat's
-message box instead, not sent. Other bubbles are just clicked away.
+reply, so it can read the note. While Claude is still answering, the bubble only says it can't chat right
+now. Other bubbles are just clicked away.
 
 Underneath it runs the Claude Code CLI (`claude`, found on `PATH`) the way the VS Code extension does,
 so it reads your user settings, `CLAUDE.md`, memory, skills, MCP servers and connectors, and can work

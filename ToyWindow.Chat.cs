@@ -22,7 +22,6 @@ internal sealed partial class ToyWindow
     private Rgb? _chatTintShown;
     private (double at, bool seen) _chatSeenCache = (double.NegativeInfinity, false);
     private LoopContext? _loopContext;
-    private string? _chatPrefill;                       // a topic to put in the message box once the window is ready
 
     private bool ChatEnabled => _settings.ClaudeChat && ClaudePicks.CliAvailable;
 
@@ -105,11 +104,6 @@ internal sealed partial class ToyWindow
             SaveSettings();
         }
         if (_chatWindow is not { IsReady: true } w) return;
-        if (_chatPrefill != null)
-        {
-            w.Prefill(_chatPrefill);
-            _chatPrefill = null;
-        }
         if (_chatTintShown != _scene.WaterColor)        // the glass follows the water, recoloured or not
         {
             _chatTintShown = _scene.WaterColor;
@@ -201,26 +195,21 @@ internal sealed partial class ToyWindow
 
     /// <summary>
     /// A double-click on a quote or a remark opens a new chat that begins with it, said to the user, for them to
-    /// reply to. While Claude is still at work on the last chat it goes in that one's message box instead.
+    /// reply to. While Claude is still at work on the last chat it can't: the bubble says so instead.
     /// </summary>
     private void DoubleClickBubble(double t)
     {
         if (Chattable && _bubble is { Note: { } note } q)
         {
+            if (_chat is { Busy: true } or { Waiting: true })
+            {
+                ShowQuote(new Quote("Can't chat right now.", "Chat"), t);
+                return;
+            }
             OpenChat(newTopic: true);
-            if (_chat is { Busy: false, Waiting: false } c) c.Begin(new ChatOpening(q.Text, q.Key, note));
-            else _chatPrefill = ChatTopic(q);
+            _chat!.Begin(new ChatOpening(q.Text, q.Key, note));
         }
         DismissBubble(t);
-    }
-
-    /// <summary>For the message box: the quote, or the remark and the line it was about, with the note's path.</summary>
-    private static string ChatTopic(Quote q)
-    {
-        static string Line(string s) => s.Replace("\r", "").Replace("\n", " — ");
-        return q.Key != null
-            ? $"You said \"{Line(q.Text)}\" about this line in my notes: \"{Line(q.Key)}\" ({q.Note})\n"
-            : $"This line from my notes: \"{Line(q.Text)}\" ({q.Note})\n";
     }
 
     /// <summary>In the Claude group of Settings, shown only with the CLI installed.</summary>
