@@ -117,7 +117,8 @@ internal sealed partial class ToyWindow
         var e = doc.RootElement;
         string ev = Str(e, "hook_event_name") ?? "";
         string session = Str(e, "session_id") ?? "";
-        if (FromShownChat(Str(e, "cwd"))) return;     // the chat window shows its own steps
+        // The chat window's own session: "on screen" means that window is in view (see ClaudeOnScreen).
+        _eventFromChat = IsChatFolder(Str(e, "cwd"));
         string project = Str(e, "cwd") is { } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "Claude";
         _projects[project] = t;
         foreach (var (p, heard) in _projects)
@@ -159,6 +160,7 @@ internal sealed partial class ToyWindow
                 if (StepLine(tool, input) is not { } line) break;
                 if (agent != null)
                 {
+                    if (_eventFromChat && ChatSeen(t)) break;    // the chat window shows its agents' steps too
                     string name = _agentNames.TryGetValue(agent, out var n) ? n : Str(e, "agent_type") ?? "agent";
                     Queue(line, $"{name} · {project}", t);
                 }
@@ -171,7 +173,7 @@ internal sealed partial class ToyWindow
                 {
                     // A permission or a question holds the session up: it waits, like "your turn".
                     bool waits = WaitsOnUser(Str(e, "notification_type"), msg);
-                    Queue(msg, project, t, stickyFor: waits ? project : null);
+                    Queue(msg, project, t, stickyFor: waits ? StickyKey(project) : null);
                     if (waits) ChimeFor(t);
                 }
                 break;
@@ -198,7 +200,7 @@ internal sealed partial class ToyWindow
                 if (announce && !ClaudeOnScreen(project, t))
                 {
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
-                          project, t, stickyFor: project);
+                          project, t, stickyFor: StickyKey(project));
                     ChimeFor(t);
                 }
                 break;
@@ -278,6 +280,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private bool ClaudeInFront(string project)
     {
+        if (project == ChatSticky) return _chatWindow is { IsOpen: true } w && GetForegroundWindow() == w.Handle;
         var h = GetForegroundWindow();
         if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out uint pid) == 0) return false;
         if (ProcessName(pid) is not { } name || !ClaudeHosts.Contains(name)) return false;
@@ -309,6 +312,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private bool ClaudeOnScreen(string project, double t)
     {
+        if (_eventFromChat) return ChatSeen(t);
         if (_seenCache.project == project && t - _seenCache.at < SeenReuse) return _seenCache.seen;
         bool seen = FindClaudeOnScreen(project);
         _seenCache = (project, t, seen);

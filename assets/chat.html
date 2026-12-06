@@ -24,9 +24,9 @@
   html { height: 100%; background: var(--bg); }
   body { margin: 0; height: 100%; display: flex; flex-direction: column; color: var(--text);
          font: 14px/1.55 "Segoe UI", "Microsoft JhengHei UI", sans-serif; }
-  header { display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: var(--panel);
-           border-bottom: 1px solid var(--line); user-select: none; }
-  #status { flex: 1; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { color: var(--dim); font-size: 12px; padding: 3px 12px; background: var(--panel); border-top: 1px solid var(--line);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status:empty { display: none; }
   button { background: var(--fill); color: var(--text); border: 1px solid var(--edge); border-radius: 6px;
            padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
   button:hover { background: var(--fill-hover); }
@@ -69,25 +69,37 @@
              border: 1px solid var(--edge); border-radius: 8px; padding: 7px 9px; font: inherit; line-height: 22px; outline: none; }
   textarea:focus { border-color: var(--accent); }
   #send { height: 38px; padding: 0 16px; font-size: 13.5px; }
+  button.icon { width: 38px; height: 38px; padding: 0; font: 16px "Segoe Fluent Icons", "Segoe MDL2 Assets"; color: var(--dim); }
+  button.icon:hover { color: var(--text); }
+  button.icon.on { color: var(--accent); border-color: var(--accent); }
+  /* The commands for "/", over the bottom of the conversation. */
+  #commands { position: absolute; left: 10px; right: 10px; bottom: 6px; max-height: 60%; overflow-y: auto; display: none;
+              background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 4px;
+              box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
+  #commands.open { display: block; }
+  #commands .cmd { display: flex; gap: 10px; align-items: baseline; padding: 4px 8px; border-radius: 5px; cursor: pointer; }
+  #commands .cmd.sel { background: var(--fill-hover); box-shadow: inset 2px 0 var(--accent); }
+  #commands .name { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; white-space: nowrap; }
+  #commands .hint { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  #commands .desc { color: var(--dim); font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.dragging #main { outline: 2px dashed var(--accent); outline-offset: -6px; }
   ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
 </style>
 </head>
 <body>
-<header>
-  <span id="status"></span>
-  <button id="historyBtn" title="Earlier chats">History</button>
-  <button id="new" title="Start a new conversation">New chat</button>
-</header>
-<div id="main"><div id="log"></div><div id="history"></div></div>
+<div id="main"><div id="log"></div><div id="history"></div><div id="commands"></div></div>
+<div id="status"></div>
 <footer>
-  <textarea id="input" rows="1" placeholder="Message Claude" title="Enter to send, Shift+Enter for a new line. Drop files to add their paths."></textarea>
+  <textarea id="input" rows="1" placeholder="Message Claude, / for commands" title="Enter to send, Shift+Enter for a new line. Drop files to add their paths."></textarea>
   <button id="send" class="primary">Send</button>
+  <button id="historyBtn" class="icon" title="Earlier chats">&#xE81C;</button>
+  <button id="new" class="icon" title="New chat">&#xE710;</button>
 </footer>
 <script>
   const $ = id => document.getElementById(id);
-  const log = $('log'), input = $('input'), send = $('send'), status = $('status'), history = $('history');
-  let busy = false;
+  const log = $('log'), input = $('input'), send = $('send'), status = $('status'), history = $('history'),
+        menu = $('commands'), historyBtn = $('historyBtn');
+  let busy = false, commands = [], shown = [], sel = 0;
   const post = o => chrome.webview.postMessage(o);
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
 
@@ -103,10 +115,57 @@
     post({ type: 'send', text });
     input.value = ''; grow();
   }
-  function closeHistory() { history.classList.remove('open'); }
+  function closeHistory() { history.classList.remove('open'); historyBtn.classList.remove('on'); }
 
-  input.addEventListener('input', grow);
+  // "/" at the start, while the command's name is being typed: offer the commands that match, best first.
+  function updateMenu() {
+    const m = /^\/(\S*)$/.exec(input.value.slice(0, input.selectionStart)) && !input.value.includes(' ') ? input.value.slice(1).toLowerCase() : null;
+    if (m === null || !commands.length) { closeMenu(); return; }
+    const starts = commands.filter(c => c.name.toLowerCase().startsWith(m));
+    const inside = commands.filter(c => !c.name.toLowerCase().startsWith(m) && (c.name.toLowerCase().includes(m) || c.description.toLowerCase().includes(m)));
+    shown = starts.concat(inside).slice(0, 60);
+    if (!shown.length) { closeMenu(); return; }
+    sel = Math.min(sel, shown.length - 1);
+    menu.innerHTML = '';
+    shown.forEach((c, i) => {
+      const row = document.createElement('div');
+      row.className = 'cmd' + (i === sel ? ' sel' : '');
+      row.dataset.i = i;
+      const n = document.createElement('span'); n.className = 'name'; n.textContent = '/' + c.name;
+      row.append(n);
+      if (c.hint) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = c.hint; row.append(h); }
+      const d = document.createElement('span'); d.className = 'desc'; d.textContent = c.description; d.title = c.description;
+      row.append(d);
+      menu.append(row);
+    });
+    menu.classList.add('open');
+    menu.children[sel]?.scrollIntoView({ block: 'nearest' });
+  }
+  function closeMenu() { menu.classList.remove('open'); shown = []; sel = 0; }
+  function pick(i) {
+    const c = shown[i];
+    if (!c) return;
+    input.value = '/' + c.name + ' ';
+    closeMenu(); grow(); input.focus();
+    input.selectionStart = input.selectionEnd = input.value.length;
+  }
+
+  input.addEventListener('input', () => { grow(); sel = 0; updateMenu(); });
+  input.addEventListener('click', updateMenu);
+  input.addEventListener('blur', () => setTimeout(closeMenu, 150));
+  menu.addEventListener('mousedown', e => e.preventDefault());     // keep the focus in the box
+  menu.addEventListener('click', e => { const row = e.target.closest('.cmd'); if (row) pick(+row.dataset.i); });
   input.addEventListener('keydown', e => {
+    if (menu.classList.contains('open') && !e.isComposing) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        sel = (sel + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+        updateMenu();
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); pick(sel); return; }
+      if (e.key === 'Escape') { e.preventDefault(); closeMenu(); return; }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') {
       if (history.classList.contains('open')) { e.preventDefault(); closeHistory(); }
@@ -115,8 +174,16 @@
   });
   send.addEventListener('click', () => { if (busy && !input.value.trim()) post({ type: 'stop' }); else submit(); input.focus(); });
   $('new').addEventListener('click', () => { closeHistory(); post({ type: 'new' }); input.focus(); });
-  $('historyBtn').addEventListener('click', () => {
+  historyBtn.addEventListener('click', () => {
     if (history.classList.contains('open')) closeHistory(); else post({ type: 'history' });
+    input.focus();
+  });
+  // Links never navigate the page: the app opens web addresses in the browser and ignores the rest.
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (!a) return;
+    e.preventDefault();
+    post({ type: 'link', href: a.getAttribute('href') });
   });
   log.addEventListener('click', e => {
     const b = e.target.closest('button[data-perm]');
@@ -148,6 +215,7 @@
       history.appendChild(div);
     }
     history.classList.add('open');
+    historyBtn.classList.add('on');
     history.scrollTop = 0;
   }
 
@@ -179,6 +247,7 @@
         document.documentElement.style.setProperty('--sat', m.sat + '%');
         break;
       case 'history': showHistory(m.items, m.current); break;
+      case 'commands': commands = m.items; updateMenu(); break;
       case 'focus': input.focus(); break;
     }
     if (stick) log.scrollTop = log.scrollHeight;

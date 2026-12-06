@@ -5,6 +5,9 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Markdig;
+using Markdig.Renderers;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 using Microsoft.Web.WebView2.Core;
 
 namespace DeskShardling;
@@ -23,6 +26,10 @@ internal sealed class ChatWindow
     private static NativeWindow.RECT? _lastRect;        // where it was when last closed, this run
     private static readonly MarkdownPipeline Markdown = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
     private static readonly Lazy<string> Page = new(LoadPage);
+    // The app's icon for the title bar and taskbar, loaded once (each open would otherwise leak a pair).
+    private static readonly Lazy<(IntPtr big, IntPtr small)> Icons = new(() =>
+        Environment.ProcessPath is { } exe && NativeWindow.ExtractIconEx(exe, 0, out var big, out var small, 1) > 0
+            ? (big, small) : (IntPtr.Zero, IntPtr.Zero));
 
     private static readonly NativeWindow.WndProc ClassProc = StaticProc;   // kept alive: native code calls it
     private IntPtr _hwnd;
@@ -38,6 +45,7 @@ internal sealed class ChatWindow
     /// <summary>The page is up and listening.</summary>
     public bool IsReady { get; private set; }
     public bool IsOpen => _hwnd != IntPtr.Zero;
+    public IntPtr Handle => _hwnd;
     /// <summary>Open and not minimized.</summary>
     public bool IsShown => IsOpen && !NativeWindow.IsIconic(_hwnd);
 
@@ -67,7 +75,7 @@ internal sealed class ChatWindow
             r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
         Windows[_hwnd] = this;
         ApplyTheme();
-        if (Environment.ProcessPath is { } exe && NativeWindow.ExtractIconEx(exe, 0, out var big, out var small, 1) > 0)
+        if (Icons.Value is { big: var big, small: var small } && big != IntPtr.Zero)
         {
             NativeWindow.SendMessage(_hwnd, NativeWindow.WM_SETICON, new IntPtr(1), big);
             NativeWindow.SendMessage(_hwnd, NativeWindow.WM_SETICON, IntPtr.Zero, small);
@@ -107,6 +115,15 @@ internal sealed class ChatWindow
     }
 
     public void Clear() => Post(new JsonObject { ["type"] = "clear" });
+
+    /// <summary>The commands offered when the message starts with "/".</summary>
+    public void SetCommands(IEnumerable<(string name, string description, string hint)> commands)
+    {
+        var list = new JsonArray();
+        foreach (var (name, description, hint) in commands)
+            list.Add(new JsonObject { ["name"] = name, ["description"] = description, ["hint"] = hint });
+        Post(new JsonObject { ["type"] = "commands", ["items"] = list });
+    }
 
     /// <summary>
     /// Accent the page with the hue of the cube's water (its main button, the user's messages, steps). Only the
@@ -169,7 +186,7 @@ internal sealed class ChatWindow
         switch (e.Kind)
         {
             case ChatKind.Assistant:
-                return Markdig.Markdown.ToHtml(e.Text, Markdown);
+                return RenderMarkdown(e.Text);
             case ChatKind.Step:
                 return Enc(e.Text);
             case ChatKind.Permission:
@@ -188,6 +205,28 @@ internal sealed class ChatWindow
                 return Enc(e.Text);
         }
     }
+
+    /// <summary>
+    /// Claude's Markdown as HTML: raw HTML is off, and links and images keep only http(s) addresses, so a
+    /// "javascript:" link (which navigation events never see) can't run script in the page.
+    /// </summary>
+    private static string RenderMarkdown(string text)
+    {
+        var doc = Markdig.Markdown.Parse(text, Markdown);
+        foreach (var link in doc.Descendants<LinkInline>())
+            if (!IsWebUrl(link.Url)) link.Url = "";
+        foreach (var auto in doc.Descendants<AutolinkInline>())
+            if (!auto.IsEmail && !IsWebUrl(auto.Url)) auto.Url = "";
+        using var writer = new StringWriter();
+        var renderer = new HtmlRenderer(writer);
+        Markdown.Setup(renderer);
+        renderer.Render(doc);
+        writer.Flush();
+        return writer.ToString();
+    }
+
+    private static bool IsWebUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https";
 
     private void Post(JsonObject message)
     {
@@ -273,6 +312,7 @@ internal sealed class ChatWindow
                 case "new": NewChatRequested?.Invoke(); break;
                 case "perm": PermissionAnswered?.Invoke(m.GetProperty("id").GetInt32(), m.GetProperty("allow").GetBoolean()); break;
                 case "history": HistoryRequested?.Invoke(); break;
+                case "link": OpenExternal(m.GetProperty("href").GetString() ?? ""); break;
                 case "open": OpenRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
                 case "drop":
                     var paths = new List<string>();

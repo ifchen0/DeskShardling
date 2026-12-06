@@ -25,40 +25,62 @@ internal enum ChatKind { User, Assistant, Step, Permission, Error, Info }
 /// <summary>
 /// A conversation with Claude Code through its CLI, run in stream-json mode with the user's own settings
 /// (CLAUDE.md, skills, MCP servers, hooks), in a folder of its own so its sessions and memory stay together.
-/// The process lives only while it is in use: it starts with the first message, and quits after a few
-/// quiet minutes (the prompt cache has expired by then anyway); the next message resumes the same
-/// session. Tool calls the user's settings don't already allow come back as permission requests, answered
-/// from the chat window. Output is read on a background thread and handled on the UI thread in
-/// <see cref="Pump"/>.
+/// The process lives only while it is in use: it starts when the chat window opens (to list the commands
+/// for "/", and so the first answer comes sooner) or with a message, and quits after a few quiet minutes
+/// (the prompt cache has expired by then anyway); the next message resumes the same session. Tool calls
+/// the user's settings don't already allow come back as permission requests, answered from the chat
+/// window. Output is read on a background thread and handled on the UI thread in <see cref="Pump"/>;
+/// each process run has a number, so anything a stopped one still had to say is dropped.
 /// </summary>
 internal sealed class ClaudeChat : IDisposable
 {
     private const double IdleQuit = 300;                // seconds without a turn running before the CLI quits
+    private const string InitRequest = "ds-init";       // our initialize request: its answer lists the commands
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskShardling", "Chat");
 
     private readonly Action _wake;
-    private readonly ConcurrentQueue<string?> _lines = new();   // null: the process ended
+    private readonly ConcurrentQueue<(int run, string? line)> _lines = new();  // null line: that run's process ended
     private Process? _process;
+    private int _run;                                   // the current process's number (UI thread only)
     private readonly StringBuilder _stderr = new();
     private double _quietSince = double.NegativeInfinity;
     private ChatEntry? _streaming;                      // the assistant text being streamed in
     private int _nextId;
+    private int _turns;                                 // messages sent whose turn hasn't ended (more queue while one runs)
+    private string? _permissionArrived;                 // the tool of a permission request not yet announced
 
     public List<ChatEntry> Entries { get; } = new();
     public string? SessionId { get; private set; }
-    public bool Busy { get; private set; }
-    public bool Running => _process != null;
+    public bool Busy => _turns > 0;
+    /// <summary>The CLI's commands for "/" (skills included): name, description, argument hint. Kept for the run.</summary>
+    public List<(string name, string description, string hint)> Commands { get; } = new();
     /// <summary>Something changed that the window should show: entries, or busy state.</summary>
     public bool Changed;
     /// <summary>The session id changed (a new one began): to be saved.</summary>
     public bool SessionChanged;
+    /// <summary>The command list arrived: to be sent to the window.</summary>
+    public bool CommandsChanged;
 
     public ClaudeChat(Action wake, string? sessionId)
     {
         _wake = wake;
         SessionId = sessionId;
+    }
+
+    /// <summary>The tool a permission request just arrived for, once; null if none came since the last call.</summary>
+    public string? TakePermissionArrived()
+    {
+        var tool = _permissionArrived;
+        _permissionArrived = null;
+        return tool;
+    }
+
+    /// <summary>Start the CLI ahead of the first message (the window opened), if it isn't running.</summary>
+    public void Warm()
+    {
+        if (_process == null) Start();
     }
 
     /// <summary>Send a message, starting (or resuming) the CLI first if it isn't running.</summary>
@@ -73,7 +95,7 @@ internal sealed class ClaudeChat : IDisposable
             ["type"] = "user",
             ["message"] = new JsonObject { ["role"] = "user", ["content"] = text },
         });
-        Busy = true;
+        _turns++;
         Changed = true;
     }
 
@@ -111,7 +133,6 @@ internal sealed class ClaudeChat : IDisposable
     {
         Stop();
         Entries.Clear();
-        _streaming = null;
         SessionId = null;
         SessionChanged = Changed = true;
     }
@@ -122,7 +143,6 @@ internal sealed class ClaudeChat : IDisposable
         if (sessionId == SessionId && Entries.Count > 0) return;
         Stop();
         Entries.Clear();
-        _streaming = null;
         SessionId = sessionId;
         SessionChanged = Changed = true;
         LoadTranscript();
@@ -132,7 +152,7 @@ internal sealed class ClaudeChat : IDisposable
     public void LoadTranscript()
     {
         if (Entries.Count > 0 || SessionId == null) return;
-        foreach (var (kind, text) in ChatTranscript.Read(SessionId)) Add(kind, text);
+        foreach (var (kind, text) in ChatTranscript.Read(Folder, SessionId)) Add(kind, text);
         if (Entries.Count > 0) Add(ChatKind.Info, "Earlier in this chat. New messages continue it.");
         Changed = true;
     }
@@ -140,16 +160,19 @@ internal sealed class ClaudeChat : IDisposable
     /// <summary>On the UI thread: take what the CLI wrote, and quit it once it has been quiet long enough.</summary>
     public void Pump(double t)
     {
-        while (_lines.TryDequeue(out var line))
+        while (_lines.TryDequeue(out var item))
         {
-            if (line == null) { Ended(); continue; }
-            try { Handle(line); }
+            if (item.run != _run) continue;             // from a process already stopped
+            if (item.line == null) { Ended(); continue; }
+            try { Handle(item.line); }
             catch (Exception e) when (e is JsonException or InvalidOperationException) { }
         }
-        bool waiting = Entries.Exists(e => e is { Kind: ChatKind.Permission, Answer: null });
-        if (Busy || waiting) _quietSince = t;
+        if (Busy || Waiting || double.IsPositiveInfinity(_quietSince)) _quietSince = t;   // infinity: just started
         else if (_process != null && t - _quietSince > IdleQuit) Stop();
     }
+
+    /// <summary>A permission request is waiting for the user.</summary>
+    public bool Waiting => Entries.Exists(e => e is { Kind: ChatKind.Permission, Answer: null });
 
     private bool Start()
     {
@@ -184,9 +207,17 @@ internal sealed class ClaudeChat : IDisposable
         {
             var p = Process.Start(psi) ?? throw new InvalidOperationException("no process");
             _process = p;
-            _stderr.Clear();
-            new Thread(() => ReadOut(p)) { IsBackground = true, Name = "chat stdout" }.Start();
+            int run = ++_run;
+            lock (_stderr) _stderr.Clear();
+            _quietSince = double.PositiveInfinity;      // the idle clock starts at the first Pump
+            new Thread(() => ReadOut(p, run)) { IsBackground = true, Name = "chat stdout" }.Start();
             new Thread(() => ReadErr(p)) { IsBackground = true, Name = "chat stderr" }.Start();
+            Write(new JsonObject
+            {
+                ["type"] = "control_request",
+                ["request_id"] = InitRequest,
+                ["request"] = new JsonObject { ["subtype"] = "initialize" },
+            });
             return true;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -196,19 +227,19 @@ internal sealed class ClaudeChat : IDisposable
         }
     }
 
-    private void ReadOut(Process p)
+    private void ReadOut(Process p, int run)
     {
         try
         {
             string? line;
             while ((line = p.StandardOutput.ReadLine()) != null)
             {
-                _lines.Enqueue(line);
+                _lines.Enqueue((run, line));
                 _wake();
             }
         }
-        catch (IOException) { }
-        _lines.Enqueue(null);
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        _lines.Enqueue((run, null));
         _wake();
     }
 
@@ -224,7 +255,7 @@ internal sealed class ClaudeChat : IDisposable
                     if (_stderr.Length > 4000) _stderr.Remove(0, _stderr.Length - 4000);
                 }
         }
-        catch (IOException) { }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     private void Write(JsonObject message)
@@ -238,35 +269,61 @@ internal sealed class ClaudeChat : IDisposable
         catch (Exception e) when (e is IOException or InvalidOperationException) { }
     }
 
-    /// <summary>The process ended: on its own (an error, most likely, if a turn was running) or because it was stopped.</summary>
+    /// <summary>The process ended on its own: an error, most likely, if a turn was running.</summary>
     private void Ended()
     {
         if (_process == null) return;
         bool unexpected = Busy;
         _process.Dispose();
         _process = null;
-        Busy = false;
-        _streaming = null;
-        foreach (var e in Entries)
-            if (e is { Kind: ChatKind.Permission, Answer: null }) { e.Answer = "Cancelled"; e.Dirty = true; }
+        _run++;
+        Settle();
         if (unexpected)
         {
             string err;
             lock (_stderr) err = _stderr.ToString().Trim();
             Add(ChatKind.Error, err.Length > 0 ? $"Claude Code stopped: {err}" : "Claude Code stopped.");
         }
+    }
+
+    /// <summary>No turn is running any more: questions left unanswered are void.</summary>
+    private void Settle()
+    {
+        _turns = 0;
+        _streaming = null;
+        CancelWaiting();
         Changed = true;
     }
 
-    /// <summary>Quit the CLI: closing its input ends it once it is done; a stuck one is killed.</summary>
-    private void Stop()
+    private void CancelWaiting(string? requestId = null)
+    {
+        foreach (var e in Entries)
+            if (e is { Kind: ChatKind.Permission, Answer: null } && (requestId == null || e.RequestId == requestId))
+            {
+                e.Answer = "Cancelled";
+                e.Dirty = Changed = true;
+            }
+    }
+
+    /// <summary>
+    /// Quit the CLI without holding up the UI thread: closing its input ends an idle one; one still at work
+    /// (or not gone within a few seconds) is killed. What it still writes belongs to an old run and is dropped.
+    /// </summary>
+    private void Stop(bool wait = false)
     {
         if (_process is not { } p) return;
+        bool busy = Busy;
+        _process = null;
+        _run++;
         try { p.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
-        if (!p.WaitForExit(3000))
-            try { p.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        Busy = false;                                   // what follows is a quiet end, not an error
-        Ended();
+        void Finish()
+        {
+            try { if (busy || !p.WaitForExit(3000)) p.Kill(entireProcessTree: true); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            finally { p.Dispose(); }
+        }
+        if (wait) Finish(); else Task.Run(Finish);
+        Settle();
     }
 
     private void Handle(string line)
@@ -316,15 +373,16 @@ internal sealed class ClaudeChat : IDisposable
                 break;
 
             case "control_request" when e.TryGetProperty("request", out var req):
-                if (Str(req, "subtype") == "can_use_tool")
+                if (Str(req, "subtype") == "can_use_tool" && Str(e, "request_id") is { } requestId)
                 {
                     string tool = Str(req, "display_name") ?? Str(req, "tool_name") ?? "a tool";
                     var input = req.TryGetProperty("input", out var inp) ? inp : default;
                     string what = Str(req, "description") ?? ToyWindow.StepLine(Str(req, "tool_name") ?? "", input) ?? "";
                     string detail = input.ValueKind == JsonValueKind.Object && Str(input, "command") is { } cmd ? cmd : "";
                     var p = Add(ChatKind.Permission, $"{tool}\n{what}\n{detail}".TrimEnd());
-                    p.RequestId = Str(e, "request_id");
+                    p.RequestId = requestId;
                     p.Input = input.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(input.GetRawText());
+                    _permissionArrived = tool;
                 }
                 else if (Str(e, "request_id") is { } rid)
                     Write(new JsonObject
@@ -334,9 +392,26 @@ internal sealed class ClaudeChat : IDisposable
                     });
                 break;
 
+            case "control_cancel_request":                // the CLI withdrew a question (an interrupt, say)
+                if (Str(e, "request_id") is { } cancelled) CancelWaiting(cancelled);
+                break;
+
+            case "control_response" when e.TryGetProperty("response", out var resp) && Str(resp, "request_id") == InitRequest:
+                if (resp.TryGetProperty("response", out var init) && init.ValueKind == JsonValueKind.Object &&
+                    init.TryGetProperty("commands", out var cmds) && cmds.ValueKind == JsonValueKind.Array)
+                {
+                    Commands.Clear();
+                    foreach (var c in cmds.EnumerateArray())
+                        if (Str(c, "name") is { Length: > 0 } name)
+                            Commands.Add((name, Str(c, "description") ?? "", Str(c, "argumentHint") ?? ""));
+                    CommandsChanged = true;
+                }
+                break;
+
             case "result":
-                Busy = false;
+                _turns = Math.Max(0, _turns - 1);
                 _streaming = null;
+                if (_turns == 0) CancelWaiting();       // nothing left running to answer them
                 if (e.TryGetProperty("is_error", out var isErr) && isErr.ValueKind == JsonValueKind.True)
                     Add(ChatKind.Error, Str(e, "result") ?? Str(e, "subtype") ?? "The turn ended with an error.");
                 Changed = true;
@@ -355,7 +430,8 @@ internal sealed class ClaudeChat : IDisposable
     private static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    public void Dispose() => Stop();
+    /// <summary>The app is closing: end the CLI now rather than leave it behind.</summary>
+    public void Dispose() => Stop(wait: true);
 }
 
 /// <summary>A saved session's conversation, read back from the transcript Claude Code keeps for it.</summary>
@@ -363,14 +439,11 @@ internal static class ChatTranscript
 {
     private static string ProjectsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
 
-    /// <summary>
-    /// The chat folder's sessions, newest first, titled by their first message. Claude Code names a folder's
-    /// transcript directory after its path with every character but letters and digits made a dash.
-    /// </summary>
+    /// <summary>The chat folder's sessions, newest first, titled by their first message.</summary>
     public static List<(string id, string title, DateTime when)> List(string folder, int max = 60)
     {
         var result = new List<(string, string, DateTime)>();
-        var dir = Path.Combine(ProjectsRoot, new string(folder.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()));
+        var dir = DirectoryFor(folder);
         FileInfo[] files;
         try { files = new DirectoryInfo(dir).GetFiles("*.jsonl"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return result; }
@@ -404,19 +477,15 @@ internal static class ChatTranscript
         return null;
     }
 
-    public static List<(ChatKind kind, string text)> Read(string sessionId)
+    /// <summary>Where Claude Code keeps a folder's transcripts: its path with every character but letters and digits made a dash.</summary>
+    private static string DirectoryFor(string folder) =>
+        Path.Combine(ProjectsRoot, new string(folder.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()));
+
+    public static List<(ChatKind kind, string text)> Read(string folder, string sessionId)
     {
         var result = new List<(ChatKind, string)>();
-        var root = ProjectsRoot;
-        string? file;
-        try
-        {
-            file = Directory.Exists(root)
-                ? Directory.EnumerateFiles(root, sessionId + ".jsonl", SearchOption.AllDirectories).FirstOrDefault()
-                : null;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { file = null; }
-        if (file == null) return result;
+        var file = Path.Combine(DirectoryFor(folder), sessionId + ".jsonl");
+        if (!File.Exists(file)) return result;
 
         IEnumerable<string> lines;
         try { lines = File.ReadAllLines(file); }

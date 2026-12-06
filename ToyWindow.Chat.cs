@@ -20,19 +20,18 @@ internal sealed partial class ToyWindow
     private bool _chatBusyShown, _chatCleared;
     private string _chatStatusShown = "";
     private Rgb? _chatTintShown;
+    private (double at, bool seen) _chatSeenCache = (double.NegativeInfinity, false);
     private LoopContext? _loopContext;
 
     private bool ChatEnabled => _settings.ClaudeChat && ClaudePicks.CliAvailable;
 
     /// <summary>
-    /// Async continuations (the chat window's set-up) come back to this thread's loop, not a pool thread:
-    /// the WebView2 objects may only be touched here.
+    /// The context the chat window's set-up runs in: its async continuations come back to this thread's
+    /// loop, not a pool thread, as the WebView2 objects may only be touched here. Installed only around that
+    /// set-up (and while the loop runs what came back), so other async work keeps its own threads.
     /// </summary>
-    private void InitLoopContext()
-    {
+    private void InitLoopContext() =>
         _loopContext = new LoopContext(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
-        SynchronizationContext.SetSynchronizationContext(_loopContext);
-    }
 
     private void OpenChat()
     {
@@ -40,7 +39,7 @@ internal sealed partial class ToyWindow
         _chat.LoadTranscript();
         if (_chatWindow is { IsOpen: true } open) { open.Activate(); return; }
         var at = ToPx(_scene.P.X, _scene.P.Y);
-        var w = new ChatWindow((int)at.X, (int)at.Y);
+        var w = _loopContext!.Run(() => new ChatWindow((int)at.X, (int)at.Y));
         w.SendRequested += text => _chat?.Send(text);
         w.StopRequested += () => _chat?.Interrupt();
         w.NewChatRequested += () => { _chat?.NewChat(); _chatCleared = true; };
@@ -55,6 +54,7 @@ internal sealed partial class ToyWindow
         w.Ready += () =>
         {
             if (_chat == null) return;
+            _chat.CommandsChanged = _chat.Commands.Count > 0;
             foreach (var e in _chat.Entries) e.Dirty = true;
             _chat.Changed = true;
             _chatBusyShown = !_chat.Busy;               // send the state afresh
@@ -62,6 +62,7 @@ internal sealed partial class ToyWindow
         };
         w.Closed += () => { if (_chatWindow == w) _chatWindow = null; };
         _chatWindow = w;
+        _chat.Warm();                                   // for the "/" commands, and a quicker first answer
     }
 
     /// <summary>Every frame: run what came back to the loop, take the CLI's output, redraw what changed.</summary>
@@ -70,6 +71,13 @@ internal sealed partial class ToyWindow
         _loopContext?.Drain();
         if (_chat == null) return;
         _chat.Pump(t);
+        if (_chat.TakePermissionArrived() is { } tool && !ChatSeen(t))
+        {
+            // Out of sight, the chat waits on the user: say so like a session's "your turn".
+            _eventFromChat = true;
+            Queue($"Waiting for your OK: {tool}", "Chat", t, stickyFor: ChatSticky);
+            ChimeFor(t);
+        }
         if (_chat.SessionChanged)
         {
             _chat.SessionChanged = false;
@@ -82,14 +90,18 @@ internal sealed partial class ToyWindow
             _chatTintShown = _scene.WaterColor;
             w.SetTint(_scene.WaterColor);
         }
+        if (_chat.CommandsChanged)
+        {
+            _chat.CommandsChanged = false;
+            w.SetCommands(_chat.Commands);
+        }
         if (!_chat.Changed || t - _chatFlushedAt < ChatFlushGap) return;
         _chatFlushedAt = t;
         _chat.Changed = false;
         if (_chatCleared) { _chatCleared = false; w.Clear(); }
         foreach (var e in _chat.Entries)
             if (e.Dirty) { e.Dirty = false; w.Show(e); }
-        bool waiting = _chat.Entries.Exists(e => e is { Kind: ChatKind.Permission, Answer: null });
-        string status = waiting ? "Waiting for your answer" : _chat.Busy ? "Working… (Esc to stop)" : "";
+        string status = _chat.Waiting ? "Waiting for your answer" : _chat.Busy ? "Working… (Esc to stop)" : "";
         if (_chat.Busy != _chatBusyShown || status != _chatStatusShown)
         {
             _chatBusyShown = _chat.Busy;
@@ -98,10 +110,32 @@ internal sealed partial class ToyWindow
         }
     }
 
-    /// <summary>A hook event from the chat's own session while its window is up: already on screen there.</summary>
-    private bool FromShownChat(string? cwd)
+    private const string ChatSticky = "\0chat";         // what a sticky line from the chat waits on: its window in front
+    private bool _eventFromChat;                        // the hook event being handled is the chat's own session's
+
+    /// <summary>A sticky line waits for the session's window to come to the front; the chat's is the chat window.</summary>
+    private string StickyKey(string project) => _eventFromChat ? ChatSticky : project;
+
+    /// <summary>
+    /// The chat window is in view: open, not minimized, and at least half uncovered, as for the windows
+    /// other sessions run in. Otherwise its session's steps and its finishing come through the cube.
+    /// Reused for a second, since events come in bursts.
+    /// </summary>
+    private bool ChatSeen(double t)
     {
-        if (cwd == null || _chatWindow is not { IsShown: true }) return false;
+        if (_chatWindow is not { IsShown: true } w) return false;
+        if (t - _chatSeenCache.at < SeenReuse) return _chatSeenCache.seen;
+        var windows = WindowObstacles.CollectWithHandles(_hwnd);    // top of the z-order first
+        int i = windows.FindIndex(x => x.Hwnd == w.Handle);
+        bool seen = i >= 0 && UncoveredShare(windows, i) >= SeenShare;
+        _chatSeenCache = (t, seen);
+        return seen;
+    }
+
+    /// <summary>Whether a hook event's working folder is the chat's.</summary>
+    private static bool IsChatFolder(string? cwd)
+    {
+        if (cwd == null) return false;
         try
         {
             return string.Equals(Path.GetFullPath(cwd).TrimEnd('\\', '/'), Path.GetFullPath(ClaudeChat.Folder).TrimEnd('\\', '/'),
@@ -164,8 +198,22 @@ internal sealed class LoopContext : SynchronizationContext
 
     public override SynchronizationContext CreateCopy() => this;
 
+    /// <summary>Run <paramref name="f"/> with this as the thread's context, so the async work it starts comes back here.</summary>
+    public T Run<T>(Func<T> f)
+    {
+        var previous = Current;
+        SetSynchronizationContext(this);
+        try { return f(); }
+        finally { SetSynchronizationContext(previous); }
+    }
+
+    /// <summary>Run what was posted, with this as the context, so awaits inside it come back here too.</summary>
     public void Drain()
     {
-        while (_queue.TryDequeue(out var w)) w.d(w.state);
+        if (_queue.IsEmpty) return;
+        var previous = Current;
+        SetSynchronizationContext(this);
+        try { while (_queue.TryDequeue(out var w)) w.d(w.state); }
+        finally { SetSynchronizationContext(previous); }
     }
 }
