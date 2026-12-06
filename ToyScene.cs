@@ -172,6 +172,18 @@ public sealed partial class ToyScene
     private const float SloshRate = 10f;                // rad/s, the surface spring's natural rate
     private Vector2 _sloshPush;                         // extra force on the surface tilt while rocking
 
+    // Stir: while Claude has work running in the background, the liquid swirls like a blender's, the
+    // cube itself still: a push that turns round at the surface's swing rate tips the surface toward
+    // each side in turn, steadily until the work is done.
+    private const float StirPush = 9f;                  // force on the surface tilt
+    private const double StirRampUp = 1.0;              // seconds to get going
+    private Vector2 _stirPush;
+    private double _stirTime;                           // seconds into the current swirl
+    private float _stirDir = 1;                         // which way round it turns
+
+    /// <summary>Claude has work running in the background (agents, commands): swirl the liquid now and then.</summary>
+    public bool Stirring { get; set; }
+
     // Doze: nod off where it stands, then jerk awake; or (variant 1) come round slowly and shake it off.
     private const int DozeGentle = 1;
     private const double DozeSnap = 0.15, DozeAfterSnap = 0.25;     // jerk awake, then settle
@@ -2305,7 +2317,8 @@ public sealed partial class ToyScene
         // Vertical jolts (bounces, hops) have no sideways direction; rock toward/away from the viewer instead.
         _tiltVel += new Vector2(dv.X, MathF.Abs(dv.Y) * Rand(-0.5f, 0.5f)) * SloshKick;
         var drag = new Vector2(W.Z, -W.X) * SloshDrag;
-        _tiltVel += (drag + _sloshPush - SloshStiffness * _tilt - SloshDamping * _tiltVel) * dt;
+        UpdateStir(dt);
+        _tiltVel += (drag + _sloshPush + _stirPush - SloshStiffness * _tilt - SloshDamping * _tiltVel) * dt;
         _tilt += _tiltVel * dt;
 
         if (_tilt.Length() > MaxTilt)
@@ -2315,6 +2328,26 @@ public sealed partial class ToyScene
         }
         if (_tilt.LengthSquared() < 1e-5f && _tiltVel.LengthSquared() < 1e-5f)
             _tilt = _tiltVel = Vector2.Zero;
+    }
+
+    /// <summary>
+    /// The swirl's push for this frame, easing in over <see cref="StirRampUp"/>; when it stops the swirl
+    /// settles by itself. Only while whole, untouched and awake (nobody watches a dozing toy), and not
+    /// during another idle act or a wander, which move the liquid themselves.
+    /// </summary>
+    private void UpdateStir(float dt)
+    {
+        _stirPush = Vector2.Zero;
+        if (!(Stirring && Calm && !Dozing && _act == IdleAct.None && _roamTarget == null))
+        {
+            _stirTime = 0;
+            return;
+        }
+        if (_stirTime == 0) _stirDir = _rng.Next(2) == 0 ? -1 : 1;
+        _stirTime += dt;
+        float env = (float)Math.Min(1, _stirTime / StirRampUp);
+        float a = _stirDir * SloshRate * (float)_stirTime;
+        _stirPush = new Vector2(MathF.Cos(a), MathF.Sin(a)) * (StirPush * env);
     }
 
     /// <summary>Burst the liquid into drops, placed at random points inside the liquid solid.</summary>

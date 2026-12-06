@@ -101,6 +101,8 @@ the machine. The hooks are async, so Claude never waits on them; each run takes 
 
 What it shows:
 
+- Background work (agents, commands run in the background): the liquid swirls like a blender's, the
+  cube itself still, until the work is done (known for sure when the session's turn ends).
 - Background agents (subagents): every step (*Reading Settings.cs*, *Searching for "ShowQuote"*, a
   command's description, ...), with the agent's task and the project under it. Their steps never
   appear in the chat, so these always come through.

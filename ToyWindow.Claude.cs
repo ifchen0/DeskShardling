@@ -82,6 +82,7 @@ internal sealed partial class ToyWindow
         }
 
         _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
+        _scene.Stirring = BackgroundBusy(t);
         if (_claudeNext is not { } next) return;
         // A sticky one (a turn is over) waits however long it takes; a step soon means nothing.
         if (next.stickyFor == null && t - next.at > ClaudeStale) { _claudeNext = null; return; }
@@ -125,6 +126,7 @@ internal sealed partial class ToyWindow
         foreach (var (p, heard) in _projects)
             if (t - heard > ProjectForget) { _projects.Remove(p); break; }   // one an event is plenty
         string? agent = Str(e, "agent_id");
+        TrackBackground(e, ev, session, agent, t);
 
         switch (ev)
         {
@@ -207,6 +209,52 @@ internal sealed partial class ToyWindow
                 break;
             }
         }
+    }
+
+    // Background work per session, for the swirl (ToyScene.Stirring): agents by id, from their start and
+    // stop; background commands, counted up as each starts and reset to what every Stop reports still
+    // running (a finished one wakes the session, so a Stop follows). A session quiet for long is forgotten,
+    // in case it was closed with work still listed.
+    private sealed class Background { public readonly HashSet<string> Agents = new(); public int Tasks; public double Heard; }
+    private readonly Dictionary<string, Background> _background = new();
+    private const double BackgroundForget = 3600;
+
+    private void TrackBackground(JsonElement e, string ev, string session, string? agent, double t)
+    {
+        if (!_background.TryGetValue(session, out var b))
+        {
+            if (ev is not ("SubagentStart" or "PreToolUse")) return;
+            _background[session] = b = new Background();
+        }
+        b.Heard = t;
+        switch (ev)
+        {
+            case "SubagentStart" when agent != null:
+                b.Agents.Add(agent);
+                break;
+            case "SubagentStop" when agent != null:
+                b.Agents.Remove(agent);
+                break;
+            case "PreToolUse" when e.TryGetProperty("tool_input", out var input) && input.ValueKind == JsonValueKind.Object &&
+                                   input.TryGetProperty("run_in_background", out var bg) && bg.ValueKind == JsonValueKind.True:
+                b.Tasks++;
+                break;
+            case "Stop" when agent == null:
+                b.Tasks = 0;
+                if (e.TryGetProperty("background_tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
+                    foreach (var task in tasks.EnumerateArray())
+                        if (Str(task, "status") == "running") b.Tasks++;
+                break;
+        }
+        if (b.Tasks == 0 && b.Agents.Count == 0) _background.Remove(session);
+    }
+
+    /// <summary>Some session has background work running.</summary>
+    private bool BackgroundBusy(double t)
+    {
+        foreach (var (session, b) in _background)
+            if (t - b.Heard > BackgroundForget) { _background.Remove(session); break; }   // one a frame is plenty
+        return _background.Count > 0;
     }
 
     /// <summary>
