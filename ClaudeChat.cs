@@ -19,9 +19,12 @@ internal sealed class ChatEntry
     public string? RequestId;
     public JsonNode? Input;
     public string? Answer;
+    // The bubble a chat began with: the note line a remark was about, and the note's path.
+    public string? About;
+    public string? Note;
 }
 
-internal enum ChatKind { User, Assistant, Step, Permission, Error, Info }
+internal enum ChatKind { User, Assistant, Step, Permission, Error, Info, Opening }
 
 /// <summary>
 /// A conversation with Claude Code through its CLI, run in stream-json mode with the user's own settings
@@ -56,6 +59,7 @@ internal sealed class ClaudeChat : IDisposable
     private string? _permissionArrived;                 // the tool of a permission request not yet announced
     private Process? _login;                            // "claude auth login" in a console of its own
     private volatile bool _loginEnded;                  // set on its exit (a pool thread); handled in Pump
+    private ChatOpening? _opening;                      // the bubble this chat began with, not yet sent to Claude
 
     public List<ChatEntry> Entries { get; } = new();
     public string? SessionId { get; private set; }
@@ -134,10 +138,16 @@ internal sealed class ClaudeChat : IDisposable
         if (_process == null && !Start()) return;
         Add(ChatKind.User, text);
         Suggest("");
+        string content = text;
+        if (_opening is { } o && !text.StartsWith('/'))    // a command can't follow it: the bubble waits for a message
+        {
+            content = o.Format() + "\n\n" + text;
+            _opening = null;
+        }
         Write(new JsonObject
         {
             ["type"] = "user",
-            ["message"] = new JsonObject { ["role"] = "user", ["content"] = text },
+            ["message"] = new JsonObject { ["role"] = "user", ["content"] = content },
         });
         _turns++;
         Changed = true;
@@ -223,6 +233,7 @@ internal sealed class ClaudeChat : IDisposable
     {
         Stop();
         Entries.Clear();
+        _opening = null;
         ContextUsed = 0;
         Suggest("");
         UsageChanged = true;
@@ -236,6 +247,7 @@ internal sealed class ClaudeChat : IDisposable
         if (sessionId == SessionId && Entries.Count > 0) return;
         Stop();
         Entries.Clear();
+        _opening = null;
         ContextUsed = 0;
         Suggest("");
         UsageChanged = true;
@@ -244,11 +256,30 @@ internal sealed class ClaudeChat : IDisposable
         LoadTranscript();
     }
 
+    /// <summary>
+    /// Begin the (blank) chat with a bubble's line, shown as said to the user. Claude gets it, with the note's
+    /// path, ahead of the user's first message.
+    /// </summary>
+    public void Begin(ChatOpening opening)
+    {
+        _opening = opening;
+        AddOpening(opening);
+    }
+
+    private void AddOpening(ChatOpening o)
+    {
+        var e = Add(ChatKind.Opening, o.Said);
+        e.About = o.About;
+        e.Note = o.Note;
+    }
+
     /// <summary>Show the saved session's conversation, read back from its transcript, if not shown yet.</summary>
     public void LoadTranscript()
     {
         if (Entries.Count > 0 || SessionId == null) return;
-        foreach (var (kind, text) in ChatTranscript.Read(Folder, SessionId)) Add(kind, text);
+        foreach (var (kind, text) in ChatTranscript.Read(Folder, SessionId))
+            if (kind != ChatKind.Opening) Add(kind, text);
+            else if (ChatOpening.TryParse(text, out var o, out _)) AddOpening(o);
         if (Entries.Count > 0) Add(ChatKind.Info, "Earlier in this chat. New messages continue it.");
         Changed = true;
     }
@@ -640,6 +671,60 @@ internal sealed record ChatLimits(ChatWindowUse? FiveHour, ChatWindowUse? SevenD
     }
 }
 
+/// <summary>
+/// The speech bubble a chat began with: the line it said (a quote from the notes, or Claude's remark on one),
+/// the note line a remark was about, and the note's path. It goes to Claude ahead of the user's first message
+/// in a tagged block, so the transcript keeps it and the chat can show it again as the opening line.
+/// </summary>
+internal sealed partial record ChatOpening(string Said, string? About, string Note)
+{
+    private const string Open = "<desk-bubble", Close = "</desk-bubble>";
+
+    public string Format()
+    {
+        var sb = new StringBuilder();
+        sb.Append($"{Open} note=\"{Esc(Note)}\">\n");
+        sb.Append("What a speech bubble on my desk just showed me; my reply follows.\n");
+        if (About != null)
+            sb.Append($"<note-line>{Esc(About)}</note-line>\n<your-remark>{Esc(Said)}</your-remark>\n");
+        else sb.Append($"<note-line>{Esc(Said)}</note-line>\n");
+        sb.Append(Close);
+        return sb.ToString();
+    }
+
+    /// <summary>A message that begins with the block: the bubble, and what the user wrote after it.</summary>
+    public static bool TryParse(string message, out ChatOpening opening, out string reply)
+    {
+        opening = null!;
+        reply = "";
+        if (!message.StartsWith(Open, StringComparison.Ordinal)) return false;
+        int end = message.IndexOf(Close, StringComparison.Ordinal);
+        if (end < 0) return false;
+        string block = message[..end];
+        var note = NoteAttr().Match(block);
+        var line = Tagged("note-line", block);
+        if (!note.Success || line == null) return false;
+        var remark = Tagged("your-remark", block);
+        opening = remark != null ? new ChatOpening(remark, line, Unesc(note.Groups[1].Value))
+                                 : new ChatOpening(line, null, Unesc(note.Groups[1].Value));
+        reply = message[(end + Close.Length)..].Trim();
+        return true;
+    }
+
+    private static string? Tagged(string tag, string block)
+    {
+        int a = block.IndexOf($"<{tag}>", StringComparison.Ordinal);
+        int b = block.IndexOf($"</{tag}>", StringComparison.Ordinal);
+        return a < 0 || b < a ? null : Unesc(block[(a + tag.Length + 2)..b]);
+    }
+
+    private static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+    private static string Unesc(string s) => s.Replace("&quot;", "\"").Replace("&gt;", ">").Replace("&lt;", "<").Replace("&amp;", "&");
+
+    [System.Text.RegularExpressions.GeneratedRegex("^<desk-bubble note=\"([^\"]*)\">")]
+    private static partial System.Text.RegularExpressions.Regex NoteAttr();
+}
+
 /// <summary>A saved session's conversation, read back from the transcript Claude Code keeps for it.</summary>
 internal static class ChatTranscript
 {
@@ -672,9 +757,11 @@ internal static class ChatTranscript
             {
                 if (!line.Contains("\"type\":\"user\"")) continue;
                 foreach (var (kind, text) in Parse(line))
-                    if (kind == ChatKind.User)
+                    if (kind is ChatKind.User or ChatKind.Opening)
                     {
-                        var one = text.ReplaceLineEndings(" ").Trim();
+                        // A chat begun from a bubble is known by the bubble's line rather than the reply to it.
+                        var first = kind == ChatKind.Opening && ChatOpening.TryParse(text, out var o, out _) ? o.Said : text;
+                        var one = first.ReplaceLineEndings(" ").Trim();
                         return one.Length > 80 ? one[..79] + "…" : one;
                     }
             }
@@ -750,7 +837,12 @@ internal static class ChatTranscript
                         ? string.Join("\n", c.EnumerateArray().Where(b => b.TryGetProperty("type", out var bt) && bt.GetString() == "text")
                                              .Select(b => b.GetProperty("text").GetString()))
                         : "";
-                if (text.Length > 0 && !text.StartsWith('<')) result.Add((ChatKind.User, text));
+                if (ChatOpening.TryParse(text, out _, out var reply))
+                {
+                    result.Add((ChatKind.Opening, text));
+                    result.Add((ChatKind.User, reply));
+                }
+                else if (text.Length > 0 && !text.StartsWith('<')) result.Add((ChatKind.User, text));
             }
             else if (c.ValueKind == JsonValueKind.Array)
                 foreach (var b in c.EnumerateArray())

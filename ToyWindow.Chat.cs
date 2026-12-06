@@ -199,18 +199,22 @@ internal sealed partial class ToyWindow
     private void ClickBubble(double t) =>
         DismissBubble(Chattable ? t + Math.Min(GetDoubleClickTime() / 1000.0, MaxClickWait) : t);
 
-    /// <summary>A double-click on a quote or a remark opens a new chat with it in the message box, not sent.</summary>
+    /// <summary>
+    /// A double-click on a quote or a remark opens a new chat that begins with it, said to the user, for them to
+    /// reply to. While Claude is still at work on the last chat it goes in that one's message box instead.
+    /// </summary>
     private void DoubleClickBubble(double t)
     {
-        if (Chattable && _bubble is { } q)
+        if (Chattable && _bubble is { Note: { } note } q)
         {
-            _chatPrefill = ChatTopic(q);
             OpenChat(newTopic: true);
+            if (_chat is { Busy: false, Waiting: false } c) c.Begin(new ChatOpening(q.Text, q.Key, note));
+            else _chatPrefill = ChatTopic(q);
         }
         DismissBubble(t);
     }
 
-    /// <summary>The quote, or the remark and the line it was about, with the note's path for Claude to read.</summary>
+    /// <summary>For the message box: the quote, or the remark and the line it was about, with the note's path.</summary>
     private static string ChatTopic(Quote q)
     {
         static string Line(string s) => s.Replace("\r", "").Replace("\n", " — ");

@@ -152,8 +152,10 @@ opens a chat window beside it; *Chat with Claude* in the menu does the same. If 
 view (shown and at least half uncovered), the double-click shatters the cube as usual.
 
 A double-click on a speech bubble with a quote from your notes, or Claude's remark on one, carries it
-on in a new chat (or, while Claude is still answering, after what is typed in the current one): the window opens with the line (and the remark) and the note's path in the message box,
-not sent, for you to add what you want to ask. Other bubbles are just clicked away.
+on in a new chat: the chat opens with the bubble's line as its first message (a remark under the line it
+was about, the note's name below), and you just reply. Claude gets the line and the note's path with your
+reply, so it can read the note. While Claude is still answering, the line goes in the current chat's
+message box instead, not sent. Other bubbles are just clicked away.
 
 Underneath it runs the Claude Code CLI (`claude`, found on `PATH`) the way the VS Code extension does,
 so it reads your user settings, `CLAUDE.md`, memory, skills, MCP servers and connectors, and can work

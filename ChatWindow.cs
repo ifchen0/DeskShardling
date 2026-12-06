@@ -120,7 +120,7 @@ internal sealed class ChatWindow
 
     public void Clear() => Post(new JsonObject { ["type"] = "clear" });
 
-    /// <summary>Put <paramref name="text"/> in the message box (after what is typed there), not sent.</summary>
+    /// <summary>Put <paramref name="text"/> in the message box (after what is typed there), not sent: while Claude is busy.</summary>
     public void Prefill(string text) => Post(new JsonObject { ["type"] = "prefill", ["text"] = text });
 
     /// <summary>The commands offered when the message starts with "/".</summary>
@@ -237,6 +237,13 @@ internal sealed class ChatWindow
                 return RenderMarkdown(e.Text);
             case ChatKind.Step:
                 return Enc(e.Text);
+            case ChatKind.Opening:
+            {
+                string html = e.About != null ? $"<blockquote>{Enc(e.About)}</blockquote>" : "";
+                html += $"<div class=\"said\">{Enc(e.Text)}</div>";
+                if (e.Note != null) html += $"<div class=\"src\" title=\"{Enc(e.Note)}\">{Enc(Path.GetFileName(e.Note))}</div>";
+                return html;
+            }
             case ChatKind.Permission:
             {
                 var lines = e.Text.Split('\n', 3);

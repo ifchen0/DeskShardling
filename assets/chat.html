@@ -42,6 +42,9 @@
           padding: 7px 11px; white-space: pre-wrap; word-wrap: break-word; }
   .Assistant { word-wrap: break-word; }
   .Assistant > :first-child { margin-top: 0; } .Assistant > :last-child { margin-bottom: 0; }
+  .Opening { word-wrap: break-word; }
+  .Opening .said { white-space: pre-wrap; }
+  .Opening .src { color: var(--dim); font-size: 11.5px; margin-top: 3px; }
   .Step { color: var(--dim); font-size: 12px; margin: -4px 0 6px; padding-left: 10px; border-left: 2px solid var(--accent); }
   .Error { color: var(--error); white-space: pre-wrap; font-size: 13px; }
   .Info { color: var(--dim); font-size: 12px; text-align: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
@@ -117,7 +120,8 @@
         inputPlaceholder = input.placeholder;
   let busy = false, commands = [], shown = [], sel = 0;
   let limitText = '', suggestion = '';               // the placeholder shows the first there is, else the usual one
-  const placeholder = () => { input.placeholder = limitText || suggestion || inputPlaceholder; };
+  let replying = false;                              // the chat opened with a bubble's line, not answered yet
+  const placeholder = () => { input.placeholder = limitText || suggestion || (replying ? 'Reply…' : inputPlaceholder); };
   const post = o => chrome.webview.postMessage(o);
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
 
@@ -132,7 +136,7 @@
     if (!text.trim()) return;
     post({ type: 'send', text });
     input.value = ''; grow();
-    suggestion = ''; placeholder();                    // it was for the turn just answered
+    suggestion = ''; replying = false; placeholder();  // it was for the turn just answered
   }
   function closeHistory() { history.classList.remove('open'); historyBtn.classList.remove('on'); }
 
@@ -269,12 +273,13 @@
   chrome.webview.addEventListener('message', ev => {
     const m = ev.data, stick = nearBottom();
     switch (m.type) {
-      case 'clear': log.innerHTML = ''; break;
+      case 'clear': log.innerHTML = ''; replying = false; placeholder(); break;
       case 'entry': {
         let el = document.getElementById('e' + m.id);
         if (!el) { el = document.createElement('div'); el.id = 'e' + m.id; log.appendChild(el); }
         el.className = 'entry ' + m.kind;
         el.innerHTML = m.html;
+        if (m.kind === 'Opening' && !el.nextSibling) { replying = true; placeholder(); input.focus(); }
         break;
       }
       case 'busy':
