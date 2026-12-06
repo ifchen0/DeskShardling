@@ -605,34 +605,17 @@ internal sealed partial class ToyWindow : IDisposable
 
     private const string HelpText =
         "Play with it\n" +
-        "  \u2022 Click: it tumbles off like a die to another empty spot.  Drag and let go: throw it.\n" +
-        "  • Move onto it while it drifts or spins: catch it.\n" +
-        "  \u2022 Double-click: shatter it (or open a chat with Claude, see below).\n" +
-        "  \u2022 Swipe the cursor fast past it: spin it.\n" +
-        "  \u2022 Mouse wheel over it: bigger or smaller.\n" +
-        "  \u2022 Lost it? Shake the mouse hard and it comes to the cursor.\n" +
+        "  • Click: it tumbles away.  Drag and let go: throw it.\n" +
+        "  \u2022 Double-click: shatter it (or chat with Claude, if set).\n" +
+        "  \u2022 Swipe past fast: spin it.  Mouse wheel: resize.\n" +
+        "  \u2022 Lost it? Shake the mouse hard.\n" +
         "\n" +
         "What it shows\n" +
-        "  \u2022 Amber glow: how busy the CPU or GPU is.\n" +
-        "  \u2022 Liquid level: memory in use (colour: right-click > Settings > Water).\n" +
-        "  \u2022 Eyes: it blinks, looks at the cursor (and around now and then), squints when hit, eyes the cursor doubtfully now and then, and closes them asleep.\n" +
+        "  \u2022 Glow: CPU/GPU load.  Liquid: memory in use.\n" +
         "\n" +
-        "On its own it wanders to empty spots, nods along while you type, dozes off\n" +
-        "when you are away. Right-click > Say something for a line of its own, or a quote\n" +
-        "from your notes (Settings > Quotes from my notes, .md files); Settings > Say things\n" +
-        "now and then lets it talk by itself.\n" +
-        "\n" +
-        "Claude Code users: Settings > Claude > Show Claude activity adds hooks to Claude Code's\n" +
-        "settings. Untick it before deleting DeskShardling, or Claude keeps trying to\n" +
-        "run an exe that is no longer there.\n" +
-        "Settings > Claude > Double-click to chat with Claude: a double-click opens a chat\n" +
-        "window instead (local files, memory and skills, like Claude Code); with the chat\n" +
-        "already in view, it shatters as before.\n" +
-        "\n" +
-        "Settings: %APPDATA%\\DeskShardling\\settings.json\n" +
-        "GitHub: https://github.com/" + Updater.Repo;
+        "More (Claude Code, quotes, settings): github.com/" + Updater.Repo;
 
-    /// <summary>A plain message box listing what it does. Modal, so the overlay lets clicks through first.</summary>
+    /// <summary>A plain message box with the basics; the README has the rest. Modal, so the overlay lets clicks through first.</summary>
     private void ShowHelp()
     {
         ForceClickThrough();
@@ -1176,8 +1159,7 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
     public const uint MB_OK = 0, MB_ICONINFORMATION = 0x40, MB_SETFOREGROUND = 0x10000;
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
-    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder text, int max);
