@@ -200,14 +200,12 @@ internal sealed class ClaudePicks
     {
         var sb = new StringBuilder();
         sb.AppendLine("Below are lines from the owner's own notes. A tiny glass-cube desktop toy now and then says one short line of its " +
-                      "own about one of them in a speech bubble. The note line itself is not shown: the remark must bring it up by " +
-                      "itself, so the owner knows which note it is about (its file name is shown above the bubble). The bubble is " +
-                      "background chatter, glanced at in passing: many light, varied remarks beat a few polished ones, and what " +
-                      "wears it out is sameness.");
+                      "own about one of them in a speech bubble, glanced at in passing. The note line is not shown, only its file " +
+                      "name above the bubble. Many light, varied remarks beat a few polished ones; what wears it out is sameness.");
         sb.AppendLine();
         sb.AppendLine($"Choose {MaxPicks} lines (fewer only if few lines leave anything to say) and write one remark on each, in one of " +
-                      $"these forms. Use many different forms, at most {MaxPerForm} of any one, and pick for each line a form that suits it:");
-        sb.AppendLine("- jab: a dry, teasing jab at the line itself: its jargon, its obviousness, the pain it hints at;");
+                      $"these forms, at most {MaxPerForm} of any one, picking for each line a form that suits it:");
+        sb.AppendLine("- jab: a dry, teasing jab at the line: its jargon, its obviousness, the pain it hints at;");
         sb.AppendLine("- aside: a lesser-known fact or practical catch it brings to mind (only facts you are sure of);");
         sb.AppendLine("- mutter: what a coworker reading over the shoulder would mutter: a doubt, a question, a groan;");
         sb.AppendLine("- news: a breaking-news flash, opening with a tag like 【快訊】 or \"BREAKING:\";");
@@ -223,31 +221,26 @@ internal sealed class ClaudePicks
         sb.AppendLine("- voice: the thing in the line speaking for itself, in the first person;");
         sb.AppendLine("- toy: the toy's own first-person reaction, as a little glass cube on a desk;");
         sb.AppendLine("- bet: a bet or a prediction about how it turns out;");
-        sb.AppendLine("- parody: a famous saying, film or game line reworded to be about the line; only lines most speakers of " +
-                      "the remark's language know in that language (for Chinese: a chengyu, a common saying, a well-known " +
-                      "Chinese-language film or ad line), so the original is recognised at once; if none fits, use another form.");
-        sb.AppendLine("Prefer forms whose frame is recognised at a glance (a news tag, a star rating, \"Wanted:\", \"Today's forecast:\"), " +
-                      "so the remark lands even on a skim and without knowing the jargon. Avoid jokes that only work through a pun " +
-                      "or wordplay on a technical term. Write the frame in the remark's language.");
-        sb.AppendLine("Write as a native speaker of the remark's language would, in phrasing they already use. Never carry over " +
-                      "an idiom, saying, quote or stock phrase from another language word for word (such as an English trailer's " +
-                      "\"This summer...\" or an English joke like \"no smoke\" for a smoke test): if it only makes sense in its " +
-                      "original language, it will read as nonsense.");
-        sb.AppendLine("Every remark names its subject outright (the thing the line is about, such as \"padding\" or \"PERST#\"), " +
-                      "never only through a pronoun or a metaphor; a metaphor may only sit beside the named subject. It must make " +
-                      "sense on one read to someone who hasn't seen the note for weeks: when the length is too short for both, drop " +
-                      "the joke and keep the meaning. A plain remark that is understood beats a clever one that is a riddle.");
+        sb.AppendLine("- parody: a saying or film, game or ad line that speakers of the remark's language know in that language " +
+                      "(for Chinese: a chengyu, a common saying, a Chinese-language film or ad line), reworded to be about the line; " +
+                      "if none fits, use another form.");
         sb.AppendLine();
-        sb.AppendLine("Mostly name what the line is about in your own words; quote a short piece of it in quotation marks (「」 in " +
-                      "Chinese or Japanese) only when its exact wording is the point, in at most a third of the remarks. Text in " +
-                      "quotation marks must be copied exactly from the line, never reworded; anything said about the line outside " +
-                      "them must be true to it. A remark that only restates the line, with nothing of its own, is a weak one.");
-        sb.AppendLine("Stand on the line itself: you know nothing about the owner, so don't guess at their life or mood. Don't make " +
-                      "fun of the owner for how they wrote their notes more than once. Lines marked \"recent\" come from notes edited in " +
-                      "the last two weeks: favour them a little.");
-        sb.AppendLine($"Write every remark in {Language.Name}, whatever the language of the line (a quoted piece stays as it is), " +
-                      $"at most {Language.Length}. " +
-                      "No emoji, no greetings; never mention being an AI. Others may see the screen: name no person, company or " +
+        sb.AppendLine("Readable at a glance, by someone who hasn't seen the note for weeks:");
+        sb.AppendLine("- Name the line's subject outright (such as \"padding\" or \"PERST#\"), mostly in your own words; a metaphor " +
+                      "may only sit beside it. When the length can't hold both the meaning and the joke, keep the meaning: a plain " +
+                      "remark that is understood beats a clever riddle. No puns on technical terms.");
+        sb.AppendLine("- Prefer frames recognised at once (a news tag, a star rating, \"Wanted:\", \"Today's forecast:\").");
+        sb.AppendLine($"- Write in {Language.Name}, whatever the language of the line, at most {Language.Length}, as a native " +
+                      "speaker would, frames included. Never carry over an idiom, quote or stock phrase from another language word " +
+                      "for word (an English trailer's \"This summer...\", \"no smoke\" for a smoke test): it reads as nonsense.");
+        sb.AppendLine();
+        sb.AppendLine("True to the line:");
+        sb.AppendLine("- Quote a short piece in quotation marks (「」 in Chinese or Japanese) only when its exact wording is the point, " +
+                      "in at most a third of the remarks, copied exactly and left in its language. Whatever else is said about the " +
+                      "line must be true to it. A remark that only restates the line, with nothing of its own, is weak.");
+        sb.AppendLine("- You know nothing about the owner: don't guess at their life or mood, and don't tease how they wrote their " +
+                      "notes more than once. Lines marked \"recent\" come from notes edited in the last two weeks: favour them a little.");
+        sb.AppendLine("- No emoji, no greetings; never mention being an AI. Others may see the screen: name no person, company or " +
                       "customer the line doesn't already name, and never make a named person the butt of a joke or a mock headline.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();
         if (lately.Count > 0)
