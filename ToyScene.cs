@@ -1801,7 +1801,8 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// Pick where to drift, judged purely by what is on screen: a spot is "plain" when the
-    /// area the toy would cover is a single colour and did not change between two captures.
+    /// area the toy would cover is a single colour and did not change between two captures, or is
+    /// bare desktop (the probe decides; wallpaper patterns don't count).
     /// A plain spot is kept; from a busy one it moves to the nearest plain spot, this monitor first.
     /// After resting a while it wanders to another plain spot on the same monitor. Stays put when
     /// nothing plain exists.

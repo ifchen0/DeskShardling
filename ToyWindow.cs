@@ -757,12 +757,25 @@ internal sealed partial class ToyWindow : IDisposable
     // plain if it is plain in this capture and the previous one and did not change in between,
     // so scrolling or animated content is avoided. Without a recent previous capture the probe
     // returns NaN ("ask again next check"). The toy itself is left out of the capture.
+    // Bare desktop (no window, no desktop icon in the square) counts as plain without looking
+    // at pixels, so a patterned wallpaper doesn't read as busy.
     private Func<Vector2, float, float> MakeBusynessProbe(double now, bool single = false)
     {
         ScreenCapture? shot = null, earlier = null;
+        List<Int32Rect>? covers = null;
         bool tried = false;
         return (c, half) =>
         {
+            var p = ToPx(c.X, c.Y);
+            double h = half * _scale, r = 0;
+            if (covers == null)
+            {
+                covers = WindowObstacles.Collect(_hwnd);
+                covers.AddRange(DesktopIcons.Collect());
+            }
+            if (!covers.Any(k => k.X < p.X + h && p.X - h < k.X + k.Width && k.Y < p.Y + h && p.Y - h < k.Y + k.Height))
+                return 0;
+
             if (!tried)
             {
                 tried = true;
@@ -779,8 +792,6 @@ internal sealed partial class ToyWindow : IDisposable
                 }
             }
             if (shot == null) return 1;
-            var p = ToPx(c.X, c.Y);
-            double h = half * _scale, r = 0;
             if (earlier == null)
                 // single: an answer is needed now (a click), so judge this capture alone; moving
                 // content may slip through, and the next routine check will move it off that.
