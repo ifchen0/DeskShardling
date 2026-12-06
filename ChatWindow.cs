@@ -39,6 +39,8 @@ internal sealed class ChatWindow
 
     public event Action<string>? SendRequested;
     public event Action? StopRequested, NewChatRequested, Ready, Closed;
+    /// <summary>The window came to the front (opened, clicked, or switched to).</summary>
+    public event Action? Activated;
     public event Action<int, bool>? PermissionAnswered;
     public event Action? HistoryRequested;
     public event Action<string>? OpenRequested;
@@ -399,7 +401,11 @@ internal sealed class ChatWindow
                     if (Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet") ApplyTheme();
                     break;
                 case NativeWindow.WM_ACTIVATE:
-                    if ((wParam.ToInt64() & 0xFFFF) != 0) _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+                    if ((wParam.ToInt64() & 0xFFFF) != 0)
+                    {
+                        _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+                        Activated?.Invoke();
+                    }
                     break;
                 case NativeWindow.WM_GETMINMAXINFO:
                 {

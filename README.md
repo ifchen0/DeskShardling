@@ -156,8 +156,9 @@ card with *Allow* / *Deny*. Its working folder is `%LOCALAPPDATA%\DeskShardling\
 - After a few turns the CLI may suggest a next message; it shows greyed in the empty box and Tab
   takes it.
 - The input box fills with what is left of your plan's tighter usage limit (five-hour or weekly);
-  rest the cursor on it for both, their reset times and the context in use. The CLI reports the
-  limits only when they change, so use elsewhere shows after the chat's next message.
+  rest the cursor on it for both, their reset times and the context in use. The limits are asked
+  for when the window opens and again when it comes back to the front (at most once a minute, and
+  only while the CLI is running), so use elsewhere shows without sending anything; asking costs no usage.
 - History (the clock button) lists earlier chats, read from Claude Code's own transcripts in
   `~/.claude/projects/`; the + button starts a new one. The last chat is reopened next time.
 - The window follows Windows' light or dark app theme; the water colour lends its hue to a few accents.

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -36,6 +37,8 @@ internal sealed class ClaudeChat : IDisposable
 {
     private const double IdleQuit = 300;                // seconds without a turn running before the CLI quits
     private const string InitRequest = "ds-init";       // our initialize request: its answer lists the commands
+    private const string UsageRequest = "ds-usage";     // our get_usage request: the plan's limits, without a message
+    private const double UsageReask = 60;               // seconds before the limits are asked for again
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskShardling", "Chat");
@@ -48,6 +51,7 @@ internal sealed class ClaudeChat : IDisposable
     private double _quietSince = double.NegativeInfinity;
     private ChatEntry? _streaming;                      // the assistant text being streamed in
     private int _nextId;
+    private double _usageAskedAt = double.NegativeInfinity;
     private int _turns;                                 // messages sent whose turn hasn't ended (more queue while one runs)
     private string? _permissionArrived;                 // the tool of a permission request not yet announced
 
@@ -88,10 +92,30 @@ internal sealed class ClaudeChat : IDisposable
     }
 
     /// <summary>Start the CLI ahead of the first message (the window opened), if it isn't running.</summary>
-    public void Warm()
+    /// <summary>Start the CLI ahead of the first message (it then reports the limits), or ask it for them afresh.</summary>
+    public void Warm(double t)
     {
-        if (_process == null) Start();
+        if (_process != null) { RefreshUsage(t); return; }
+        if (Start()) _usageAskedAt = t;
     }
+
+    /// <summary>
+    /// Ask the running CLI for the plan's limits, at most once a minute. A query, not a model call: it costs
+    /// nothing, and it counts use made elsewhere too. Not worth starting the CLI for, so only while it runs.
+    /// </summary>
+    public void RefreshUsage(double t)
+    {
+        if (_process == null || t - _usageAskedAt < UsageReask) return;
+        _usageAskedAt = t;
+        AskUsage();
+    }
+
+    private void AskUsage() => Write(new JsonObject
+    {
+        ["type"] = "control_request",
+        ["request_id"] = UsageRequest,
+        ["request"] = new JsonObject { ["subtype"] = "get_usage" },
+    });
 
     /// <summary>Send a message, starting (or resuming) the CLI first if it isn't running.</summary>
     public void Send(string text)
@@ -237,6 +261,7 @@ internal sealed class ClaudeChat : IDisposable
                 ["request_id"] = InitRequest,
                 ["request"] = new JsonObject { ["subtype"] = "initialize" },
             });
+            AskUsage();
             return true;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -432,6 +457,15 @@ internal sealed class ClaudeChat : IDisposable
                 }
                 break;
 
+            case "control_response" when e.TryGetProperty("response", out var resp) && Str(resp, "request_id") == UsageRequest:
+                if (resp.TryGetProperty("response", out var usage) && usage.ValueKind == JsonValueKind.Object &&
+                    usage.TryGetProperty("rate_limits", out var limits) && limits.ValueKind == JsonValueKind.Object)
+                {
+                    Limits = ChatLimits.FromUsage(limits, Limits);
+                    UsageChanged = true;
+                }
+                break;
+
             case "prompt_suggestion":
                 if (_turns == 0) Suggest(Str(e, "suggestion") ?? "");   // one that lands after a new message is stale
                 break;
@@ -512,6 +546,28 @@ internal sealed record ChatLimits(ChatWindowUse? FiveHour, ChatWindowUse? SevenD
         }
         bool rejected = info.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == "rejected";
         return new ChatLimits(five, seven, rejected);
+    }
+
+    /// <summary>
+    /// Read get_usage's rate_limits: per window a percentage (utilization_precise when given) and an ISO reset
+    /// time. A window set to null there (none on this plan) keeps its last value.
+    /// </summary>
+    public static ChatLimits FromUsage(JsonElement limits, ChatLimits? previous)
+    {
+        bool locked = false;
+        ChatWindowUse? Read(string name, ChatWindowUse? last)
+        {
+            if (!limits.TryGetProperty(name, out var w) || w.ValueKind != JsonValueKind.Object) return last;
+            if (!w.TryGetProperty("utilization_precise", out var u) || u.ValueKind != JsonValueKind.Number)
+                if (!w.TryGetProperty("utilization", out u) || u.ValueKind != JsonValueKind.Number) return last;
+            if (w.TryGetProperty("locked_reason", out var lr) && lr.ValueKind == JsonValueKind.String) locked = true;
+            DateTimeOffset? resets = w.TryGetProperty("resets_at", out var r) && r.ValueKind == JsonValueKind.String &&
+                                     DateTimeOffset.TryParse(r.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
+            return new ChatWindowUse(Math.Clamp(u.GetDouble() / 100, 0, 1), resets);
+        }
+        var five = Read("five_hour", previous?.FiveHour);
+        var seven = Read("seven_day", previous?.SevenDay);
+        return new ChatLimits(five, seven, locked);
     }
 
     private static ChatWindowUse? Window(JsonElement windows, string name) =>

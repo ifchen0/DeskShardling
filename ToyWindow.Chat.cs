@@ -62,9 +62,10 @@ internal sealed partial class ToyWindow
             _chatBusyShown = !_chat.Busy;               // send the state afresh
             _chatTintShown = null;
         };
+        w.Activated += () => _chat?.RefreshUsage(_clock.Elapsed.TotalSeconds);   // limits used elsewhere since
         w.Closed += () => { if (_chatWindow == w) _chatWindow = null; };
         _chatWindow = w;
-        _chat.Warm();                                   // for the "/" commands, and a quicker first answer
+        _chat.Warm(_clock.Elapsed.TotalSeconds);        // for the "/" commands and the limits, and a quicker first answer
     }
 
     /// <summary>Every frame: run what came back to the loop, take the CLI's output, redraw what changed.</summary>

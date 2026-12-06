@@ -72,6 +72,9 @@
   textarea:focus { border-color: var(--accent); }
   /* What is left of the plan's tighter usage window fills the box from the left (set by the app). The fill
      starts one step in, so even nothing left reads apart from no reading at all. */
+  /* Registered as a number so a new reading slides there instead of jumping (and the first one fills up from empty). */
+  @property --left { syntax: '<number>'; inherits: false; initial-value: 0; }
+  textarea { transition: --left 0.8s ease-out; }
   textarea.meter { --step: 8px;
                    background: linear-gradient(to right, var(--meter) calc(var(--step) + var(--left) * (100% - var(--step))), var(--bg) 0); }
   #send { height: 38px; padding: 0 16px; font-size: 13.5px; }
