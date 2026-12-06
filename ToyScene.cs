@@ -306,6 +306,12 @@ public sealed partial class ToyScene
     /// <summary>Draw the liquid (and its drops) fully opaque instead of see-through.</summary>
     public bool OpaqueWater { get; set; }
 
+    /// <summary>
+    /// When set (random water), the recolour trick keeps its last colour instead of shaking back:
+    /// it becomes <see cref="WaterColor"/> and is handed to this to be saved.
+    /// </summary>
+    public Action<Rgb>? KeepRecolour { get; set; }
+
     /// <summary>The colour the liquid shows now: its own, or a passing one from the recolour trick.</summary>
     private Rgb ShownWater => _tintAmt <= 0 ? WaterColor : Lerp(WaterColor, _tintWater, _tintAmt);
 
@@ -1296,7 +1302,8 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// The recolour trick: hop, the water turning a new colour in the air; land and hold it a moment;
-    /// again for each colour; then a shake, the water going back to its own colour.
+    /// again for each colour; then a shake, the water going back to its own colour (or, with random
+    /// water, settling on the last one, which becomes its own).
     /// </summary>
     private void UpdateRecolour()
     {
@@ -1321,6 +1328,12 @@ public sealed partial class ToyScene
         }
         else
         {
+            if (KeepRecolour != null && _recolourLanded == n)
+            {
+                _recolourLanded = n + 1;                 // once per trick
+                WaterColor = _recolours[n - 1];
+                KeepRecolour(WaterColor);
+            }
             float u = (float)Math.Min(1, s / RecolourShake);
             _tintWater = Lerp(_recolours[n - 1], WaterColor, Smooth(0, 0.6f, u));
             float wob = MathF.Sin(2 * MathF.PI * 12 * s) * (1 - u);

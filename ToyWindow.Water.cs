@@ -5,12 +5,14 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Water colour: the default blue, the Windows accent colour (followed as it changes), or one picked
-/// in the standard colour dialog. Kept in the settings as "Default", "Accent" or "#RRGGBB".
+/// Water colour: the default blue, the Windows accent colour (followed as it changes), random (the
+/// recolour trick keeps its last colour), or one picked in the standard colour dialog.
+/// Kept in the settings as "Default", "Accent", "Random" or "#RRGGBB".
 /// </summary>
 internal sealed partial class ToyWindow
 {
-    private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33;
+    private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33,
+                      MenuWaterRandom = 34;
 
     // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
     private static readonly IntPtr CustomSwatches = NewSwatches();
@@ -29,6 +31,7 @@ internal sealed partial class ToyWindow
         bool custom = Settings.ParseHex(w) != null;
         AppendMenu(menu, MF_STRING | (w == Settings.DefaultWater ? MF_CHECKED : 0), MenuWaterDefault, "Water: blue (default)");
         AppendMenu(menu, MF_STRING | (w == Settings.AccentWater ? MF_CHECKED : 0), MenuWaterAccent, "Water: Windows accent colour");
+        AppendMenu(menu, MF_STRING | (w == Settings.RandomWater ? MF_CHECKED : 0), MenuWaterRandom, "Water: random (changes with the recolour trick)");
         AppendMenu(menu, MF_STRING | (custom ? MF_CHECKED : 0), MenuWaterCustom, custom ? $"Water: custom ({w})…" : "Water: custom…");
         AppendMenu(menu, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque water");
     }
@@ -40,6 +43,11 @@ internal sealed partial class ToyWindow
         {
             case MenuWaterDefault: SetWater(Settings.DefaultWater); return true;
             case MenuWaterAccent: SetWater(Settings.AccentWater); return true;
+            case MenuWaterRandom:
+                if (_settings.WaterColor != Settings.RandomWater)
+                    _settings.RandomWaterColor = Settings.ToHex(_scene.WaterColor);   // start from what shows now
+                SetWater(Settings.RandomWater);
+                return true;
             case MenuWaterCustom:
                 ForceClickThrough();                    // the dialog is modal: don't block the rest of the screen
                 if (PickColour(_scene.WaterColor) is { } c) SetWater(Settings.ToHex(c));
@@ -64,11 +72,20 @@ internal sealed partial class ToyWindow
     private void ApplyWater()
     {
         var c = _settings.WaterColor == Settings.AccentWater ? AccentWater() ?? ToyScene.DefaultWater
+              : _settings.WaterColor == Settings.RandomWater ? Settings.ParseHex(_settings.RandomWaterColor) ?? ToyScene.DefaultWater
               : Settings.ParseHex(_settings.WaterColor) ?? ToyScene.DefaultWater;
         _scene.OpaqueWater = _settings.OpaqueWater;
+        _scene.KeepRecolour = _settings.WaterColor == Settings.RandomWater ? KeepRandomWater : null;
         if (c == _scene.WaterColor) return;
         _scene.WaterColor = c;
         _wasActive = true;                              // repaint
+    }
+
+    /// <summary>Random water: the recolour trick ended on <paramref name="c"/>; keep it across restarts.</summary>
+    private void KeepRandomWater(Rgb c)
+    {
+        _settings.RandomWaterColor = Settings.ToHex(c);
+        SaveSettings();
     }
 
     /// <summary>

@@ -36,10 +36,16 @@ public sealed class Settings
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;
 
-    /// <summary>Colour of the liquid: "Default" (blue), "Accent" (follows the Windows accent colour) or "#RRGGBB".</summary>
+    /// <summary>
+    /// Colour of the liquid: "Default" (blue), "Accent" (follows the Windows accent colour),
+    /// "Random" (the recolour trick keeps its last colour) or "#RRGGBB".
+    /// </summary>
     public string WaterColor { get; set; } = DefaultWater;
 
-    public const string DefaultWater = "Default", AccentWater = "Accent";
+    /// <summary>With random water, the colour the recolour trick last left ("#RRGGBB").</summary>
+    public string? RandomWaterColor { get; set; }
+
+    public const string DefaultWater = "Default", AccentWater = "Accent", RandomWater = "Random";
 
     /// <summary>Draw the liquid fully opaque instead of see-through.</summary>
     public bool OpaqueWater { get; set; }
@@ -102,6 +108,7 @@ public sealed class Settings
         if (string.IsNullOrWhiteSpace(NotesFolder)) NotesFolder = null;
         WaterColor = WaterColor?.Trim() ?? DefaultWater;
         if (WaterColor.Equals(AccentWater, StringComparison.OrdinalIgnoreCase)) WaterColor = AccentWater;
+        else if (WaterColor.Equals(RandomWater, StringComparison.OrdinalIgnoreCase)) WaterColor = RandomWater;
         else if (ParseHex(WaterColor) is { } c) WaterColor = ToHex(c);
         else WaterColor = DefaultWater;
         return this;
