@@ -607,7 +607,7 @@ internal sealed partial class ToyWindow : IDisposable
         "Play with it\n" +
         "  \u2022 Click: it tumbles off like a die to another empty spot.  Drag and let go: throw it.\n" +
         "  • Move onto it while it drifts or spins: catch it.\n" +
-        "  \u2022 Double-click: shatter it.\n" +
+        "  \u2022 Double-click: shatter it (or open a chat with Claude, see below).\n" +
         "  \u2022 Swipe the cursor fast past it: spin it.\n" +
         "  \u2022 Mouse wheel over it: bigger or smaller.\n" +
         "  \u2022 Lost it? Shake the mouse hard and it comes to the cursor.\n" +
@@ -624,6 +624,9 @@ internal sealed partial class ToyWindow : IDisposable
         "Claude Code users: Settings > Claude > Show Claude activity adds hooks to Claude Code's\n" +
         "settings. Untick it before deleting DeskShardling, or Claude keeps trying to\n" +
         "run an exe that is no longer there.\n" +
+        "Settings > Claude > Double-click to chat with Claude: a double-click opens a chat\n" +
+        "window instead (local files, memory and skills, like Claude Code); with the chat\n" +
+        "already in view, it shatters as before.\n" +
         "\n" +
         "Settings: %APPDATA%\\DeskShardling\\settings.json\n" +
         "GitHub: https://github.com/" + Updater.Repo;

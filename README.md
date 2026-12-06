@@ -9,7 +9,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Multi-monitor: it moves freely across monitors that touch; outer edges and gaps are walls.
 - Drag and release: throw it, with spin following the drag direction. It slows to a stop with a steady friction rather than drifting on.
 - Catch: while it drifts or spins (thrown, knocked, swiped), moving the cursor onto it, or holding the cursor in its way, catches it: it stops dead with a little squash and wide eyes. No click needed. A cursor racing past still counts as a swipe, and the cursor that just let go of a throw does not catch it.
-- Double-click or a very hard wall hit: it shatters into triangular shards. Usually they reassemble on the spot a second later; sometimes (about 40%) they fade away instead, and 3 to 12 seconds later it turns up again somewhere random (roaming then moves it off any clutter). Nothing is drawn while it is gone; shaking the mouse calls it back at once.
+- Double-click or a very hard wall hit: it shatters into triangular shards (with *Double-click to chat with Claude* on, a double-click opens the [chat](#chat-with-claude) instead, unless the chat is already in view). Usually they reassemble on the spot a second later; sometimes (about 40%) they fade away instead, and 3 to 12 seconds later it turns up again somewhere random (roaming then moves it off any clutter). Nothing is drawn while it is gone; shaking the mouse calls it back at once.
 - Start-up and turning up again: either shards fly in from around the spot and assemble the cube, or it pops up whole from nothing, unwinding a turn. Exit from the menu: either it bursts apart and fades, or it swells a touch and shrinks away, twirling.
 - Swipe: a fast cursor swipe passing right by the cube (no click) spins it in place, the way set by the side the cursor passed on.
 - Size: the mouse wheel over the cube makes it about 10% bigger or smaller per notch, from half to double size; remembered in the settings (`Size`). Uses Windows' "scroll inactive windows when hovering" setting (on by default).
@@ -29,8 +29,9 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Paging fizz: while the machine keeps reading pages back from disk (`\Memory\Pages Input/sec`, 5 s average), small bubbles rise inside the liquid and pop at its surface. None below about 20 pages/s, the most past about 300 pages/s (log scale between); these are the common published rules of thumb, not tuned to one machine. Not shown while asleep or updating.
 - Quotes: pick a folder of notes (right-click → Settings → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Rest the cursor on the bubble to keep it up (it goes a moment after the cursor leaves); click it to dismiss it. Nothing is read until a folder is chosen.
 - Claude activity (right-click → Settings → Show Claude activity): for [Claude Code](https://claude.com/claude-code) users, the bubble shows what Claude is doing where you can't see it: background agents step by step, and the main session while its window is hidden or covered. See [Claude Code activity](#claude-code-activity). Grayed out when Claude Code isn't installed.
+- Chat with Claude (right-click → Settings → Double-click to chat with Claude): a small chat window that runs Claude Code underneath, so it has your local files, memory, skills and connectors without opening an editor. See [Chat with Claude](#chat-with-claude). Offered only when Claude Code is installed.
 - Water colour (right-click → Settings, the *Water:* items): the default blue, the Windows accent colour (followed as it changes; a very dark accent is brightened so the water stays visible), random (the idle recolour trick keeps the last colour it shows instead of going back, and water poured out by a break or a Morph, or drained for an update, refills in a new colour), or any colour from the Windows colour dialog. Stored as `WaterColor` in the settings file: `Default`, `Accent`, `Random` or `#RRGGBB`. The speech bubble's dark glass takes a faint tint of the same colour, never bright enough to hurt the white text. **Opaque water** in the same submenu draws the water solid instead of see-through, so a bright pick stays bright on a dark desktop (`OpaqueWater` in the settings file).
-- Right-click menu: say something (with Claude's remarks on: the next one from a stock that Claude refills in the background once it runs out, captioned *Claude · …*; else a quote) / Settings (quotes from my notes: on, about every 30 or 10 minutes, notes folder, let Claude comment on them; show Claude activity, chime when it's my turn; water colour; opaque water; start with Windows; check for updates; open settings file) / update, when a newer version is out / help / exit.
+- Right-click menu: chat with Claude, when that is on / say something (with Claude's remarks on: the next one from a stock that Claude refills in the background once it runs out, captioned *Claude · …*; else a quote) / Settings (quotes from my notes: on, about every 30 or 10 minutes, notes folder, let Claude comment on them; show Claude activity, chime when it's my turn, double-click to chat with Claude; water colour; opaque water; start with Windows; check for updates; open settings file) / update, when a newer version is out / help / exit.
 
 ## Settings
 
@@ -138,6 +139,36 @@ Things to know:
 - The hooks name the exe through `args`, which older Claude Code versions may not know. If one runs
   the exe bare with an event on stdin, it is passed on the same way instead of opening another cube.
 
+## Chat with Claude
+
+With *Double-click to chat with Claude* ticked (right-click → Settings), a double-click on the cube
+opens a chat window beside it; *Chat with Claude* in the menu does the same. If the chat is already in
+view (shown and at least half uncovered), the double-click shatters the cube as usual.
+
+Underneath it runs the Claude Code CLI (`claude`, found on `PATH`) the way the VS Code extension does,
+so it reads your user settings, `CLAUDE.md`, memory, skills, MCP servers and connectors, and can work
+on any local file. It runs in auto permission mode; whatever auto mode still asks about shows as a
+card with *Allow* / *Deny*. Its working folder is `%LOCALAPPDATA%\DeskShardling\Chat`.
+
+- Replies are rendered as Markdown (raw HTML is not; links open in your browser).
+- Enter sends, Shift+Enter starts a new line, Esc stops a running turn. Drop files on the window to
+  add their paths. `/` lists the CLI's commands and skills.
+- After a few turns the CLI may suggest a next message; it shows greyed in the empty box and Tab
+  takes it.
+- The input box fills with what is left of your plan's tighter usage limit (five-hour or weekly);
+  rest the cursor on it for both, their reset times and the context in use. The CLI reports the
+  limits only when they change, so use elsewhere shows after the chat's next message.
+- History (the clock button) lists earlier chats, read from Claude Code's own transcripts in
+  `~/.claude/projects/`; the + button starts a new one. The last chat is reopened next time.
+- The window follows Windows' light or dark app theme; the water colour lends its hue to a few accents.
+- Out of view, the chat's steps, *Finished* and permission requests come through the cube's bubble
+  like any other session (with *Show Claude activity* on).
+
+Cost: the window (WebView2) exists only while open, and the CLI quits after 5 minutes idle; while
+both run they take about 0.5 GB. Needs the WebView2 runtime, which Windows 11 has built in. The
+conversation is sent to Anthropic like any Claude Code session; transcripts stay on this computer
+and don't show in claude.ai's chat list.
+
 ## Build
 
 ```
@@ -146,7 +177,8 @@ dotnet publish -c Release     # one self-contained exe in bin\Release\net8.0-win
 ```
 
 Requires the .NET 8 SDK. Drawing uses Direct2D and DirectComposition through
-[Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (NuGet).
+[Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (NuGet); the chat window uses
+Microsoft.Web.WebView2 (Core only) and [Markdig](https://github.com/xoofx/markdig).
 
 Resident and purely decorative, so it is built to stay light: no WPF, no layered-window copy-back,
 nothing drawn while still, and in-place idle changes drawn at 30 fps.
@@ -177,6 +209,7 @@ dotnet run -- --export-icon assets
 - `NoteQuotes.cs` — scans a notes folder in the background and pulls out short quotable lines.
 - `ToyWindow.Quotes.cs` — when to talk, the speech bubble's placement and fading, the quote menu items.
 - `ToyWindow.Claude.cs`, `ClaudeFeed.cs`, `ClaudeHooks.cs` — Claude activity: turning hook events into bubble lines and judging whether the session's window is in view; the named pipe and the `--hook` side; adding and removing the hooks in Claude Code's settings.
+- `ClaudeChat.cs`, `ChatWindow.cs`, `ToyWindow.Chat.cs`, `assets/chat.html` — Chat with Claude: the CLI over stream-json (messages, permissions, usage, transcripts); the Win32 window hosting WebView2 and the Markdown rendering; wiring it to the cube; the page itself.
 - `Updater.cs`, `ToyWindow.Updates.cs` — update checks against GitHub releases, the notice and the self-swap.
 - `ToyWindow.Startup.cs` — the *Start with Windows* menu item (Run key, Task Manager's disable mark).
 - `Settings.cs` — settings file. `FolderPicker.cs` — the Windows folder picker.
