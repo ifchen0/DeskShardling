@@ -132,6 +132,13 @@ internal sealed partial class ToyWindow
         return seen;
     }
 
+    /// <summary><see cref="ChatSeen"/> worked out afresh, for a click: the window may have just been moved or covered.</summary>
+    private bool ChatSeenNow()
+    {
+        _chatSeenCache.at = double.NegativeInfinity;
+        return ChatSeen(_clock.Elapsed.TotalSeconds);
+    }
+
     /// <summary>Whether a hook event's working folder is the chat's.</summary>
     private static bool IsChatFolder(string? cwd)
     {

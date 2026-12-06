@@ -199,6 +199,7 @@ internal sealed class ClaudeChat : IDisposable
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--setting-sources", "user,project,local",
             "--permission-prompt-tool", "stdio",
+            "--permission-mode", "auto",                // as VS Code runs it: only what auto mode won't pass is asked
             "--disallowedTools", "AskUserQuestion",     // no UI for its questions yet: Claude asks in text
         };
         if (SessionId != null) { args.Add("--resume"); args.Add(SessionId); }

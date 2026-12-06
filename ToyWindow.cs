@@ -480,7 +480,8 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _pressed = false;
             _pendingPoke = null;                        // the first click's knock never happens
-            if (ChatEnabled) OpenChat();                // the chat takes over the double-click
+            // The chat takes over the double-click, unless it is already in view: then it shatters as before.
+            if (ChatEnabled && !ChatSeenNow()) OpenChat();
             else _scene.Shatter((_scene.P - p) * 8, 700);
             return;
         }
