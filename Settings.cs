@@ -22,10 +22,16 @@ public sealed class Settings
     public QuoteFrequency QuotesWhenOn { get; set; } = QuoteFrequency.Rare;
 
     /// <summary>
-    /// Let the Claude Code CLI pick a few lines from the notes, each with a remark of the toy's own. Sends a
-    /// sample of quotes from the notes (only while quotes are on); off until turned on.
+    /// Let the Claude Code CLI pick a few lines from the notes and say one line of the toy's own about each.
+    /// Sends a sample of quotes from the notes (only while quotes are on); off until turned on.
     /// </summary>
     public bool ClaudePicks { get; set; }
+
+    /// <summary>
+    /// With Claude activity shown: a soft chime when a session waits on the user (a long turn finished,
+    /// a permission or a question) out of their sight. Off until turned on: not everyone sits alone.
+    /// </summary>
+    public bool ClaudeChime { get; set; }
 
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;

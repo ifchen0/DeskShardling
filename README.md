@@ -30,7 +30,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Quotes: pick a folder of notes (right-click → Settings → Notes folder…) and now and then it says a line from them in a speech bubble: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Rest the cursor on the bubble to keep it up (it goes a moment after the cursor leaves); click it to dismiss it. Nothing is read until a folder is chosen.
 - Claude activity (right-click → Settings → Show Claude activity): for [Claude Code](https://claude.com/claude-code) users, the bubble shows what Claude is doing where you can't see it: background agents step by step, and the main session while its window is hidden or covered. See [Claude Code activity](#claude-code-activity). Grayed out when Claude Code isn't installed.
 - Water colour (right-click → Settings, the *Water:* items): the default blue, the Windows accent colour (followed as it changes; a very dark accent is brightened so the water stays visible), or any colour from the Windows colour dialog. Stored as `WaterColor` in the settings file: `Default`, `Accent` or `#RRGGBB`. The speech bubble's dark glass takes a faint tint of the same colour, never bright enough to hurt the white text. **Opaque water** in the same submenu draws the water solid instead of see-through, so a bright pick stays bright on a dark desktop (`OpaqueWater` in the settings file).
-- Right-click menu: say something (with Claude's remarks on: the next one from a stock that Claude refills in the background once it runs out, captioned *Claude · …*; else a quote) / Settings (quotes from my notes: on, about every 30 or 10 minutes, notes folder, let Claude comment on them; show Claude activity; water colour; opaque water; start with Windows; check for updates; open settings file) / update, when a newer version is out / help / exit.
+- Right-click menu: say something (with Claude's remarks on: the next one from a stock that Claude refills in the background once it runs out, captioned *Claude · …*; else a quote) / Settings (quotes from my notes: on, about every 30 or 10 minutes, notes folder, let Claude comment on them; show Claude activity, chime when it's my turn; water colour; opaque water; start with Windows; check for updates; open settings file) / update, when a newer version is out / help / exit.
 
 ## Settings
 
@@ -110,12 +110,17 @@ What it shows:
   Two Claude sessions in the same window can't be told apart.
 
 A line stays at least a second and a run of steps updates one bubble in place (even one that has begun to fade); a line not shown
-within 15 seconds is dropped. *Finished* is the exception: it waits until it can be shown, steps
-don't replace it, and it stays up until you are back: you bring the session's window to the front,
+within 15 seconds is dropped. *Finished*, and anything that holds the session up until you answer (a
+permission, an MCP server's form, a background session's question), are the exception: they wait until
+they can be shown, steps don't replace them, and they stay up until you are back: you bring the session's window to the front,
 rest the cursor on the bubble (it then goes a moment after the cursor leaves), or click it. Nothing shows while you are away, in Do Not Disturb or a full-screen
 app, or while you drag the cube. If it is lying in pieces, a line brings it back together. Until a
 minute after the last line it counts as at work: quotes and the new-version notice wait, idle tricks
 come a third as often, and it doesn't toss the die.
+
+*Chime when it's my turn* (off until ticked) adds a soft glass chime as one of those comes in, so you
+hear it even when you aren't looking: once for several close together, and not in Do Not Disturb, a
+full-screen app or with the screen locked.
 
 To set the hooks up by hand instead (or on another account), add the entries above with your exe's
 path; the menu item shows ticked once they are there.

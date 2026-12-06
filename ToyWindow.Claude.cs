@@ -23,6 +23,8 @@ internal sealed partial class ToyWindow
     private const double SeenReuse = 1;                 // seconds an "is it on screen" answer is reused
     private const float SeenShare = 0.5f;               // a window this much uncovered counts as seen
     private const double RelayQuiet = 60;               // seconds after the last line before idle tricks resume
+    private const double ChimeGap = 10;                 // seconds: one chime for a burst of things waiting
+    private double _lastChime = double.NegativeInfinity;
 
     /// <summary>Apps Claude Code runs in: while one of their windows is in view, the main session's steps are on screen.</summary>
     private static readonly HashSet<string> ClaudeHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -161,7 +163,13 @@ internal sealed partial class ToyWindow
             }
 
             case "Notification" when agent == null:
-                if (!ClaudeOnScreen(project, t) && Str(e, "message") is { } msg) Queue(msg, project, t);
+                if (!ClaudeOnScreen(project, t) && Str(e, "message") is { } msg)
+                {
+                    // A permission or a question holds the session up: it waits, like "your turn".
+                    bool waits = WaitsOnUser(Str(e, "notification_type"), msg);
+                    Queue(msg, project, t, stickyFor: waits ? project : null);
+                    if (waits) ChimeFor(t);
+                }
                 break;
 
             case "StopFailure" when agent == null:   // the turn ended on an API error (a usage limit, say): no Stop comes
@@ -177,9 +185,34 @@ internal sealed partial class ToyWindow
                             if (Str(task, "status") == "running") running++;
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
                           project, t, stickyFor: project);
+                    ChimeFor(t);
                 }
                 break;
         }
+    }
+
+    /// <summary>
+    /// A notification that holds the session up until the user answers (a permission, an MCP server's form
+    /// or URL, a background session's question, a usage limit reset waiting for Enter), not a reminder that
+    /// it sits idle (that follows a turn already announced) or a sign-in done. By its type, or by its
+    /// wording where the type is missing (older Claude Code).
+    /// </summary>
+    private static bool WaitsOnUser(string? type, string message) =>
+        type is not null ? type is "permission_prompt" or "elicitation_dialog" or "elicitation_url_dialog"
+                                   or "agent_needs_input" or "quota_auto_resume_stale"
+                         : message.Contains("permission", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The chime for something waiting on the user, when they asked for it: as it happens (they may not be
+    /// looking, which is the point), but not in Do Not Disturb, a presentation or a full-screen game, nor
+    /// with the screen locked, and once for a burst (several sessions finishing together).
+    /// </summary>
+    private void ChimeFor(double t)
+    {
+        if (!_settings.ClaudeChime || t - _lastChime < ChimeGap) return;
+        if (SHQueryUserNotificationState(out int state) != 0 || state != QUNS_ACCEPTS_NOTIFICATIONS) return;
+        _lastChime = t;
+        Chime.Play();
     }
 
     private void Queue(string text, string caption, double t, string? stickyFor = null)
