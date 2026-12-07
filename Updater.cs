@@ -92,16 +92,15 @@ internal sealed class Updater
     }
 
     /// <summary>
-    /// Download <paramref name="release"/> and put it in place of this exe, reporting the download's
-    /// progress (0..1, from a worker thread) to <paramref name="progress"/>. Returns null once the new
-    /// exe is in place (then call <see cref="Launch"/>), or why it couldn't (nothing is left changed).
+    /// Download <paramref name="release"/> and set it down beside this exe as DeskShardling.new.exe,
+    /// reporting the download's progress (0..1, from a worker thread) to <paramref name="progress"/>.
+    /// Returns null once it is ready (then call <see cref="Launch"/>, which swaps it in), or why it
+    /// couldn't (nothing is left changed). This exe isn't touched here.
     /// </summary>
     public static async Task<string?> InstallAsync(Release release, Action<float>? progress = null)
     {
         if (!CanInstall || Environment.ProcessPath is not { } exe) return "this copy can't update itself";
-        string dir = Path.GetDirectoryName(exe)!;
-        string fresh = Path.Combine(dir, "DeskShardling.new.exe");
-        string old = Path.Combine(dir, "DeskShardling.old.exe");
+        string fresh = Path.Combine(Path.GetDirectoryName(exe)!, "DeskShardling.new.exe");
         try
         {
             var zip = await DownloadAsync(release.ZipUrl, progress);
@@ -113,17 +112,8 @@ internal sealed class Updater
                 entry.ExtractToFile(fresh, overwrite: true);
             }
             if (!LooksLikeExe(fresh)) { File.Delete(fresh); return "the download isn't a valid program"; }
-
-            // Swap: this exe steps aside (allowed while running), the new one takes its name.
-            if (File.Exists(old)) File.Delete(old);
-            File.Move(exe, old);
-            try { File.Move(fresh, exe); }
-            catch
-            {
-                File.Move(old, exe);                    // put things back as they were
-                throw;
-            }
-            Log.Write($"update: {release.Version} installed in place of {Current}");
+            await Task.Run(LoadAllAssemblies);
+            Log.Write($"update: {release.Version} downloaded, ready to replace {Current}");
             return null;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException
@@ -160,35 +150,62 @@ internal sealed class Updater
     }
 
     /// <summary>
-    /// Start the exe <see cref="InstallAsync"/> put in place, with <paramref name="args"/>. Null once it
-    /// is running (the caller should exit); otherwise the previous exe is put back and the reason returned.
+    /// Swap in the exe <see cref="InstallAsync"/> set down and start it with <paramref name="args"/>: this
+    /// exe steps aside as *.old.exe (allowed while running), the new one takes its name. Null once it is
+    /// running (the caller should exit); otherwise the files are put back as they were and the reason returned.
     /// </summary>
+    /// <remarks>
+    /// A single-file exe reads its bundled assemblies from its own path as they are first needed, so once
+    /// renamed this process can't load any it hasn't yet (it dies at the next new one). InstallAsync loaded
+    /// them all beforehand, and the rename waits until here, the last step before this process exits.
+    /// </remarks>
     public static string? Launch(string args)
     {
         if (Environment.ProcessPath is not { } exe) return "this copy can't update itself";
         string dir = Path.GetDirectoryName(exe)!;
+        string fresh = Path.Combine(dir, "DeskShardling.new.exe");
+        string old = Path.Combine(dir, "DeskShardling.old.exe");
+        bool movedAside = false, movedIn = false;
         try
         {
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(exe, old);
+            movedAside = true;
+            File.Move(fresh, exe);
+            movedIn = true;
             var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir });
             Updating = true;
             Log.Write($"update: launched the new version (pid {p?.Id})");
             return null;
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception e)                             // anything: the files must go back as they were
         {
             try
             {
-                string old = Path.Combine(dir, "DeskShardling.old.exe");
-                if (File.Exists(old))
-                {
-                    File.Delete(exe);
-                    File.Move(old, exe);
-                }
+                if (movedIn) File.Move(exe, fresh);
+                if (movedAside) File.Move(old, exe);
             }
             catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
             Log.Write($"update: launching the new version failed: {e}");
-            return e.Message;
+            return e is UnauthorizedAccessException ? "no permission to write next to the program" : e.Message;
         }
+    }
+
+    /// <summary>
+    /// Load every assembly this program can reach, so none has to be read from the exe after it is renamed.
+    /// Done once per update, on a worker thread; the process exits soon after.
+    /// </summary>
+    private static void LoadAllAssemblies()
+    {
+        var seen = new HashSet<string>(AppDomain.CurrentDomain.GetAssemblies().Select(a => a.FullName!));
+        var pending = new Stack<Assembly>(AppDomain.CurrentDomain.GetAssemblies());
+        while (pending.Count > 0)
+            foreach (var name in pending.Pop().GetReferencedAssemblies())
+            {
+                if (!seen.Add(name.FullName)) continue;
+                try { pending.Push(Assembly.Load(name)); }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException) { }
+            }
     }
 
     /// <summary>This run has started its replacement and is on its way out.</summary>
