@@ -98,9 +98,9 @@ public sealed partial class ToyScene
     }
     private Playfield? _field, _homeField;
 
-    /// <summary>Keep to the monitor it is on; only dragging or throwing it takes it to another.</summary>
+    /// <summary>Keep to the monitor it is on; only dragging, throwing or summoning it takes it to another.</summary>
     public bool StayOnScreen;
-    private bool _userMove;           // dragged and not yet at rest: may cross monitors
+    private bool _userMove;           // dragged or summoned and not yet at rest: may cross monitors
     public Vector2 P;                 // body center on screen
     public Vector2 Vel;
     public Quaternion Q = RestQ;                        // starts in the resting pose, eye face toward the viewer
@@ -566,6 +566,8 @@ public sealed partial class ToyScene
         const float Near = 220;                         // DIPs: close enough to just wave
         Played();
         EndDie();                                       // called over: no longer a die
+        _userMove = true;                               // the user's call, like a drag: may cross monitors
+        _homeField = null;
         if (State == ToyState.Intact && Vector2.Distance(cursor, DisplayP) < Near)
         {
             Interrupt();
@@ -818,13 +820,13 @@ public sealed partial class ToyScene
 
     /// <summary>Whole, untouched and at rest (not popping in or out).</summary>
     /// <summary>
-    /// Follow the user's moves for <see cref="StayOnScreen"/>: a drag frees it, and once it comes to rest
+    /// Follow the user's moves for <see cref="StayOnScreen"/>: a drag or a summon frees it, and once it comes to rest
     /// the monitor it is on becomes its home.
     /// </summary>
     private void UpdateHome()
     {
         if (Dragging) _userMove = true;
-        else if (_userMove && Calm) { _userMove = false; _homeField = null; }
+        else if (_userMove && Calm && _roamTarget == null) { _userMove = false; _homeField = null; }
         if (_userMove || _homeField != null || _field == null) return;
         _homeField = _field.Areas.Count == 1 ? _field : new Playfield(new[] { _field.Areas[_field.AreaFor(P)] });
     }
@@ -2254,14 +2256,14 @@ public sealed partial class ToyScene
                 if (_visitWait > 0) return;
                 if (Cursor is not { } c) return;
                 _visitWait = Rand(180, 480);
-                if (Field.AreaFor(c) != Field.AreaFor(P) || Vector2.Distance(c, P) < VisitMinDistance) return;
+                if (_field!.AreaFor(c) != _field.AreaFor(P) || Vector2.Distance(c, P) < VisitMinDistance) return;   // every monitor: the home-only field puts the cursor on its own
                 _visitHome = P;
                 if (HeadFor(c)) _visit = VisitPhase.Going;
                 break;
 
             case VisitPhase.Going:
                 // Follow a moving cursor; give up only if it leaves this monitor.
-                if (Cursor is not { } g || Field == null || Field.AreaFor(g) != Field.AreaFor(P)) { GoHome(); break; }
+                if (Cursor is not { } g || _field == null || _field.AreaFor(g) != _field.AreaFor(P)) { GoHome(); break; }
                 if (Vector2.Distance(g, P) <= VisitGap + 5) { CancelRoam(); OnRoamArrived(); break; } // it came to us
                 if (Vector2.Distance(g, _visitCursor) > 30 && !HeadFor(g)) GoHome();
                 break;
