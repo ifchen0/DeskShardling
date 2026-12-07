@@ -123,11 +123,13 @@ internal sealed class Updater
                 File.Move(old, exe);                    // put things back as they were
                 throw;
             }
+            Log.Write($"update: {release.Version} installed in place of {Current}");
             return null;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException
                                   or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
+            Log.Write($"update: installing {release.Version} failed: {e}");
             try { if (File.Exists(fresh)) File.Delete(fresh); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             return e is UnauthorizedAccessException ? "no permission to write next to the program" : e.Message;
         }
@@ -167,7 +169,9 @@ internal sealed class Updater
         string dir = Path.GetDirectoryName(exe)!;
         try
         {
-            Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir });
+            var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir });
+            Updating = true;
+            Log.Write($"update: launched the new version (pid {p?.Id})");
             return null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -182,9 +186,13 @@ internal sealed class Updater
                 }
             }
             catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
+            Log.Write($"update: launching the new version failed: {e}");
             return e.Message;
         }
     }
+
+    /// <summary>This run has started its replacement and is on its way out.</summary>
+    public static bool Updating { get; private set; }
 
     /// <summary>Whether this run follows an update: the previous exe is still beside this one, not yet cleaned up.</summary>
     public static bool JustUpdated =>
@@ -206,7 +214,11 @@ internal sealed class Updater
         string old = Path.Combine(Path.GetDirectoryName(exe)!, "DeskShardling.old.exe");
         try
         {
-            if (File.Exists(old)) File.Delete(old);
+            if (File.Exists(old))
+            {
+                File.Delete(old);
+                Log.Write("update: removed the previous exe");
+            }
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }

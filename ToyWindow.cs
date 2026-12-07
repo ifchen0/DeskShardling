@@ -64,8 +64,12 @@ internal static class Program
             float.TryParse(args[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float x) &&
             float.TryParse(args[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float y))
             at = new Vector2(x, y);
+        Log.CatchCrashes();
+        if (args.Length >= 1 && args[0] == "--updated") Log.Write($"update: started as the new version ({string.Join(" ", args)})");
         using var w = new ToyWindow { StartAt = at };
-        return w.Run();
+        int code = w.Run();
+        if (Updater.Updating) Log.Write($"update: previous version exited ({code})");
+        return code;
     }
 }
 
