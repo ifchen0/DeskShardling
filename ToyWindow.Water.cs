@@ -12,7 +12,7 @@ namespace DeskShardling;
 internal sealed partial class ToyWindow
 {
     private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33,
-                      MenuWaterRandom = 34;
+                      MenuWaterRandom = 34, MenuStayOnScreen = 35;
 
     // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
     private static readonly IntPtr CustomSwatches = NewSwatches();
@@ -34,6 +34,8 @@ internal sealed partial class ToyWindow
         AppendMenu(menu, MF_STRING | (w == Settings.RandomWater ? MF_CHECKED : 0), MenuWaterRandom, "Water: random (changes with the recolour trick)");
         AppendMenu(menu, MF_STRING | (custom ? MF_CHECKED : 0), MenuWaterCustom, custom ? $"Water: custom ({w})…" : "Water: custom…");
         AppendMenu(menu, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque water");
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, MF_STRING | (_settings.StayOnScreen ? MF_CHECKED : 0), MenuStayOnScreen, "Stay on its screen (drag it to move)");
     }
 
     /// <summary>Handle a water colour menu command; false if it isn't one.</summary>
@@ -51,6 +53,11 @@ internal sealed partial class ToyWindow
             case MenuWaterCustom:
                 ForceClickThrough();                    // the dialog is modal: don't block the rest of the screen
                 if (PickColour(_scene.WaterColor) is { } c) SetWater(Settings.ToHex(c));
+                return true;
+            case MenuStayOnScreen:
+                _settings.StayOnScreen = !_settings.StayOnScreen;
+                SaveSettings();
+                _scene.StayOnScreen = _settings.StayOnScreen;
                 return true;
             case MenuWaterOpaque:
                 _settings.OpaqueWater = !_settings.OpaqueWater;

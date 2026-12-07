@@ -87,7 +87,20 @@ public sealed partial class ToyScene
     private readonly Random _rng = new();
     private readonly Shard[] _shards;
 
-    public Playfield? Field;          // where the toy may move; null until the window knows its monitors
+    /// <summary>
+    /// Where the toy may move; null until the window knows its monitors. Set to every monitor; with
+    /// <see cref="StayOnScreen"/> it reads as just the one the toy is on, except while the user moves it.
+    /// </summary>
+    public Playfield? Field
+    {
+        get => StayOnScreen && !_userMove && _homeField != null ? _homeField : _field;
+        set { _field = value; _homeField = null; }
+    }
+    private Playfield? _field, _homeField;
+
+    /// <summary>Keep to the monitor it is on; only dragging or throwing it takes it to another.</summary>
+    public bool StayOnScreen;
+    private bool _userMove;           // dragged and not yet at rest: may cross monitors
     public Vector2 P;                 // body center on screen
     public Vector2 Vel;
     public Quaternion Q = RestQ;                        // starts in the resting pose, eye face toward the viewer
@@ -804,6 +817,18 @@ public sealed partial class ToyScene
     public void Played(float amount = 0.35f) => _boredom = MathF.Max(0, _boredom - amount);
 
     /// <summary>Whole, untouched and at rest (not popping in or out).</summary>
+    /// <summary>
+    /// Follow the user's moves for <see cref="StayOnScreen"/>: a drag frees it, and once it comes to rest
+    /// the monitor it is on becomes its home.
+    /// </summary>
+    private void UpdateHome()
+    {
+        if (Dragging) _userMove = true;
+        else if (_userMove && Calm) { _userMove = false; _homeField = null; }
+        if (_userMove || _homeField != null || _field == null) return;
+        _homeField = _field.Areas.Count == 1 ? _field : new Playfield(new[] { _field.Areas[_field.AreaFor(P)] });
+    }
+
     private bool Calm =>
         State == ToyState.Intact && !Dragging && _flash <= 0 && _pop == Pop.None &&
         Vel.LengthSquared() <= 4 && W.LengthSquared() <= 0.0004f;
@@ -851,6 +876,7 @@ public sealed partial class ToyScene
         float dt = (float)dtD;
         _stateTime += dtD;
         _time += dtD;
+        UpdateHome();
         if (_flash > 0) _flash = Math.Max(0, _flash - dtD * 2.0);
         if (_beacon > 0) _beacon = MathF.Max(0, _beacon - dt * 2f);
         if (GlowFading)

@@ -60,6 +60,7 @@ internal sealed partial class ToyWindow
         _quotes.SetSource(_settings.UseNotes ? _settings.NotesFolder : null, _settings.Exclude);
         _scene.SetSize((float)_settings.Size);           // eases to an edited value
         ApplyWater();
+        _scene.StayOnScreen = _settings.StayOnScreen;
         ScheduleQuote(t, first: true);
     }
 
