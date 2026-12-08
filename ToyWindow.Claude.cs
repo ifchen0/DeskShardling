@@ -109,9 +109,12 @@ internal sealed partial class ToyWindow
         if (_claudeBubble) DismissBubble(t);
     }
 
-    /// <summary>The shape is whole and at rest, and the user is here and not in Do Not Disturb.</summary>
+    /// <summary>
+    /// The shape is whole and at rest (no trick or trip under way, so the bubble holds still to be
+    /// clicked), and the user is here and not in Do Not Disturb.
+    /// </summary>
     private bool CanShowClaude() =>
-        _scene.State == ToyState.Intact && !_scene.Dragging && !_pressed && !_scene.Dozing &&
+        _scene.AtRest && !_scene.Dragging && !_pressed && !_scene.Dozing &&
         _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 
