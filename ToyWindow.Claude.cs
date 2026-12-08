@@ -19,7 +19,7 @@ internal sealed partial class ToyWindow
     private const double ClaudeMinShow = 1;             // seconds a line stays before the next replaces it
     private const double ClaudeStale = 15;              // a line not shown by then is dropped
     private const double ClaudeHold = 4;                // seconds a line stays once fully shown
-    private const double LongTurn = 20;                 // a main turn this long gets a "done" when it ends
+    private const double LongTurn = 10;                // a main turn this long gets a "done" when it ends
     private const double SeenReuse = 1;                 // seconds an "is it on screen" answer is reused
     private const float SeenShare = 0.5f;               // a window this much uncovered counts as seen
     private const double RelayQuiet = 60;               // seconds after the last line before idle tricks resume
