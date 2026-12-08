@@ -82,6 +82,12 @@
   #history .item .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #history .item .d { color: var(--dim); font-size: 11.5px; }
   #history .empty { color: var(--dim); text-align: center; padding: 20px; }
+  /* The row below the list that opens the chats in the Recycle Bin, and the one above them that goes back. */
+  #history .bin { padding: 7px 10px; margin-top: 6px; border-top: 1px solid var(--line); color: var(--dim); cursor: pointer; border-radius: 6px; }
+  #history .bin:hover { background: var(--fill); color: var(--text); }
+  #history .bin.back { margin: 0 0 6px; border-top: none; border-bottom: 1px solid var(--line); }
+  #history .item.gone { cursor: default; }
+  #history .item .restore { width: 28px; height: 28px; flex: none; }
   footer { display: flex; gap: 8px; padding: 8px 10px; background: var(--panel); border-top: 1px solid var(--line); align-items: flex-end; }
   /* One line of text is 38 px tall, the same as the button beside it. */
   textarea { flex: 1; resize: none; height: 38px; max-height: 200px; overflow-y: hidden; background: var(--bg); color: var(--text);
@@ -246,6 +252,10 @@
     if (m) post({ type: 'mcp', server: m.dataset.mcp, action: m.dataset.act });
   });
   history.addEventListener('click', e => {
+    if (e.target.closest('.bin')) { binView = !binView; renderHistory(); history.scrollTop = 0; return; }
+    const restore = e.target.closest('button.restore');
+    if (restore) { post({ type: 'restore', id: restore.closest('.item').dataset.id }); restore.disabled = true; return; }
+    if (e.target.closest('.item.gone')) return;
     const del = e.target.closest('button.del');
     if (del) {
       const it = del.closest('.item');
@@ -268,27 +278,53 @@
     if (e.dataTransfer.files.length) chrome.webview.postMessageWithAdditionalObjects({ type: 'drop' }, e.dataTransfer.files);
   });
 
-  function showHistory(items, current) {
-    history.innerHTML = '';
-    if (!items.length) { history.innerHTML = '<div class="empty">No earlier chats yet.</div>'; }
-    for (const it of items) {
-      const div = document.createElement('div');
-      div.className = 'item' + (it.id === current ? ' current' : '');
-      div.dataset.id = it.id;
-      const t = document.createElement('div'); t.className = 't'; t.textContent = it.title || '(no message)';
-      const d = document.createElement('div'); d.className = 'd'; d.textContent = it.when;
-      const text = document.createElement('div'); text.className = 'text';
-      text.append(t, d);
-      div.append(text);
-      if (it.id !== current) {
-        const del = document.createElement('button'); del.className = 'icon del'; del.title = 'Move to the Recycle Bin';
-        del.innerHTML = '&#xE74D;';
-        div.append(del);
-      }
-      history.appendChild(div);
-    }
+  // The list as last sent, and whether the Recycle Bin's part is the one shown.
+  let historyData = { items: [], current: null, deleted: [] }, binView = false;
+  function showHistory(m) {
+    const keep = m.refresh && history.classList.contains('open'), top = history.scrollTop;
+    if (!m.refresh && !history.classList.contains('open')) binView = false;
+    if (m.refresh && !history.classList.contains('open')) return;  // closed meanwhile
+    historyData = { items: m.items || [], current: m.current, deleted: m.deleted || [] };
+    if (!historyData.deleted.length) binView = false;
+    renderHistory();
     setHistoryOpen(true);
-    history.scrollTop = 0;
+    history.scrollTop = keep ? top : 0;
+  }
+  function historyRow(it, gone) {
+    const div = document.createElement('div');
+    div.className = 'item' + (gone ? ' gone' : it.id === historyData.current ? ' current' : '');
+    div.dataset.id = it.id;
+    const t = document.createElement('div'); t.className = 't'; t.textContent = it.title || '(no message)';
+    const d = document.createElement('div'); d.className = 'd'; d.textContent = (gone ? 'Deleted ' : '') + it.when;
+    const text = document.createElement('div'); text.className = 'text';
+    text.append(t, d);
+    div.append(text);
+    if (gone) {
+      const b = document.createElement('button'); b.className = 'icon restore'; b.title = 'Restore';
+      b.innerHTML = '&#xE7A7;';
+      div.append(b);
+    } else if (it.id !== historyData.current) {
+      const del = document.createElement('button'); del.className = 'icon del'; del.title = 'Move to the Recycle Bin';
+      del.innerHTML = '&#xE74D;';
+      div.append(del);
+    }
+    return div;
+  }
+  function binRow(back) {
+    const b = document.createElement('div'); b.className = 'bin' + (back ? ' back' : '');
+    b.textContent = back ? '← Earlier chats' : `Recycle Bin (${historyData.deleted.length})`;
+    return b;
+  }
+  function renderHistory() {
+    history.innerHTML = '';
+    if (binView) {
+      history.appendChild(binRow(true));
+      for (const it of historyData.deleted) history.appendChild(historyRow(it, true));
+      return;
+    }
+    if (!historyData.items.length) history.innerHTML = '<div class="empty">No earlier chats yet.</div>';
+    for (const it of historyData.items) history.appendChild(historyRow(it, false));
+    if (historyData.deleted.length) history.appendChild(binRow(false));
   }
 
   chrome.webview.addEventListener('message', ev => {
@@ -319,7 +355,7 @@
         document.documentElement.style.setProperty('--hue', m.hue);
         document.documentElement.style.setProperty('--sat', m.sat + '%');
         break;
-      case 'history': showHistory(m.items, m.current); break;
+      case 'history': showHistory(m); break;
       case 'commands': commands = m.items; updateMenu(); break;
       case 'focus': input.focus(); break;
       case 'suggest':

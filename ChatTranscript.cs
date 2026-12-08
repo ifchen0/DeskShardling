@@ -100,6 +100,102 @@ internal static class ChatTranscript
         SHFileOperation(ref op);
     }
 
+    /// <summary>
+    /// The chat folder's sessions now in the Recycle Bin, most recently deleted first, titled as <see cref="List"/>
+    /// titles them. Found by the bin's $I records, which hold each item's original path; its $R twin is the file.
+    /// </summary>
+    public static List<(string id, string title, DateTime deleted)> Deleted(string folder, int max = 60)
+    {
+        var result = new List<(string, string, DateTime)>();
+        var dir = DirectoryFor(folder);
+        foreach (var (info, original, deleted) in BinRecords(dir, "$I*.jsonl").OrderByDescending(r => r.deleted))
+        {
+            if (result.Count >= max) break;
+            var data = RecycledTwin(info);
+            if (!File.Exists(data)) continue;
+            string id = Path.GetFileNameWithoutExtension(original);
+            string? title;
+            lock (Titles) Titles.TryGetValue(id, out title);
+            title ??= Title(data, id);
+            if (title != null) result.Add((id, title, deleted));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Put a deleted session back where it was: its transcript and its subagents' folder, the latest copy of
+    /// each in the bin. Nothing is overwritten: a part whose place is taken stays in the bin.
+    /// </summary>
+    public static void Restore(string folder, string sessionId)
+    {
+        if (sessionId.Length == 0 || sessionId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || sessionId.Contains("..")) return;
+        var dir = DirectoryFor(folder);
+        foreach (var (target, pattern) in new[] { (Path.Combine(dir, sessionId + ".jsonl"), "$I*.jsonl"), (Path.Combine(dir, sessionId), "$I??????") })
+        {
+            var latest = BinRecords(dir, pattern).Where(r => string.Equals(r.original, target, StringComparison.OrdinalIgnoreCase))
+                                        .OrderByDescending(r => r.deleted).FirstOrDefault();
+            if (latest.info == null || File.Exists(target) || Directory.Exists(target)) continue;
+            var data = RecycledTwin(latest.info);
+            try
+            {
+                if (File.Exists(data)) File.Move(data, target);
+                else if (Directory.Exists(data)) Directory.Move(data, target);
+                else continue;
+                File.Delete(latest.info);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The bin's $R file (or folder) that a $I record describes.</summary>
+    private static string RecycledTwin(string info) =>
+        Path.Combine(Path.GetDirectoryName(info)!, "$R" + Path.GetFileName(info)[2..]);
+
+    /// <summary>
+    /// The current user's Recycle Bin records, on the drive of <paramref name="dir"/>, for items deleted from it.
+    /// A record keeps its item's extension, so <paramref name="pattern"/> narrows a bin of tens of thousands to a few.
+    /// </summary>
+    private static IEnumerable<(string info, string original, DateTime deleted)> BinRecords(string dir, string pattern)
+    {
+        string? sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+        if (sid == null || Path.GetPathRoot(dir) is not { Length: > 0 } root) yield break;
+        string[] infos;
+        try { infos = Directory.GetFiles(Path.Combine(root, "$Recycle.Bin", sid), pattern); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { yield break; }
+        var prefix = dir.TrimEnd('\\') + '\\';
+        foreach (var info in infos)
+            if (ReadRecord(info) is { } r && r.original.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                r.original.IndexOf('\\', prefix.Length) < 0)
+                yield return (info, r.original, r.deleted);
+    }
+
+    /// <summary>
+    /// A $I record: version (8 bytes), size (8), deletion time as FILETIME (8), then the original path. Version 1
+    /// (Vista to 8.1) holds it in 260 UTF-16 characters; version 2 (Windows 10 on) puts its length (4) first.
+    /// </summary>
+    private static (string original, DateTime deleted)? ReadRecord(string info)
+    {
+        try
+        {
+            var b = File.ReadAllBytes(info);
+            if (b.Length < 28) return null;
+            long version = BitConverter.ToInt64(b, 0);
+            var deleted = DateTime.FromFileTime(BitConverter.ToInt64(b, 16));
+            string path;
+            if (version == 2)
+            {
+                int chars = BitConverter.ToInt32(b, 24);
+                if (chars <= 0 || 28 + chars * 2 > b.Length) return null;
+                path = System.Text.Encoding.Unicode.GetString(b, 28, chars * 2);
+            }
+            else if (version == 1) path = System.Text.Encoding.Unicode.GetString(b, 24, Math.Min(520, b.Length - 24));
+            else return null;
+            int end = path.IndexOf('\0');
+            return (end >= 0 ? path[..end] : path, deleted);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
     private const uint FO_DELETE = 3;
     private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
 

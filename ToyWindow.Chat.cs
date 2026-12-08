@@ -65,13 +65,23 @@ internal sealed partial class ToyWindow
         w.NewChatRequested += () => { _chat?.NewChat(); _chatCleared = true; };
         w.PermissionAnswered += (id, allow) => _chat?.Answer(id, allow);
         w.McpRequested += (server, action) => _chat?.Mcp(server, action);
-        w.HistoryRequested += () => w.ShowHistory(ChatTranscript.List(ClaudeChat.Folder), _chat?.SessionId);
+        w.HistoryRequested += () => w.ShowHistory(ChatTranscript.List(ClaudeChat.Folder), _chat?.SessionId,
+                                                  ChatTranscript.Deleted(ClaudeChat.Folder));
+        // After a delete or a restore the open list is sent again, read off the UI thread, so both parts are up to date.
+        void Refresh(Action change) => Task.Run(() =>
+        {
+            change();
+            var items = ChatTranscript.List(ClaudeChat.Folder);
+            var deleted = ChatTranscript.Deleted(ClaudeChat.Folder);
+            _loopContext!.Post(_ => { if (w.IsOpen) w.ShowHistory(items, _chat?.SessionId, deleted, refresh: true); }, null);
+        });
         w.DeleteRequested += id =>
         {
             // Not the chat in use: its CLI may still be writing to it (the page offers no button for it).
             if (id.Length == 0 || id == _chat?.SessionId) return;
-            Task.Run(() => ChatTranscript.Delete(ClaudeChat.Folder, id));
+            Refresh(() => ChatTranscript.Delete(ClaudeChat.Folder, id));
         };
+        w.RestoreRequested += id => { if (id.Length > 0) Refresh(() => ChatTranscript.Restore(ClaudeChat.Folder, id)); };
         w.OpenRequested += id =>
         {
             if (_chat == null || id.Length == 0 || id == _chat.SessionId) return;

@@ -46,7 +46,7 @@ internal sealed class ChatWindow
     /// <summary>A button on an MCP card: the server, and "login" or "reconnect".</summary>
     public event Action<string, string>? McpRequested;
     public event Action? HistoryRequested;
-    public event Action<string>? OpenRequested, DeleteRequested;
+    public event Action<string>? OpenRequested, DeleteRequested, RestoreRequested;
 
     /// <summary>The page is up and listening.</summary>
     public bool IsReady { get; private set; }
@@ -172,12 +172,23 @@ internal sealed class ChatWindow
         dark ? System.Drawing.Color.FromArgb(255, 0x1F, 0x1F, 0x1F) : System.Drawing.Color.White;
 
     /// <summary>Show the list of earlier chats, newest first.</summary>
-    public void ShowHistory(IEnumerable<(string id, string title, DateTime when)> items, string? current)
+    /// <param name="deleted">Those in the Recycle Bin, listed below the rest.</param>
+    /// <param name="refresh">The list is open already: keep its view and where it is scrolled to.</param>
+    public void ShowHistory(IEnumerable<(string id, string title, DateTime when)> items, string? current,
+                            IEnumerable<(string id, string title, DateTime when)> deleted, bool refresh = false)
     {
-        var list = new JsonArray();
-        foreach (var (id, title, when) in items)
-            list.Add(new JsonObject { ["id"] = id, ["title"] = title, ["when"] = when.ToString("yyyy-MM-dd HH:mm") });
-        Post(new JsonObject { ["type"] = "history", ["items"] = list, ["current"] = current });
+        static JsonArray ToJson(IEnumerable<(string id, string title, DateTime when)> rows)
+        {
+            var list = new JsonArray();
+            foreach (var (id, title, when) in rows)
+                list.Add(new JsonObject { ["id"] = id, ["title"] = title, ["when"] = when.ToString("yyyy-MM-dd HH:mm") });
+            return list;
+        }
+        Post(new JsonObject
+        {
+            ["type"] = "history", ["items"] = ToJson(items), ["current"] = current,
+            ["deleted"] = ToJson(deleted), ["refresh"] = refresh,
+        });
     }
 
     /// <summary>
@@ -397,6 +408,7 @@ internal sealed class ChatWindow
                 case "link": OpenExternal(m.GetProperty("href").GetString() ?? ""); break;
                 case "open": OpenRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
                 case "delete": DeleteRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
+                case "restore": RestoreRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;
                 case "drop":
                     var paths = new List<string>();
                     if (args.AdditionalObjects is { } objects)
