@@ -36,7 +36,8 @@ internal sealed partial class ToyWindow
 
     private ClaudeFeed? _claude;
     // stickyFor: the project it waits on; chat: the chat's session, for a line about the chat window's work.
-    private (string text, string caption, double at, string? stickyFor, string? chat)? _claudeNext;
+    // jump: the session's app, to switch to from the bubble.
+    private (string text, string caption, double at, string? stickyFor, string? chat, ClaudeTarget? jump)? _claudeNext;
     private bool _claudeBubble;                         // the bubble showing is a Claude line
     private double _claudeShownAt = double.NegativeInfinity;
     private double _lastClaudeLine = double.NegativeInfinity;
@@ -93,7 +94,7 @@ internal sealed partial class ToyWindow
         if (_claudeBubble && (t - _claudeShownAt < ClaudeMinShow || BubbleHovered())) return; // being read: the next waits
         if (!CanShowClaude()) return;
         _claudeNext = null;
-        ShowClaudeLine(next.text, next.caption, t, next.stickyFor, next.chat);
+        ShowClaudeLine(next.text, next.caption, t, next.stickyFor, next.chat, next.jump);
     }
 
     /// <summary>Switched off from the menu: drop what's waiting and let a Claude line on screen fade.</summary>
@@ -155,10 +156,11 @@ internal sealed partial class ToyWindow
                 break;
             }
 
+            // Only agents seen starting: Claude Code's own helpers (no SubagentStart, an empty agent_type)
+            // stop right after the main turn's Stop, and would push a bare "Done:" over "your turn".
             case "SubagentStop" when agent != null:
             {
-                string name = _agentNames.TryGetValue(agent, out var n) ? n : Str(e, "agent_type") ?? "agent";
-                _agentNames.Remove(agent);
+                if (!_agentNames.Remove(agent, out var name)) break;
                 if (!ClaudeOnScreen(project, t)) Queue($"Done: {name}", $"{Str(e, "agent_type") ?? "agent"} · {project}", t);
                 break;
             }
@@ -185,7 +187,7 @@ internal sealed partial class ToyWindow
                 {
                     // A permission or a question holds the session up: it waits, like "your turn".
                     bool waits = WaitsOnUser(Str(e, "notification_type"), msg);
-                    Queue(msg, project, t, stickyFor: waits ? StickyKey(project) : null);
+                    Queue(msg, project, t, stickyFor: waits ? StickyKey(project) : null, jump: waits ? Target(e, session, project) : null);
                     if (waits) ChimeFor(t);
                 }
                 break;
@@ -209,7 +211,7 @@ internal sealed partial class ToyWindow
                 if (announce && !ClaudeOnScreen(project, t))
                 {
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
-                          project, t, stickyFor: StickyKey(project));
+                          project, t, stickyFor: StickyKey(project), jump: Target(e, session, project));
                     ChimeFor(t);
                 }
                 break;
@@ -330,12 +332,12 @@ internal sealed partial class ToyWindow
         Chime.Play();
     }
 
-    private void Queue(string text, string caption, double t, string? stickyFor = null)
+    private void Queue(string text, string caption, double t, string? stickyFor = null, ClaudeTarget? jump = null)
     {
         text = text.ReplaceLineEndings(" ").Trim();
         if (text.Length > 90) text = text[..89].TrimEnd() + "…";
         if (stickyFor == null && _claudeNext is { stickyFor: not null }) return;    // "your turn" waiting: keep it
-        _claudeNext = (text, caption, t, stickyFor, _eventFromChat && _eventSession.Length > 0 ? _eventSession : null);
+        _claudeNext = (text, caption, t, stickyFor, _eventFromChat && _eventSession.Length > 0 ? _eventSession : null, jump);
         _lastClaudeLine = t;
     }
 
@@ -366,6 +368,79 @@ internal sealed partial class ToyWindow
             return parts.Length == 3 ? $"{parts[1]}: {parts[2]}" : tool;
         }
         return tool;
+    }
+
+    // The app each session was started from, by session id: it doesn't change, so each transcript is read once.
+    private readonly Dictionary<string, string?> _entrypoints = new();
+
+    /// <summary>
+    /// Where a session waiting on the user runs, to switch to from the bubble. Not for the chat window's own
+    /// sessions: their bubble opens the chat instead. The app is the "entrypoint" its transcript's lines name
+    /// (claude-vscode, claude-desktop, cli, ...), from the first lines that have it.
+    /// </summary>
+    private ClaudeTarget? Target(JsonElement e, string session, string project)
+    {
+        if (_eventFromChat) return null;
+        if (!_entrypoints.TryGetValue(session, out var entry) && Str(e, "transcript_path") is { } path)
+        {
+            try
+            {
+                using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                string? line;
+                for (int n = 0; n < 50 && entry == null && (line = reader.ReadLine()) != null; n++)
+                    if (line.Contains("\"entrypoint\""))
+                        try
+                        {
+                            using var doc = JsonDocument.Parse(line);
+                            entry = Str(doc.RootElement, "entrypoint");
+                        }
+                        catch (JsonException) { }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            if (entry != null) _entrypoints[session] = entry;  // not found yet: maybe written later, so asked again
+        }
+        return new ClaudeTarget(project, entry);
+    }
+
+    /// <summary>
+    /// Bring the session's window to the front: for VS Code (and its kin) the one whose title names the
+    /// project, for the Claude app its window, else a window of any app Claude Code runs in that names it.
+    /// Restored first if minimized. False if none was found; then nothing happens.
+    /// </summary>
+    private bool JumpTo(ClaudeTarget target)
+    {
+        string[]? apps = target.Entrypoint switch
+        {
+            "claude-vscode" => ["Code", "Code - Insiders", "Cursor", "Windsurf"],
+            "claude-desktop" => ["Claude"],
+            _ => null,
+        };
+        bool byTitle = target.Entrypoint != "claude-desktop";
+        IntPtr found = IntPtr.Zero;
+        var names = new Dictionary<uint, string?>();
+        EnumWindows((h, _) =>
+        {
+            if (h == _hwnd || !IsWindowVisible(h) || GetWindowThreadProcessId(h, out uint pid) == 0) return true;
+            if (!names.TryGetValue(pid, out var name)) names[pid] = name = ProcessName(pid);
+            if (name == null || !(apps?.Contains(name, StringComparer.OrdinalIgnoreCase) ?? ClaudeHosts.Contains(name))) return true;
+            string title = WindowTitle(h);
+            if (title.Length == 0 || byTitle && !NamesProject(title, target.Project)) return true;
+            found = h;                                  // top of the z-order first: the one used last
+            return false;
+        }, IntPtr.Zero);
+        if (found == IntPtr.Zero) return false;
+
+        if (IsIconic(found)) ShowWindow(found, SW_RESTORE);
+        if (!SetForegroundWindow(found))
+        {
+            // Refused (another app took the focus since the click): borrow the front window's input to be let through.
+            uint front = GetWindowThreadProcessId(GetForegroundWindow(), out _), me = GetCurrentThreadId();
+            bool attached = front != 0 && front != me && AttachThreadInput(me, front, true);
+            SetForegroundWindow(found);
+            BringWindowToTop(found);
+            if (attached) AttachThreadInput(me, front, false);
+        }
+        return true;
     }
 
     private static string? Str(JsonElement e, string name) =>
@@ -479,12 +554,13 @@ internal sealed partial class ToyWindow
     /// Show a line: popping out as a fresh bubble, or, while a Claude line is still up (fading included),
     /// swapped in place without the pop so a run of steps reads as one bubble updating.
     /// </summary>
-    private void ShowClaudeLine(string text, string caption, double t, string? stickyFor = null, string? chat = null)
+    private void ShowClaudeLine(string text, string caption, double t, string? stickyFor = null, string? chat = null,
+                                ClaudeTarget? jump = null)
     {
         if (_gfx == null) return;
         // Still up, even fading out (it comes back): reuse it, unless it was clicked away.
         bool inPlace = _claudeBubble && _bubble != null && !_bubbleClosing;
-        var q = new Quote(text, caption, ChatSession: chat);
+        var q = new Quote(text, caption, ChatSession: chat, Jump: jump);
         if (!inPlace)
         {
             ShowQuote(q, t);

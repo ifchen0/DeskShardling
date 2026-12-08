@@ -8,10 +8,14 @@ namespace DeskShardling;
 /// A line to show: the text (a term and its meaning may span two lines), where it came from, and when
 /// that note was last edited (default when unknown) and its path. Claude's picks also carry a key (the
 /// quote's own text) so what was said can be told apart from what comes next. A line about the chat
-/// window's own work carries that chat's session, to open it from the bubble.
+/// window's own work carries that chat's session, to open it from the bubble; one saying a session waits on
+/// the user carries where that session runs, to switch to it from the bubble.
 /// </summary>
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
-                           string? ChatSession = null);
+                           string? ChatSession = null, ClaudeTarget? Jump = null);
+
+/// <summary>Where a Claude Code session runs: its project folder's name, and the app it says it was started from.</summary>
+public sealed record ClaudeTarget(string Project, string? Entrypoint);
 
 /// <summary>
 /// Short quotable lines pulled from a folder of Markdown notes, in any layout:
