@@ -7,9 +7,11 @@ namespace DeskShardling;
 /// <summary>
 /// A line to show: the text (a term and its meaning may span two lines), where it came from, and when
 /// that note was last edited (default when unknown) and its path. Claude's picks also carry a key (the
-/// quote's own text) so what was said can be told apart from what comes next.
+/// quote's own text) so what was said can be told apart from what comes next. A line about the chat
+/// window's own work carries that chat's session, to open it from the bubble.
 /// </summary>
-public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null);
+public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
+                           string? ChatSession = null);
 
 /// <summary>
 /// Short quotable lines pulled from a folder of Markdown notes, in any layout:

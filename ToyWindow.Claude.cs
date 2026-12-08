@@ -35,7 +35,8 @@ internal sealed partial class ToyWindow
         { "ToolSearch", "SubagentHandback", "SendMessage", "ListAgents", "TodoWrite", "TaskStop", "ScheduleWakeup" };
 
     private ClaudeFeed? _claude;
-    private (string text, string caption, double at, string? stickyFor)? _claudeNext;   // stickyFor: the project it waits on
+    // stickyFor: the project it waits on; chat: the chat's session, for a line about the chat window's work.
+    private (string text, string caption, double at, string? stickyFor, string? chat)? _claudeNext;
     private bool _claudeBubble;                         // the bubble showing is a Claude line
     private double _claudeShownAt = double.NegativeInfinity;
     private double _lastClaudeLine = double.NegativeInfinity;
@@ -92,7 +93,7 @@ internal sealed partial class ToyWindow
         if (_claudeBubble && (t - _claudeShownAt < ClaudeMinShow || BubbleHovered())) return; // being read: the next waits
         if (!CanShowClaude()) return;
         _claudeNext = null;
-        ShowClaudeLine(next.text, next.caption, t, next.stickyFor);
+        ShowClaudeLine(next.text, next.caption, t, next.stickyFor, next.chat);
     }
 
     /// <summary>Switched off from the menu: drop what's waiting and let a Claude line on screen fade.</summary>
@@ -121,6 +122,7 @@ internal sealed partial class ToyWindow
         string session = Str(e, "session_id") ?? "";
         // The chat window's own session: "on screen" means that window is in view (see ClaudeOnScreen).
         _eventFromChat = IsChatFolder(Str(e, "cwd"));
+        _eventSession = session;
         // The session's project folder (see ClaudeFeed.WithProjectDir), else where it is working now.
         string project = (Str(e, "project_dir") ?? Str(e, "cwd")) is { } dir ? Path.GetFileName(dir.TrimEnd('\\', '/')) : "Claude";
         _projects[project] = t;
@@ -333,7 +335,7 @@ internal sealed partial class ToyWindow
         text = text.ReplaceLineEndings(" ").Trim();
         if (text.Length > 90) text = text[..89].TrimEnd() + "…";
         if (stickyFor == null && _claudeNext is { stickyFor: not null }) return;    // "your turn" waiting: keep it
-        _claudeNext = (text, caption, t, stickyFor);
+        _claudeNext = (text, caption, t, stickyFor, _eventFromChat && _eventSession.Length > 0 ? _eventSession : null);
         _lastClaudeLine = t;
     }
 
@@ -477,12 +479,12 @@ internal sealed partial class ToyWindow
     /// Show a line: popping out as a fresh bubble, or, while a Claude line is still up (fading included),
     /// swapped in place without the pop so a run of steps reads as one bubble updating.
     /// </summary>
-    private void ShowClaudeLine(string text, string caption, double t, string? stickyFor = null)
+    private void ShowClaudeLine(string text, string caption, double t, string? stickyFor = null, string? chat = null)
     {
         if (_gfx == null) return;
         // Still up, even fading out (it comes back): reuse it, unless it was clicked away.
         bool inPlace = _claudeBubble && _bubble != null && !_bubbleClosing;
-        var q = new Quote(text, caption);
+        var q = new Quote(text, caption, ChatSession: chat);
         if (!inPlace)
         {
             ShowQuote(q, t);

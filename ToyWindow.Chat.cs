@@ -36,12 +36,22 @@ internal sealed partial class ToyWindow
     /// <summary>
     /// Opening the window starts a blank chat (earlier ones are in the history), and so does a new topic from a
     /// bubble (<paramref name="newTopic"/>) while it is open; never while Claude is still at work on the last one.
+    /// With a <paramref name="session"/> it shows that chat instead (the caller has checked it may switch).
     /// </summary>
-    private void OpenChat(bool newTopic = false)
+    private void OpenChat(bool newTopic = false, string? session = null)
     {
         _chat ??= new ClaudeChat(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero), _settings.ChatSession);
         bool isOpen = _chatWindow is { IsOpen: true };
-        if ((!isOpen || newTopic) && !_chat.Busy && !_chat.Waiting && (_chat.SessionId != null || _chat.Entries.Count > 0))
+        if (session != null)
+        {
+            if (_chat.SessionId != session)
+            {
+                _chat.Open(session);
+                _chatCleared = true;
+            }
+            else _chat.LoadTranscript();                // shown already, or read back after a restart
+        }
+        else if ((!isOpen || newTopic) && !_chat.Busy && !_chat.Waiting && (_chat.SessionId != null || _chat.Entries.Count > 0))
         {
             _chat.NewChat();
             _chatCleared = true;
@@ -95,6 +105,7 @@ internal sealed partial class ToyWindow
         {
             // Out of sight, the chat waits on the user: say so like a session's "your turn".
             _eventFromChat = true;
+            _eventSession = _chat.SessionId ?? "";
             Queue($"Waiting for your OK: {tool}", "Chat", t, stickyFor: ChatSticky);
             ChimeFor(t);
         }
@@ -142,6 +153,7 @@ internal sealed partial class ToyWindow
 
     private const string ChatSticky = "\0chat";         // what a sticky line from the chat waits on: its window in front
     private bool _eventFromChat;                        // the hook event being handled is the chat's own session's
+    private string _eventSession = "";                  // and its session
 
     /// <summary>A sticky line waits for the session's window to come to the front; the chat's is the chat window.</summary>
     private string StickyKey(string project) => _eventFromChat ? ChatSticky : project;
@@ -187,19 +199,29 @@ internal sealed partial class ToyWindow
     /// </summary>
     private bool Chattable => ChatEnabled && _bubble?.Note != null && !_claudeBubble;
 
+    /// <summary>A line about the chat window's own work: a double-click opens that chat.</summary>
+    private bool FromChat => ChatEnabled && _claudeBubble && _bubble?.ChatSession != null;
+
     /// <summary>
-    /// A click sends the bubble away; one that can go on in the chat is kept for a double-click's time first,
-    /// so the second click still finds it.
+    /// A click sends the bubble away; one a double-click does something with is kept for a double-click's
+    /// time first, so the second click still finds it.
     /// </summary>
     private void ClickBubble(double t) =>
-        DismissBubble(Chattable ? t + Math.Min(GetDoubleClickTime() / 1000.0, MaxClickWait) : t);
+        DismissBubble(Chattable || FromChat ? t + Math.Min(GetDoubleClickTime() / 1000.0, MaxClickWait) : t);
 
     /// <summary>
     /// A double-click on a quote or a remark opens a new chat that begins with it, said to the user, for them to
-    /// reply to. While Claude is still at work on the last chat it can't: the bubble says so instead.
+    /// reply to. While Claude is still at work on the last chat it can't: the bubble says so instead. On a line
+    /// about the chat window's work it opens that chat.
     /// </summary>
     private void DoubleClickBubble(double t)
     {
+        if (FromChat && _bubble is { ChatSession: { } session })
+        {
+            DismissBubble(t);
+            OpenChatSession(session, t);
+            return;
+        }
         if (Chattable && _bubble is { Note: { } note } q)
         {
             if (_chat is { Busy: true } or { Waiting: true })
@@ -211,6 +233,21 @@ internal sealed partial class ToyWindow
             _chat!.Begin(new ChatOpening(q.Text, q.Key, note));
         }
         DismissBubble(t);
+    }
+
+    /// <summary>
+    /// Open the chat window on a given session: the one in use as it is, or, if another is in use and idle,
+    /// that one read back from its transcript (as picking it from the history does). Not while another is
+    /// still at work: switching would stop it.
+    /// </summary>
+    private void OpenChatSession(string session, double t)
+    {
+        if (_chat is { } chat && chat.SessionId != session && (chat.Busy || chat.Waiting))
+        {
+            ShowQuote(new Quote("Another chat is still running.", "Chat"), t);
+            return;
+        }
+        OpenChat(session: session);
     }
 
     /// <summary>In the Claude group of Settings, shown only with the CLI installed.</summary>
