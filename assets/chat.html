@@ -95,6 +95,10 @@
   textarea.meter { --step: 8px;
                    background: linear-gradient(to right, var(--meter) calc(var(--step) + var(--left) * (100% - var(--step))), var(--bg) 0); }
   #send { height: 38px; padding: 0 16px; font-size: 13.5px; }
+  /* Off while the earlier chats cover the conversation, so nothing reads as going to the list. */
+  textarea:disabled, button:disabled { opacity: 0.45; cursor: default; }
+  button:disabled:hover { background: var(--fill); }
+  button.primary:disabled:hover { background: var(--accent-fill); filter: none; }
   button.icon { width: 38px; height: 38px; padding: 0; font: 16px "Segoe Fluent Icons", "Segoe MDL2 Assets"; color: var(--dim); }
   button.icon:hover { color: var(--text); }
   button.icon.on { color: var(--accent); border-color: var(--accent); }
@@ -146,7 +150,14 @@
     input.value = ''; grow();
     suggestion = ''; replying = false; placeholder();  // it was for the turn just answered
   }
-  function closeHistory() { history.classList.remove('open'); historyBtn.classList.remove('on'); }
+  // The message box and Send are off while the list is open: a message there would go to the chat hidden under it.
+  function setHistoryOpen(on) {
+    history.classList.toggle('open', on);
+    historyBtn.classList.toggle('on', on);
+    input.disabled = send.disabled = on;
+    if (on) closeMenu();
+  }
+  function closeHistory() { setHistoryOpen(false); }
 
   // "/" at the start, while the command's name is being typed: offer the commands that match, best first.
   function updateMenu() {
@@ -204,10 +215,11 @@
       grow();
       input.selectionStart = input.selectionEnd = input.value.length;
     }
-    else if (e.key === 'Escape') {
-      if (history.classList.contains('open')) { e.preventDefault(); closeHistory(); }
-      else if (busy) { e.preventDefault(); post({ type: 'stop' }); }
-    }
+    else if (e.key === 'Escape' && busy) { e.preventDefault(); post({ type: 'stop' }); }
+  });
+  // The box is off while the list is open, so Esc to close the list is heard by the page.
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && history.classList.contains('open')) { e.preventDefault(); closeHistory(); input.focus(); }
   });
   send.addEventListener('click', () => { if (busy && !input.value.trim()) post({ type: 'stop' }); else submit(); input.focus(); });
   // Only one chat runs at a time: leaving it while Claude is at work stops that work, so ask first.
@@ -275,15 +287,14 @@
       }
       history.appendChild(div);
     }
-    history.classList.add('open');
-    historyBtn.classList.add('on');
+    setHistoryOpen(true);
     history.scrollTop = 0;
   }
 
   chrome.webview.addEventListener('message', ev => {
     const m = ev.data, stick = nearBottom();
     switch (m.type) {
-      case 'clear': log.innerHTML = ''; replying = false; placeholder(); break;
+      case 'clear': log.innerHTML = ''; replying = false; placeholder(); closeHistory(); break;
       case 'entry': {
         let el = document.getElementById('e' + m.id);
         if (!el) { el = document.createElement('div'); el.id = 'e' + m.id; log.appendChild(el); }
