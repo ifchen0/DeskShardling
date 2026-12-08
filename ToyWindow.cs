@@ -629,7 +629,11 @@ internal sealed partial class ToyWindow : IDisposable
     /// <summary>Monitors added, removed or rearranged: re-cover them and keep the toy inside.</summary>
     private void OnDisplaysChanged()
     {
+        // Scene coordinates are relative to the virtual screen's corner, which moves when a monitor is
+        // added left of or above the others: keep the toy at the same spot on the real screen.
+        var at = ToPx(_scene.P.X, _scene.P.Y);
         _virtual = VirtualScreen();
+        _scene.P = FromPx(at.X, at.Y);
         var (x, y, w, h) = WindowBounds();
         SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         BuildField();
