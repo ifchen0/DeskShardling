@@ -53,6 +53,14 @@
   .Permission pre { margin: 6px 0; }
   .Permission .buttons { margin-top: 6px; display: flex; gap: 8px; }
   .Permission .answer { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  /* The /mcp list: each server, its state, and its buttons. */
+  .Mcp { background: var(--fill); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 11px; }
+  .Mcp .tool { font-weight: 600; margin-bottom: 4px; }
+  .Mcp .row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+  .Mcp .row button { flex: none; white-space: nowrap; }
+  .Mcp .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .Mcp .state { color: var(--dim); font-size: 12px; max-width: 65%; text-align: right; overflow-wrap: anywhere; }
+  .Mcp .answer { color: var(--dim); font-size: 12px; margin-top: 4px; }
   pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; }
   code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
   :not(pre) > code { background: var(--inline); border-radius: 4px; padding: 1px 4px; overflow-wrap: anywhere; }
@@ -222,6 +230,8 @@
   log.addEventListener('click', e => {
     const b = e.target.closest('button[data-perm]');
     if (b) post({ type: 'perm', id: +b.dataset.perm, allow: b.dataset.allow === '1' });
+    const m = e.target.closest('button[data-mcp]');
+    if (m) post({ type: 'mcp', server: m.dataset.mcp, action: m.dataset.act });
   });
   history.addEventListener('click', e => {
     const del = e.target.closest('button.del');

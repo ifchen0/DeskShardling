@@ -43,6 +43,8 @@ internal sealed class ChatWindow
     /// <summary>The window came to the front (opened, clicked, or switched to).</summary>
     public event Action? Activated;
     public event Action<int, bool>? PermissionAnswered;
+    /// <summary>A button on an MCP card: the server, and "login" or "reconnect".</summary>
+    public event Action<string, string>? McpRequested;
     public event Action? HistoryRequested;
     public event Action<string>? OpenRequested, DeleteRequested;
 
@@ -253,6 +255,23 @@ internal sealed class ChatWindow
                     : $"<div class=\"answer\">{Enc(e.Answer)}</div>";
                 return html;
             }
+            case ChatKind.Mcp:
+            {
+                var rows = e.McpRows ?? new List<ChatMcpRow>();
+                string html = "<div class=\"tool\">MCP servers</div>";
+                if (rows.Count == 0) html += "<div class=\"answer\">Checking…</div>";
+                foreach (var r in rows)
+                {
+                    if (r.Unused) continue;
+                    html += $"<div class=\"row\"><span class=\"name\">{Enc(r.Name)}</span><span class=\"state\">{Enc(r.State)}</span>";
+                    foreach (var (action, label) in r.Buttons)
+                        html += $"<button data-mcp=\"{Enc(r.Name)}\" data-act=\"{Enc(action)}\">{Enc(label)}</button>";
+                    html += "</div>";
+                }
+                var unused = rows.Where(r => r.Unused).Select(r => r.Name.StartsWith("claude.ai ", StringComparison.Ordinal) ? r.Name[10..] : r.Name).ToList();
+                if (unused.Count > 0) html += $"<div class=\"answer\">Not set up on claude.ai: {Enc(string.Join(", ", unused))}</div>";
+                return html;
+            }
             default:
                 return Enc(e.Text);
         }
@@ -348,7 +367,8 @@ internal sealed class ChatWindow
         }
     }
 
-    private static void OpenExternal(string uri)
+    /// <summary>Open a web address in the default browser; anything else is ignored.</summary>
+    internal static void OpenExternal(string uri)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return;
         try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); }
@@ -372,6 +392,7 @@ internal sealed class ChatWindow
                 case "stop": StopRequested?.Invoke(); break;
                 case "new": NewChatRequested?.Invoke(); break;
                 case "perm": PermissionAnswered?.Invoke(m.GetProperty("id").GetInt32(), m.GetProperty("allow").GetBoolean()); break;
+                case "mcp": McpRequested?.Invoke(m.GetProperty("server").GetString() ?? "", m.GetProperty("action").GetString() ?? ""); break;
                 case "history": HistoryRequested?.Invoke(); break;
                 case "link": OpenExternal(m.GetProperty("href").GetString() ?? ""); break;
                 case "open": OpenRequested?.Invoke(m.GetProperty("id").GetString() ?? ""); break;

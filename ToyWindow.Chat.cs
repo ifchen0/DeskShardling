@@ -54,6 +54,7 @@ internal sealed partial class ToyWindow
         w.StopRequested += () => _chat?.Interrupt();
         w.NewChatRequested += () => { _chat?.NewChat(); _chatCleared = true; };
         w.PermissionAnswered += (id, allow) => _chat?.Answer(id, allow);
+        w.McpRequested += (server, action) => _chat?.Mcp(server, action);
         w.HistoryRequested += () => w.ShowHistory(ChatTranscript.List(ClaudeChat.Folder), _chat?.SessionId);
         w.DeleteRequested += id =>
         {

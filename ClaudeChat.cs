@@ -21,9 +21,17 @@ internal sealed class ChatEntry
     // The bubble a chat began with: the note line a remark was about, and the note's path.
     public string? About;
     public string? Note;
+    // The /mcp list: its rows as last built.
+    public List<ChatMcpRow>? McpRows;
 }
 
-internal enum ChatKind { User, Assistant, Step, Permission, Error, Info, Opening }
+/// <summary>
+/// One MCP server on the /mcp list: its state in words, and its buttons (action, label). Unused: a claude.ai
+/// connector the account offers but the user never connected, listed only by name.
+/// </summary>
+internal sealed record ChatMcpRow(string Name, string State, List<(string Action, string Label)> Buttons, bool Unused);
+
+internal enum ChatKind { User, Assistant, Step, Permission, Error, Info, Opening, Mcp }
 
 /// <summary>
 /// A conversation with Claude Code through its CLI, run in stream-json mode with the user's own settings
@@ -41,6 +49,11 @@ internal sealed class ClaudeChat : IDisposable
     private const string InitRequest = "ds-init";       // our initialize request: its answer lists the commands
     private const string UsageRequest = "ds-usage";     // our get_usage request: the plan's limits, without a message
     private const double UsageReask = 60;               // seconds before the limits are asked for again
+    private const string McpStatusRequest = "ds-mcp-status";
+    private const string McpActionRequest = "ds-mcp:"; // + action + ":" + server
+    private const double McpPollGap = 3;                // seconds between MCP status asks while watching
+    private const double McpWatchStart = 60;            // after /mcp or a button: until no server is still connecting
+    private const double McpWatchLogin = 180;           // after a sign-in began: while the browser may still finish it
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskShardling", "Chat");
@@ -59,6 +72,12 @@ internal sealed class ClaudeChat : IDisposable
     private Process? _login;                            // "claude auth login" in a console of its own
     private volatile bool _loginEnded;                  // set on its exit (a pool thread); handled in Pump
     private ChatOpening? _opening;                      // the bubble this chat began with, not yet sent to Claude
+    // MCP servers as the CLI last reported them: name, status, error, transport, and whether it was never
+    // set up (a claude.ai connector the account offers but the user never connected).
+    private readonly List<(string name, string status, string? error, string transport, bool unused)> _mcp = new();
+    private readonly Dictionary<string, string> _mcpPhase = new();   // a button's request under way: where it is
+    private readonly Dictionary<string, string> _mcpNote = new();    // why the last one failed
+    private double _mcpAskedAt = double.NegativeInfinity, _mcpWatchUntil, _mcpWatchWanted;
 
     public List<ChatEntry> Entries { get; } = new();
     public string? SessionId { get; private set; }
@@ -131,6 +150,16 @@ internal sealed class ClaudeChat : IDisposable
             // Print mode has no /login (it is the terminal's interactive sign-in): run the CLI's own instead.
             Add(ChatKind.User, text);
             Login();
+            return;
+        }
+        if (text.Equals("/mcp", StringComparison.OrdinalIgnoreCase))
+        {
+            // Print mode has no /mcp either (it is the terminal's dialog): list them here, with their buttons.
+            Add(ChatKind.User, text);
+            if (_process == null && !Start()) return;
+            Add(ChatKind.Mcp, "").McpRows = McpRows();
+            AskMcp();
+            Watch(McpWatchStart);
             return;
         }
         if (_process == null && !Start()) return;
@@ -226,6 +255,143 @@ internal sealed class ClaudeChat : IDisposable
         });
     }
 
+    /// <summary>
+    /// A button on the /mcp list. "login" starts the server's sign-in: the CLI hands back the page to open,
+    /// either a local one it waits on (and reconnects by itself after) or claude.ai's (after which the user
+    /// asks for the reconnect). "reconnect" retries the connection; "enable" and "disable" turn the server
+    /// on or off (the CLI keeps that for later runs); "signout" drops its stored sign-in.
+    /// </summary>
+    public void Mcp(string server, string action)
+    {
+        if (server.Length == 0 || !McpActions.TryGetValue(action, out var a)) return;
+        if (_mcpPhase.TryGetValue(server, out var now) && now != "web") return;   // one already under way
+        if (_process == null && !Start()) return;
+        _mcpNote.Remove(server);
+        _mcpPhase[server] = a.phase;
+        var request = new JsonObject { ["subtype"] = a.subtype, ["serverName"] = server };
+        if (action is "enable" or "disable") request["enabled"] = action == "enable";
+        Write(new JsonObject
+        {
+            ["type"] = "control_request",
+            ["request_id"] = McpActionRequest + action + ":" + server,
+            ["request"] = request,
+        });
+        Watch(action == "login" ? McpWatchLogin : McpWatchStart);
+        UpdateMcpCards();
+    }
+
+    // Each button: the CLI's request for it, and what its row says until that is answered.
+    private static readonly Dictionary<string, (string subtype, string phase)> McpActions = new()
+    {
+        ["login"] = ("mcp_authenticate", "starting"),
+        ["reconnect"] = ("mcp_reconnect", "reconnecting"),
+        ["enable"] = ("mcp_toggle", "enabling"),
+        ["disable"] = ("mcp_toggle", "disabling"),
+        ["signout"] = ("mcp_clear_auth", "signing out"),
+    };
+
+    private void AskMcp() => Write(new JsonObject
+    {
+        ["type"] = "control_request",
+        ["request_id"] = McpStatusRequest,
+        ["request"] = new JsonObject { ["subtype"] = "mcp_status" },
+    });
+
+    /// <summary>Ask for the servers' state every few seconds for this long (from the next Pump).</summary>
+    private void Watch(double seconds) => _mcpWatchWanted = Math.Max(_mcpWatchWanted, seconds);
+
+    /// <summary>The servers' state arrived: settle what it answers, and redraw the lists.</summary>
+    private void McpStatus(JsonElement servers)
+    {
+        _mcp.Clear();
+        bool pending = false;
+        foreach (var s in servers.EnumerateArray())
+        {
+            if (Str(s, "name") is not { Length: > 0 } name) continue;
+            string status = Str(s, "status") ?? "";
+            bool unused = s.TryGetProperty("neverConnected", out var nc) && nc.ValueKind == JsonValueKind.True;
+            _mcp.Add((name, status, Str(s, "error"), Str(s, "transport") ?? "", unused));
+            if (status == "pending") pending = true;
+            if (status == "connected" && _mcpPhase.TryGetValue(name, out var phase) && phase is "starting" or "browser" or "web")
+                _mcpPhase.Remove(name);                 // the sign-in went through
+        }
+        if (!pending && _mcpPhase.Count == 0) _mcpWatchUntil = 0;   // settled: nothing more to watch for
+        UpdateMcpCards();
+    }
+
+    /// <summary>What a button asked for answered.</summary>
+    private void McpAnswered(string requestId, JsonElement resp)
+    {
+        var parts = requestId.Split(':', 3);
+        if (parts.Length < 3) return;
+        string action = parts[1], server = parts[2];
+        if (!_mcpPhase.ContainsKey(server)) return;    // given up on since
+        var r = resp.TryGetProperty("response", out var inner) ? inner : default;
+        if (Str(resp, "subtype") == "error")
+        {
+            _mcpPhase.Remove(server);
+            string why = Str(resp, "error") ?? "It failed.";
+            _mcpNote[server] = why.Length > 160 ? why[..160] + "…" : why;
+        }
+        else if (action == "login" && Str(r, "authUrl") is { } url)
+        {
+            ChatWindow.OpenExternal(url);
+            bool callback = r.TryGetProperty("callbackExpected", out var cb) && cb.ValueKind == JsonValueKind.True;
+            _mcpPhase[server] = callback ? "browser" : "web";
+        }
+        else _mcpPhase.Remove(server);                  // done (or signed in already)
+        AskMcp();
+        UpdateMcpCards();
+    }
+
+    /// <summary>Rebuild every /mcp list from the latest state.</summary>
+    private void UpdateMcpCards()
+    {
+        foreach (var e in Entries)
+            if (e.Kind == ChatKind.Mcp)
+            {
+                e.McpRows = McpRows();
+                e.Dirty = Changed = true;
+            }
+    }
+
+    private List<ChatMcpRow> McpRows()
+    {
+        var rows = new List<ChatMcpRow>();
+        foreach (var (name, status, error, transport, unused) in _mcp)
+        {
+            if (unused) { rows.Add(new ChatMcpRow(name, "", [], true)); continue; }
+            if (_mcpPhase.TryGetValue(name, out var phase))
+            {
+                rows.Add(phase switch
+                {
+                    "starting" => new ChatMcpRow(name, "Starting sign-in…", [], false),
+                    "browser" => new ChatMcpRow(name, "Finish signing in in the browser", [], false),
+                    "web" => new ChatMcpRow(name, "Connect it on claude.ai, then", [("reconnect", "Reconnect")], false),
+                    "enabling" => new ChatMcpRow(name, "Turning on…", [], false),
+                    "disabling" => new ChatMcpRow(name, "Turning off…", [], false),
+                    "signing out" => new ChatMcpRow(name, "Signing out…", [], false),
+                    _ => new ChatMcpRow(name, "Reconnecting…", [], false),
+                });
+                continue;
+            }
+            string? note = _mcpNote.TryGetValue(name, out var n) ? n : null;
+            // Only a server reached over the network holds a sign-in of its own to drop (claude.ai's are on the site).
+            bool own = transport is "http" or "sse";
+            var off = ("disable", "Turn off");
+            rows.Add(status switch
+            {
+                "connected" => new ChatMcpRow(name, note ?? "Connected", own ? [("signout", "Sign out"), off] : [off], false),
+                "needs-auth" => new ChatMcpRow(name, note ?? "Needs sign-in", [("login", "Sign in"), off], false),
+                "failed" => new ChatMcpRow(name, note ?? (error != null ? $"Failed: {error}" : "Failed"), [("reconnect", "Reconnect"), off], false),
+                "pending" => new ChatMcpRow(name, "Connecting…", [], false),
+                "disabled" => new ChatMcpRow(name, note ?? "Off", [("enable", "Turn on")], false),
+                _ => new ChatMcpRow(name, note ?? status, [], false),
+            });
+        }
+        return rows;
+    }
+
     /// <summary>Forget this conversation: the next message starts a new session.</summary>
     public void NewChat() => Reset(null);
 
@@ -289,7 +455,27 @@ internal sealed class ClaudeChat : IDisposable
             try { Handle(item.line); }
             catch (Exception e) when (e is JsonException or InvalidOperationException) { }
         }
-        if (Busy || Waiting || double.IsPositiveInfinity(_quietSince)) _quietSince = t;   // infinity: just started
+        if (_mcpWatchWanted > 0)
+        {
+            _mcpWatchUntil = Math.Max(_mcpWatchUntil, t + _mcpWatchWanted);
+            _mcpWatchWanted = 0;
+        }
+        if (_mcpWatchUntil > 0)
+        {
+            if (_process == null || t >= _mcpWatchUntil)
+            {
+                // Long enough: a sign-in not finished by now is given up, so its button comes back.
+                _mcpWatchUntil = 0;
+                if (_mcpPhase.Count > 0) { _mcpPhase.Clear(); UpdateMcpCards(); }
+            }
+            else if (t - _mcpAskedAt >= McpPollGap)
+            {
+                _mcpAskedAt = t;
+                AskMcp();
+            }
+        }
+        // Infinity: just started. A sign-in under way needs the CLI (it waits on the browser's answer).
+        if (Busy || Waiting || _mcpPhase.Count > 0 || double.IsPositiveInfinity(_quietSince)) _quietSince = t;
         else if (_process != null && t - _quietSince > IdleQuit) Stop();
     }
 
@@ -417,6 +603,11 @@ internal sealed class ClaudeChat : IDisposable
         _turns = 0;
         _streaming = null;
         CancelWaiting();
+        if (_process == null && _mcpPhase.Count > 0)   // the CLI is gone: so is any sign-in it was waiting on
+        {
+            _mcpPhase.Clear();
+            UpdateMcpCards();
+        }
         Changed = true;
     }
 
@@ -536,6 +727,8 @@ internal sealed class ClaudeChat : IDisposable
                             Commands.Add((name, Str(c, "description") ?? "", Str(c, "argumentHint") ?? ""));
                     if (!Commands.Exists(c => c.name == "login"))  // print mode leaves it out; Send runs it
                         Commands.Add(("login", "Sign in to your Anthropic account (in a window of its own)", ""));
+                    if (!Commands.Exists(c => c.name == "mcp"))    // the same
+                        Commands.Add(("mcp", "Show the MCP servers, and sign in to those that need it", ""));
                     CommandsChanged = true;
                 }
                 break;
@@ -547,6 +740,17 @@ internal sealed class ClaudeChat : IDisposable
                     Limits = ChatLimits.FromUsage(limits, Limits);
                     UsageChanged = true;
                 }
+                break;
+
+            case "control_response" when e.TryGetProperty("response", out var resp) && Str(resp, "request_id") == McpStatusRequest:
+                if (resp.TryGetProperty("response", out var status) && status.ValueKind == JsonValueKind.Object &&
+                    status.TryGetProperty("mcpServers", out var servers) && servers.ValueKind == JsonValueKind.Array)
+                    McpStatus(servers);
+                break;
+
+            case "control_response" when e.TryGetProperty("response", out var resp) &&
+                                         Str(resp, "request_id") is { } mcpId && mcpId.StartsWith(McpActionRequest, StringComparison.Ordinal):
+                McpAnswered(mcpId, resp);
                 break;
 
             case "prompt_suggestion":
