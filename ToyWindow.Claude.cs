@@ -208,7 +208,9 @@ internal sealed partial class ToyWindow
                 // Woken by its background agents finishing, not by a prompt: the turn they kept open is over
                 // once none is left. However short this last stretch, the whole wait wasn't.
                 else if (_awaitingAgents.Contains(session)) announce = running == 0;
-                else break;
+                // Began before this copy was running (restarted mid-turn, say): how long it took is unknown,
+                // so it is announced, short or not.
+                else announce = true;
                 if (running > 0) _awaitingAgents.Add(session);
                 else _awaitingAgents.Remove(session);
                 if (announce && !ClaudeOnScreen(project, t))
