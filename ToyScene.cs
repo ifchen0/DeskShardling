@@ -98,9 +98,10 @@ public sealed partial class ToyScene
     }
     private Playfield? _field, _homeField;
 
-    /// <summary>Keep to the monitor it is on; only dragging, throwing or summoning it takes it to another.</summary>
+    /// <summary>Keep to the monitor it is on; only dragging or summoning it takes it to another (a throw stays on the monitor it was let go on).</summary>
     public bool StayOnScreen;
-    private bool _userMove;           // dragged or summoned and not yet at rest: may cross monitors
+    private bool _userMove;           // being dragged, or summoned and not yet at rest: may cross monitors
+    private bool _wasDragging;
     public Vector2 P;                 // body center on screen
     public Vector2 Vel;
     public Quaternion Q = RestQ;                        // starts in the resting pose, eye face toward the viewer
@@ -820,12 +821,16 @@ public sealed partial class ToyScene
 
     /// <summary>Whole, untouched and at rest (not popping in or out).</summary>
     /// <summary>
-    /// Follow the user's moves for <see cref="StayOnScreen"/>: a drag or a summon frees it, and once it comes to rest
-    /// the monitor it is on becomes its home.
+    /// Follow the user's moves for <see cref="StayOnScreen"/>: a drag or a summon frees it. A drag ends at the
+    /// release, so a throw stays on the monitor it was let go on; a summon ends once it comes to rest. Either way
+    /// the monitor it is on then becomes its home.
     /// </summary>
     private void UpdateHome()
     {
+        bool released = _wasDragging && !Dragging;
+        _wasDragging = Dragging;
         if (Dragging) _userMove = true;
+        else if (released) { _userMove = false; _homeField = null; }
         else if (_userMove && Calm && _roamTarget == null) { _userMove = false; _homeField = null; }
         if (_userMove || _homeField != null || _field == null) return;
         _homeField = _field.Areas.Count == 1 ? _field : new Playfield(new[] { _field.Areas[_field.AreaFor(P)] });

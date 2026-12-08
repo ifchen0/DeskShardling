@@ -66,7 +66,7 @@ public sealed class Settings
     /// <summary>Draw the liquid fully opaque instead of see-through.</summary>
     public bool OpaqueWater { get; set; }
 
-    /// <summary>Keep to the monitor it is on; dragging or throwing it still moves it to another.</summary>
+    /// <summary>Keep to the monitor it is on; only dragging or summoning it moves it to another (a throw stays on the monitor it was let go on).</summary>
     public bool StayOnScreen { get; set; }
 
     /// <summary>The colour in <paramref name="s"/> if it is "#RRGGBB", else null.</summary>
