@@ -8,7 +8,10 @@ internal static class ChatTranscript
 {
     private static string ProjectsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
 
-    /// <summary>The chat folder's sessions, newest first, titled by their first message.</summary>
+    // Titles Claude Code gave sessions, by session id: they don't change, so each transcript is searched once.
+    private static readonly Dictionary<string, string> Titles = new();
+
+    /// <summary>The chat folder's sessions, newest first, titled as Claude Code titled them (else by their first message).</summary>
     public static List<(string id, string title, DateTime when)> List(string folder, int max = 60)
     {
         var result = new List<(string, string, DateTime)>();
@@ -18,34 +21,66 @@ internal static class ChatTranscript
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return result; }
         foreach (var f in files.OrderByDescending(f => f.LastWriteTime).Take(max))
         {
-            string? title = FirstMessage(f.FullName);
-            if (title != null) result.Add((Path.GetFileNameWithoutExtension(f.Name), title, f.LastWriteTime));
+            string id = Path.GetFileNameWithoutExtension(f.Name);
+            string? title;
+            lock (Titles) Titles.TryGetValue(id, out title);
+            title ??= Title(f.FullName, id);
+            if (title != null) result.Add((id, title, f.LastWriteTime));
         }
         return result;
     }
 
-    /// <summary>The first thing the user typed in a transcript, on one line; null if there is none (nothing was said).</summary>
-    private static string? FirstMessage(string file)
+    /// <summary>
+    /// A transcript's title: the one the user gave it, else the one Claude Code wrote after the first turn
+    /// (both are lines of their own, written again each turn), else the first thing the user typed, on one
+    /// line. Null if nothing was said.
+    /// </summary>
+    private static string? Title(string file, string id)
     {
+        string? first = null, ai = null, custom = null;
         try
         {
             using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
             string? line;
-            for (int n = 0; n < 400 && (line = reader.ReadLine()) != null; n++)
+            for (int n = 0; n < 400 && custom == null && (line = reader.ReadLine()) != null; n++)
             {
-                if (!line.Contains("\"type\":\"user\"")) continue;
-                foreach (var (kind, text) in Parse(line))
-                    if (kind is ChatKind.User or ChatKind.Opening)
-                    {
-                        // A chat begun from a bubble is known by the bubble's line rather than the reply to it.
-                        var first = kind == ChatKind.Opening && ChatOpening.TryParse(text, out var o, out _) ? o.Said : text;
-                        var one = first.ReplaceLineEndings(" ").Trim();
-                        return one.Length > 80 ? one[..79] + "…" : one;
-                    }
+                if (line.Contains("\"type\":\"custom-title\"")) custom = TitleIn(line, "customTitle");
+                else if (ai == null && line.Contains("\"type\":\"ai-title\"")) ai = TitleIn(line, "aiTitle");
+                else if (first == null && line.Contains("\"type\":\"user\""))
+                    foreach (var (kind, text) in Parse(line))
+                        if (kind is ChatKind.User or ChatKind.Opening)
+                        {
+                            // A chat begun from a bubble is known by the bubble's line rather than the reply to it.
+                            first = kind == ChatKind.Opening && ChatOpening.TryParse(text, out var o, out _) ? o.Said : text;
+                            break;
+                        }
+                if (ai != null && first != null) break;  // enough: a title given later (renamed elsewhere) is missed
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return null;
+        if ((custom ?? ai) is { } given)
+        {
+            lock (Titles) Titles[id] = OneLine(given);
+            return OneLine(given);
+        }
+        return first == null ? null : OneLine(first);
+    }
+
+    private static string OneLine(string text)
+    {
+        var one = text.ReplaceLineEndings(" ").Trim();
+        return one.Length > 80 ? one[..79] + "…" : one;
+    }
+
+    private static string? TitleIn(string line, string name)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            return doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String &&
+                   v.GetString() is { Length: > 0 } s ? s : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>Move a session's transcript (and its subagents' folder) to the Recycle Bin, without asking.</summary>
