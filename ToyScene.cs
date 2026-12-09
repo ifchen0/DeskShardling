@@ -199,7 +199,7 @@ public sealed partial class ToyScene
     /// <summary>Claude has work running out of sight (agents, background commands, a main turn in a hidden window): swirl the liquid.</summary>
     public bool Stirring { get; set; }
 
-    // Hooks for the offline stir test (StirTest, --stir-test).
+    // Hooks for the offline scene tests (SceneTests: --stir-test, --bounce-test, --crack-test).
     internal bool HideEyes { get; set; }
     internal bool NoAutoActs { get; set; }
     internal Vector2 ShownCentre => DisplayP;
@@ -336,7 +336,7 @@ public sealed partial class ToyScene
     private const float SloshDamping = 3f;
     private const float SloshKick = 0.003f;             // tilt rate per DIP/s of velocity change
     private const float SloshDrag = 6f;                 // tilt force per rad/s of spin
-    private const float MaxTilt = 0.9f;
+    internal const float MaxTilt = 0.9f;
     public static readonly Rgb DefaultWater = new(60, 150, 255);
     /// <summary>The liquid's colour (and its drops'): the default blue, the Windows accent or the user's pick.</summary>
     public Rgb WaterColor { get; set; } = DefaultWater;
@@ -2545,8 +2545,8 @@ public sealed partial class ToyScene
         if (Field == null) return;
         var (p, nx, ny) = Field.Confine(P, BodyRadius);
         P = p;
-        if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); CrackAt(new Vector2(-nx, 0), MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
-        if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); CrackAt(new Vector2(0, -ny), MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
+        if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); HitGlass(new Vector2(-nx, 0), MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
+        if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); HitGlass(new Vector2(0, -ny), MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
     }
 
     private void Bounce(ref float normalV, float tangentV, float restitution)

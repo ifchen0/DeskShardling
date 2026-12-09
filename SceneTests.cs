@@ -13,7 +13,7 @@ namespace DeskShardling;
 /// Writes one contact sheet per act (top row off, bottom row on, time left to right) and a summary.
 /// Run with <c>--stir-test &lt;dir&gt;</c>.
 /// </summary>
-internal static class StirTest
+internal static class SceneTests
 {
     private const double Dt = 1 / 60.0;
     private const double WarmUp = 3;                 // seconds of swirl before the act, to reach full strength
@@ -21,7 +21,6 @@ internal static class StirTest
     private const double MaxRun = 12;
     private const int Columns = 10, Cell = 200;
     private const float Scale = 3;                   // pixels per DIP
-    private const float MaxTilt = 0.9f;              // ToyScene.MaxTilt
     private const int Seed = 1234;
 
     public static void Run(string dir)
@@ -42,7 +41,7 @@ internal static class StirTest
                 diffSq += (on.Tilts[i] - off.Tilts[i]).LengthSquared();
                 float len = on.Tilts[i].Length();
                 maxOn = Math.Max(maxOn, len);
-                if (len >= MaxTilt * 0.999f) clamped++;
+                if (len >= ToyScene.MaxTilt * 0.999f) clamped++;
             }
             double offRms = Math.Sqrt(offSq / n), diffRms = Math.Sqrt(diffSq / n);
             double share = diffRms / Math.Max(1e-6, Math.Sqrt(offRms * offRms + diffRms * diffRms));

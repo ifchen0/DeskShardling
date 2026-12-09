@@ -130,7 +130,7 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Chip and crack the glass for a hit toward <paramref name="into"/> (world, pointing at the wall).</summary>
-    private void CrackAt(Vector2 into, float speed)
+    private void HitGlass(Vector2 into, float speed)
     {
         if (State != ToyState.Intact) return;
         float h = Edge / 2;

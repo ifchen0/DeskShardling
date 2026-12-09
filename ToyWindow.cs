@@ -20,17 +20,17 @@ internal static class Program
         // Asset generation: render the icon and exit without showing the toy.
         if (args.Length >= 2 && args[0] == "--stir-test")
         {
-            StirTest.Run(args[1]);
+            SceneTests.Run(args[1]);
             return 0;
         }
         if (args.Length >= 2 && args[0] == "--bounce-test")
         {
-            StirTest.RunBounce(args[1]);
+            SceneTests.RunBounce(args[1]);
             return 0;
         }
         if (args.Length >= 2 && args[0] == "--crack-test")
         {
-            StirTest.RunCracks(args[1]);
+            SceneTests.RunCracks(args[1]);
             return 0;
         }
         if (args.Length >= 1 && args[0] == "--export-icon")
