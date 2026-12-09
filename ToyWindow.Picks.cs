@@ -3,9 +3,9 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Claude's remarks on the notes (<see cref="ClaudePicks"/>): lines of the toy's own about lines from the
-/// notes. Offered only with Claude Code's CLI installed, and only while the notes are quoted (that is
-/// the user's leave to send them).
+/// Claude's remarks (<see cref="ClaudePicks"/>): lines of the toy's own about lines from the notes and
+/// about the last few days in the user's Claude Code transcripts. Offered only with Claude Code's CLI
+/// installed; the notes go along only while they are quoted (that is the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
 /// background once the last one is said, so Say something rarely finds it empty. When the user comes
@@ -42,7 +42,8 @@ internal sealed partial class ToyWindow
     /// <summary>The notes are quoted: they may go to Claude.</summary>
     private bool PicksUseNotes => NotesQuoted;
 
-    private bool PicksEnabled => _settings.ClaudePicks && PicksPossible && PicksUseNotes;
+    /// <summary>On, with the CLI there. The notes take part only while they are quoted; the transcripts always.</summary>
+    private bool PicksEnabled => _settings.ClaudePicks && PicksPossible;
 
     /// <summary>About once a second, from <see cref="QuotesTick"/>.</summary>
     private void PicksTick(double t)
@@ -84,7 +85,7 @@ internal sealed partial class ToyWindow
     /// <summary>Which notes the picks may quote: none while quotes from the notes are off.</summary>
     private void SyncPicksNotes() => _picks.NotesFolder = PicksUseNotes ? _settings.NotesFolder : null;
 
-    private void AskPicks() => _picks.Ask(PickCandidates(_quotes));
+    private void AskPicks() => _picks.Ask(PicksUseNotes ? PickCandidates(_quotes) : new());
 
     /// <summary>
     /// The sample a request picks from. Lines under 30 wide (15 CJK characters: mostly a bare acronym and its
@@ -125,11 +126,11 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>Last in the talking group of Settings; grayed without Claude Code's CLI or while the notes aren't quoted.</summary>
+    /// <summary>Last in the talking group of Settings; grayed without Claude Code's CLI.</summary>
     private void AddPicksItems(IntPtr menu)
     {
-        uint state = (!PicksPossible || !PicksUseNotes ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);
-        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "    Let Claude comment on them");
+        uint state = (!PicksPossible ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);
+        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Let Claude comment on my notes and recent work");
     }
 
     private bool OnPicksMenu(int cmd)
