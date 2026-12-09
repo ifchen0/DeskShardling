@@ -148,21 +148,70 @@ internal static class StirTest
         }
     }
 
-    private static void WriteSheet(string path, List<byte[]> top, List<byte[]> bottom)
+    private static void WriteSheet(string path, params List<byte[]>[] rows)
     {
-        int w = Cell * Columns, h = Cell * 2 + 4;
+        int w = Cell * Columns, h = (Cell + 4) * rows.Length - 4;
         var px = new byte[w * h * 4];
-        for (int i = 3; i < px.Length; i += 4) px[i] = 255;   // opaque black divider by default
+        for (int i = 3; i < px.Length; i += 4) px[i] = 255;   // opaque black dividers by default
         void Blit(byte[] src, int col, int y0)
         {
             for (int y = 0; y < Cell; y++)
                 Buffer.BlockCopy(src, y * Cell * 4, px, ((y0 + y) * w + col * Cell) * 4, Cell * 4);
         }
-        for (int i = 0; i < Columns; i++)
-        {
-            Blit(top[i], i, 0);
-            Blit(bottom[i], i, Cell + 4);
-        }
+        for (int r = 0; r < rows.Length; r++)
+            for (int i = 0; i < Columns; i++) Blit(rows[r][i], i, r * (Cell + 4));
         File.WriteAllBytes(path, IconExport.EncodePng(w, h, px));
+    }
+
+    // ---------------------------------------------------------------- bounce test
+
+    private static readonly float[] ThrowSpeeds = { 500, 1200, 2200 };   // below the shatter speed (2600)
+    private const double BounceRun = 1.2;            // seconds recorded from the throw
+    private const float WallGap = 40;                // DIPs between the cube's surface and the wall at the throw
+
+    /// <summary>
+    /// Throws the cube into a side wall and into the floor at a few speeds, one sheet per direction
+    /// (a row per speed, slowest on top), and writes bounce.csv with the surface tilt it got.
+    /// Run with <c>--bounce-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunBounce(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var lines = new List<string> { "direction,speed,peak_tilt,peak_tilt_x,peak_tilt_y,peak_at" };
+        foreach (var (name, along) in new[] { ("wall", Vector2.UnitX), ("floor", Vector2.UnitY) })
+        {
+            var rows = new List<List<byte[]>>();
+            foreach (float speed in ThrowSpeeds)
+            {
+                var scene = NewScene(stir: false);
+                float reach = (along.X != 0 ? 800 : 600) - scene.BodyRadius - WallGap;
+                scene.P = along.X != 0 ? new Vector2(reach, 300) : new Vector2(400, reach);
+                for (double t = 0; t < 0.5; t += Dt) scene.Step(Dt);   // settle shard poses
+                scene.Reseed(Seed + 1);
+                scene.Vel = along * speed;
+
+                using var cam = new Camera();
+                var frames = new List<byte[]>();
+                double time = 0, peakAt = 0;
+                Vector2 peak = default, peakX = default, peakY = default;
+                int next = 0;
+                while (time < BounceRun - 1e-9)
+                {
+                    if (next < Columns && time >= BounceRun * next / (Columns - 1) - 1e-9) { frames.Add(cam.Shoot(scene)); next++; }
+                    scene.Step(Dt);
+                    time += Dt;
+                    var tilt = scene.Tilt;
+                    if (tilt.Length() > peak.Length()) { peak = tilt; peakAt = time; }
+                    if (MathF.Abs(tilt.X) > MathF.Abs(peakX.X)) peakX = tilt;
+                    if (MathF.Abs(tilt.Y) > MathF.Abs(peakY.Y)) peakY = tilt;
+                }
+                while (frames.Count < Columns) frames.Add(cam.Shoot(scene));
+                rows.Add(frames);
+                lines.Add(FormattableString.Invariant(
+                    $"{name},{speed},{peak.Length():0.000},{peakX.X:0.000},{peakY.Y:0.000},{peakAt:0.00}"));
+            }
+            WriteSheet(Path.Combine(dir, $"bounce_{name}.png"), rows.ToArray());
+        }
+        File.WriteAllLines(Path.Combine(dir, "bounce.csv"), lines);
     }
 }
