@@ -87,10 +87,10 @@ internal static partial class TranscriptEvents
                         string type = Str(c, "type");
                         if (type == "tool_use" && Str(c, "name").StartsWith(M365, StringComparison.Ordinal)) ids.Add(Str(c, "id"));
                         else if (type == "tool_result" && ids.Remove(Str(c, "tool_use_id")) && !Bool(c, "is_error"))
-                            ReadResult(c, since, m365);
+                            ReadResult(c, since, file, m365);
                     }
                 if (user && at >= since && Prompt(root, content) is { } text)
-                    prompts.TryAdd(text, new Quote(text, Project(root), at));
+                    prompts.TryAdd(text, new Quote(text, Project(root), at, Transcript: file));
             }
             catch (JsonException) { }
         }
@@ -133,7 +133,7 @@ internal static partial class TranscriptEvents
     /// The objects in one result of the connector (it returns them one after another, not as one array):
     /// a Teams message, a mail or a meeting each, by its time, sender and text.
     /// </summary>
-    private static void ReadResult(JsonElement block, DateTime since, Dictionary<string, Quote> m365)
+    private static void ReadResult(JsonElement block, DateTime since, string file, Dictionary<string, Quote> m365)
     {
         string text = block.TryGetProperty("content", out var cc) ? cc.ValueKind switch
         {
@@ -154,7 +154,7 @@ internal static partial class TranscriptEvents
             pos += (int)reader.BytesConsumed;
             using (doc)
                 if (Item(doc.RootElement) is { } item && item.at >= since)
-                    m365.TryAdd(item.key, new Quote(item.text, item.kind, item.at));
+                    m365.TryAdd(item.key, new Quote(item.text, item.kind, item.at, Transcript: file));
         }
     }
 

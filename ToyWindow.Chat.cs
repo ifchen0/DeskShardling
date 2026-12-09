@@ -252,7 +252,7 @@ internal sealed partial class ToyWindow
             OpenChat(newTopic: true);
             // A happening has no note: what it was (the caption without "Claude · ") and when.
             string? from = q.Note == null ? $"{q.Source.Replace("Claude · ", "")} · {q.Edited:MM-dd HH:mm}" : null;
-            _chat!.Begin(new ChatOpening(q.Text, q.Key, q.Note, from));
+            _chat!.Begin(new ChatOpening(q.Text, q.Key, q.Note, from, q.Note == null ? q.Transcript : null));
         }
         DismissBubble(t);
     }
