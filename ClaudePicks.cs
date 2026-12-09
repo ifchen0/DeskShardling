@@ -18,7 +18,8 @@ namespace DeskShardling;
 /// comes back to the computer, when the stock runs out), in the background, isolated from the user's own
 /// Claude Code setup: its own working folder whose settings are the only ones loaded (so none of the
 /// user's hooks, and no CLAUDE.md), no tools, no MCP servers, no saved session. Nothing but the notes
-/// sample goes out, and nothing comes back but the remarks.
+/// sample and a sample of the last few days' happenings from the user's own transcripts
+/// (<see cref="TranscriptEvents"/>) goes out, and nothing comes back but the remarks.
 /// </summary>
 internal sealed class ClaudePicks
 {
@@ -164,11 +165,14 @@ internal sealed class ClaudePicks
 
             var history = LoadHistory();
             var saidKeys = history.Said.Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            // Quotes said lately sit out for a while.
+            // Quotes said lately sit out for a while, and so do happenings already remarked on.
             candidates = candidates.Where(c => !saidKeys.Contains(c.q.Text)).ToList();
+            var events = TranscriptEvents.Sample(now).Where(q => !saidKeys.Contains(q.Text)).ToList();
+            int notes = candidates.Count;
+            candidates = candidates.Concat(events.Select(q => (q, true))).ToList();
             if (candidates.Count == 0) return Fail("no quotes to pick from");
 
-            string prompt = Prompt(candidates, history.Said, now);
+            string prompt = Prompt(candidates, notes, history.Said, now);
             var (output, error) = Invoke(prompt);
             List<Quote>? picks = null;
             List<string> forms = new();
@@ -196,12 +200,17 @@ internal sealed class ClaudePicks
     /// without knowing the jargon. It sees nothing about the owner: remarks leaning on a portrait kept
     /// coming back to the same few facts.
     /// </summary>
-    private static string Prompt(IReadOnlyList<(Quote q, bool recent)> candidates, List<Said> said, DateTime now)
+    private static string Prompt(IReadOnlyList<(Quote q, bool recent)> candidates, int notes, List<Said> said, DateTime now)
     {
+        bool events = candidates.Count > notes;
         var sb = new StringBuilder();
-        sb.AppendLine("Below are lines from the owner's own notes. A tiny glass-cube desktop toy now and then says one short line of its " +
-                      "own about one of them in a speech bubble, glanced at in passing. The note line is not shown, only its file " +
-                      "name above the bubble. Many light, varied remarks beat a few polished ones; what wears it out is sameness.");
+        sb.AppendLine("Below are lines from the owner's own notes" +
+                      (events ? ", then things that happened to the owner in the last few days: Teams messages, mail and meetings " +
+                                "they read, and what they asked Claude Code to do" : "") +
+                      ". A tiny glass-cube desktop toy now and then says one short line of its own about one of them in a speech " +
+                      "bubble, glanced at in passing. The line itself is not shown, only where it came from (a note's file name, " +
+                      "Teams, Outlook, a project) above the bubble. Many light, varied remarks beat a few polished ones; what " +
+                      "wears it out is sameness.");
         sb.AppendLine();
         sb.AppendLine($"Choose {MaxPicks} lines (fewer only if few lines leave anything to say) and write one remark on each, in one of " +
                       $"these forms, at most {MaxPerForm} of any one, picking for each line a form that suits it:");
@@ -238,8 +247,13 @@ internal sealed class ClaudePicks
         sb.AppendLine("- Quote a short piece in quotation marks (「」 in Chinese or Japanese) only when its exact wording is the point, " +
                       "in at most a third of the remarks, copied exactly and left in its language. Whatever else is said about the " +
                       "line must be true to it. A remark that only restates the line, with nothing of its own, is weak.");
-        sb.AppendLine("- You know nothing about the owner: don't guess at their life or mood, and don't tease how they wrote their " +
-                      "notes more than once. Lines marked \"recent\" come from notes edited in the last two weeks: favour them a little.");
+        sb.AppendLine("- Beyond these lines you know nothing about the owner: don't guess at their life or mood, and don't tease how " +
+                      "they wrote their notes more than once. Lines marked \"recent\" come from notes edited in the last two weeks: " +
+                      "favour them a little.");
+        if (events)
+            sb.AppendLine("- Happenings are what is going on now: take about a third of the remarks from them when they leave something " +
+                          "to say, skipping the routine ones (a bare \"ok\", a meeting notice). Remark on the matter, as of today or " +
+                          "yesterday as the time shows; never name the sender or anyone else in it.");
         sb.AppendLine("- No emoji, no greetings; never mention being an AI. Others may see the screen: name no person, company or " +
                       "customer the line doesn't already name, and never make a named person the butt of a joke or a mock headline.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();
@@ -248,10 +262,20 @@ internal sealed class ClaudePicks
         sb.AppendLine("Reply with JSON only: [{\"n\": <line number>, \"form\": \"<form name>\", \"say\": \"<remark>\"}]");
         sb.AppendLine();
         sb.AppendLine("Lines:");
-        for (int i = 0; i < candidates.Count; i++)
+        for (int i = 0; i < notes; i++)
         {
             var (q, recent) = candidates[i];
             sb.AppendLine($"{i + 1}. {(recent ? "[recent] " : "")}({q.Source}) {q.Text.Replace('\n', ' ')}");
+        }
+        if (events)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"Happenings (now: {now:ddd MM-dd HH:mm}):");
+            for (int i = notes; i < candidates.Count; i++)
+            {
+                var q = candidates[i].q;
+                sb.AppendLine($"{i + 1}. [{q.Edited:ddd MM-dd HH:mm}] ({q.Source}) {q.Text.Replace('\n', ' ')}");
+            }
         }
         if (lately.Count > 0)
         {

@@ -50,6 +50,12 @@ internal static class Program
             File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
             return 0;
         }
+        // Check what the transcripts yield: a sample of the last few days' happenings, written to a text file.
+        if (args.Length >= 2 && args[0] == "--dump-events")
+        {
+            File.WriteAllLines(args[1], TranscriptEvents.Sample(DateTime.Now).Select(q => $"{q.Edited:MM-dd HH:mm} [{q.Source}] {q.Text}"));
+            return 0;
+        }
         // Try Claude's remarks on the notes folder from the settings, without the toy: results to a text file.
         if (args.Length >= 2 && args[0] == "--ask-picks")
         {

@@ -298,7 +298,7 @@ public sealed partial class NoteQuotes
         return letters >= 4 && letters >= 2 * other;
     }
 
-    private static int Width(string s)
+    internal static int Width(string s)
     {
         int w = 0;
         foreach (char c in s) w += c >= 0x1100 && (c <= 0x115F || c >= 0x2E80) ? 2 : 1;
