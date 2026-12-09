@@ -313,7 +313,7 @@ internal sealed class ClaudePicks
             {
                 if (picks.Count == MaxPicks) break;
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                string say = Str(item, "say", 120);
+                string say = Str(item, "say", 200);
                 if (Language.Traditional) say = Traditional(say);
                 if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
                     continue;
@@ -336,13 +336,15 @@ internal sealed class ClaudePicks
     /// <summary>
     /// The language the remarks are written in: Windows' display language, not the notes', which are often
     /// mixed (an English term explained in Chinese) and would mix the remarks too. Traditional for
-    /// Taiwan, Hong Kong and Macau; the length is one bubble line either way.
+    /// Taiwan, Hong Kong and Macau. Either cap allows about two bubble lines: at 25 CJK characters the model
+    /// ran past the cap in most remarks and all but dropped the forms that need room (poem, advice), so
+    /// both caps were raised by the same factor.
     /// </summary>
     private static readonly (string Name, string Length, bool Traditional) Language = PickLanguage(CultureInfo.CurrentUICulture);
 
     private static (string, string, bool) PickLanguage(CultureInfo ui)
     {
-        const string cjkLength = "25 characters, with full-width punctuation";
+        const string cjkLength = "40 characters, with full-width punctuation";
         var lang = ui.IsNeutralCulture || ui.Parent == CultureInfo.InvariantCulture ? ui : ui.Parent;
         string name = lang == CultureInfo.InvariantCulture ? "English" : lang.EnglishName;
         switch (ui.TwoLetterISOLanguageName)
@@ -357,7 +359,7 @@ internal sealed class ClaudePicks
             case "ko":
                 return (name, cjkLength, false);
             default:
-                return (name, "60 characters", false);
+                return (name, "100 characters", false);
         }
     }
 
