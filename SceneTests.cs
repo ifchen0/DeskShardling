@@ -165,6 +165,72 @@ internal static class SceneTests
         File.WriteAllBytes(path, IconExport.EncodePng(w, h, px));
     }
 
+    // ---------------------------------------------------------------- drag test
+
+    private const double DragRun = 3;                // seconds held
+    private static readonly (string Name, Func<double, Vector2> Path)[] DragPaths =
+    {
+        ("hold", t => Vector2.Zero),                                           // grabbed, kept still
+        ("slow", t => new Vector2((float)(t * 150), 0)),                       // dragged steadily, 150 DIP/s
+        ("shake", t => new Vector2(60 * MathF.Sin((float)(t * MathF.Tau * 1.5)), 0)),   // waved side to side
+    };
+
+    /// <summary>
+    /// Holds the cube along each drag path from the same state and seed, swirl off (top row) and on
+    /// (bottom row); one sheet per path and drag.csv. Run with <c>--drag-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunDrag(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var lines = new List<string> { "path,off_rms,swirl_rms,swirl_share,max_tilt_on,clamped_frames" };
+        foreach (var (name, path) in DragPaths)
+        {
+            var off = Drag(path, stir: false);
+            var on = Drag(path, stir: true);
+            int n = Math.Min(off.Tilts.Count, on.Tilts.Count);
+            double curSq = 0, diffSq = 0, maxOn = 0;
+            int clamped = 0;
+            for (int i = 0; i < n; i++)
+            {
+                curSq += off.Tilts[i].LengthSquared();
+                diffSq += (on.Tilts[i] - off.Tilts[i]).LengthSquared();
+                float len = on.Tilts[i].Length();
+                maxOn = Math.Max(maxOn, len);
+                if (len >= ToyScene.MaxTilt * 0.999f) clamped++;
+            }
+            double curRms = Math.Sqrt(curSq / n), diffRms = Math.Sqrt(diffSq / n);
+            double share = diffRms / Math.Max(1e-6, Math.Sqrt(curRms * curRms + diffRms * diffRms));
+            lines.Add(FormattableString.Invariant($"{name},{curRms:0.000},{diffRms:0.000},{share:0.00},{maxOn:0.000},{clamped}"));
+            WriteSheet(Path.Combine(dir, $"drag_{name}.png"), off.Frames, on.Frames);
+        }
+        File.WriteAllLines(Path.Combine(dir, "drag.csv"), lines);
+    }
+
+    private static Result Drag(Func<double, Vector2> path, bool stir)
+    {
+        var scene = NewScene(stir);
+        for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);   // swirling at full strength before the grab
+        scene.Reseed(Seed + 1);
+        var grab = scene.P;
+        scene.Dragging = true;
+
+        var tilts = new List<Vector2>();
+        var frames = new List<byte[]>();
+        using var cam = new Camera();
+        double time = 0;
+        int next = 0;
+        while (time < DragRun - 1e-9)
+        {
+            if (next < Columns && time >= DragRun * next / (Columns - 1) - 1e-9) { frames.Add(cam.Shoot(scene)); next++; }
+            scene.DragTarget = grab + path(time);
+            scene.Step(Dt);
+            time += Dt;
+            tilts.Add(scene.Tilt);
+        }
+        while (frames.Count < Columns) frames.Add(cam.Shoot(scene));
+        return new Result(DragRun, tilts, frames);
+    }
+
     // ---------------------------------------------------------------- crack test
 
     private static readonly float[] CrackSpeeds = { 800, 1500, 2400 };

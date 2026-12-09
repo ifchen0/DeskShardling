@@ -2389,13 +2389,15 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// The swirl's push for this frame, easing in over <see cref="StirRampUp"/>; when it stops the swirl
-    /// settles by itself. Only while whole, untouched and awake (nobody watches a dozing toy, nor one
-    /// nodding off in the Doze act); during other idle acts and wanders it adds to the liquid's own motion.
+    /// settles by itself. Only while whole, at rest or held, and awake (nobody watches a dozing toy, nor
+    /// one nodding off in the Doze act); during idle acts, wanders and drags it adds to the liquid's own
+    /// motion. Not while flying free after a throw or a knock.
     /// </summary>
     private void UpdateStir(float dt)
     {
         _stirPush = Vector2.Zero;
-        if (!(Stirring && Calm && !Dozing && _act != IdleAct.Doze))
+        bool held = Dragging && State == ToyState.Intact;
+        if (!(Stirring && (Calm || held) && !Dozing && _act != IdleAct.Doze))
         {
             _stirTime = 0;
             return;

@@ -28,6 +28,11 @@ internal static class Program
             SceneTests.RunBounce(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--drag-test")
+        {
+            SceneTests.RunDrag(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--crack-test")
         {
             SceneTests.RunCracks(args[1]);

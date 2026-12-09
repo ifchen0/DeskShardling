@@ -103,7 +103,7 @@ the machine. The hooks are async, so Claude never waits on them; each run takes 
 What it shows:
 
 - Background work (agents, commands run in the background): the liquid swirls like a blender's, the
-  cube itself still, and keeps swirling through idle tricks and wanders (not while dozing), until the work is done (known for sure when the session's turn ends). A main
+  cube itself still, and keeps swirling through idle tricks, wanders and drags (not while dozing), until the work is done (known for sure when the session's turn ends). A main
   turn swirls it too while that session's window is out of view (see below), until the turn ends; a
   turn cut short sends no end, so one quiet for 10 minutes is taken as over.
 - Background agents (subagents): every step (*Reading Settings.cs*, *Searching for "ShowQuote"*, a
