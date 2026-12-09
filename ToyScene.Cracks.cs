@@ -6,8 +6,8 @@ namespace DeskShardling;
 /// Cracks: a hard hit against a screen edge cracks the glass where it struck. Lines run out from the
 /// contact point across the face that took the blow, more and longer the harder the hit; they ride
 /// on the face as the cube turns, stay a while, then fade as the glass heals. Breaking clears them.
-/// Held cracks need no repaint: only their fade does, at the slow in-place rate. The hardest hits
-/// also knock chips of glass off the struck spot (see <see cref="SpawnChips"/>).
+/// Held cracks need no repaint: only their fade does, at the slow in-place rate. Hits of any
+/// strength may also knock chips of glass off the struck spot, more the harder (see <see cref="SpawnChips"/>).
 /// </summary>
 public sealed partial class ToyScene
 {
@@ -33,11 +33,11 @@ public sealed partial class ToyScene
                      MathF.Max(MathF.Abs(x.P.X), MathF.Max(MathF.Abs(x.P.Y), MathF.Abs(x.P.Z))) - Edge / 2))
         .DefaultIfEmpty(0).Max();
 
-    // Chips: the hardest hits also knock small flakes of glass off the struck spot. They fly out away
-    // from the wall with a share of the hit's speed, tumbling so their faces catch the light, slow
-    // quickly in the air (no gravity: the toy floats, and so do they) and fade within a second.
-    private const float ChipFrom = 1000;                 // impact speed (DIP/s) that starts to chip the glass
-    private const int MaxChips = 8;                      // from a hit just short of shattering
+    // Chips: hits knock small flakes of glass off the struck spot, on average a number in proportion
+    // to the impact speed (a light bump now and then one, a hit just short of shattering about eight).
+    // They fly out away from the wall with a share of the hit's speed, tumbling so their faces catch
+    // the light, slow quickly in the air (no gravity: the toy floats, and so do they) and fade within a second.
+    private const float MaxChips = 8;                    // average from a hit at the shatter speed
     private const float ChipDrag = 4f;                   // per second
     private const float ChipSpread = 1.1f;               // radians either side of straight out from the wall
 
@@ -57,9 +57,10 @@ public sealed partial class ToyScene
     /// <summary>Knock chips off at <paramref name="at"/> (world), flying out along <paramref name="away"/>.</summary>
     private void SpawnChips(Vector2 at, Vector2 away, float speed)
     {
-        if (speed < ChipFrom) return;
-        float s = Math.Clamp((speed - ChipFrom) / (ShatterSpeed - ChipFrom), 0, 1);
-        int count = 1 + (int)MathF.Round((MaxChips - 1) * s);
+        // The whole part of the average for sure, its fraction by chance.
+        float mean = MaxChips * Math.Clamp(speed / ShatterSpeed, 0, 1);
+        int count = (int)mean + (_rng.NextDouble() < mean - (int)mean ? 1 : 0);
+        if (count == 0) return;
         float baseAngle = MathF.Atan2(away.Y, away.X);
         var along = Vel - away * Vector2.Dot(Vel, away);  // only the cube's slide along the wall carries over
         for (int i = 0; i < count; i++)
@@ -128,11 +129,10 @@ public sealed partial class ToyScene
         _cracks.RemoveAll(c => c.Age >= CrackHold + CrackFade);
     }
 
-    /// <summary>Crack the glass for a hit toward <paramref name="into"/> (world, pointing at the wall).</summary>
+    /// <summary>Chip and crack the glass for a hit toward <paramref name="into"/> (world, pointing at the wall).</summary>
     private void CrackAt(Vector2 into, float speed)
     {
-        if (State != ToyState.Intact || speed < CrackFrom) return;
-        float s = Math.Clamp((speed - CrackFrom) / (ShatterSpeed - CrackFrom), 0, 1);
+        if (State != ToyState.Intact) return;
         float h = Edge / 2;
 
         // The struck spot: the body's farthest point toward the wall (a corner, an edge or a face),
@@ -151,6 +151,9 @@ public sealed partial class ToyScene
         var start = n * h + u * Vector3.Dot(contact, u) + v * Vector3.Dot(contact, v);
         var o = new Vector2(Vector3.Dot(contact, u), Vector3.Dot(contact, v));
         SpawnChips(DisplayP + ToVector2(Vector3.Transform(start * _size, DisplayQ)), -into, speed);
+
+        if (speed < CrackFrom) return;
+        float s = Math.Clamp((speed - CrackFrom) / (ShatterSpeed - CrackFrom), 0, 1);
 
         var crack = new Crack();
         // Rays fan out from the spot, aimed into the face: all round from the middle, a narrower fan
