@@ -121,7 +121,10 @@ internal static class StirTest
         private readonly IWICImagingFactory _wic = new();
         private readonly ID2D1Factory _d2d = D2D1.D2D1CreateFactory<ID2D1Factory>();
 
-        public byte[] Shoot(ToyScene scene)
+        public byte[] Shoot(ToyScene scene) => Shoot(scene, null, Scale);
+
+        /// <summary>Shoot centred on <paramref name="centre"/> (world DIPs; null follows the cube) at <paramref name="scale"/> pixels per DIP.</summary>
+        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale)
         {
             using var bmp = _wic.CreateBitmap(Cell, Cell, PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
             using var rt = _d2d.CreateWicBitmapRenderTarget(bmp, new RenderTargetProperties(
@@ -130,8 +133,8 @@ internal static class StirTest
             {
                 rt.BeginDraw();
                 rt.Clear(new Color4(28 / 255f, 32 / 255f, 38 / 255f, 1));
-                var c = scene.ShownCentre;
-                rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(Scale) *
+                var c = centre ?? scene.ShownCentre;
+                rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(scale) *
                                Matrix3x2.CreateTranslation(Cell / 2f, Cell / 2f);
                 scene.Draw(renderer);
                 rt.EndDraw();
@@ -167,6 +170,8 @@ internal static class StirTest
 
     private static readonly float[] CrackSpeeds = { 800, 1500, 2400 };
     private static readonly double[] CrackShots = { 0, 0.05, 0.12, 0.25, 0.5, 1, 2, 5, 20.6, 21.4 };
+    private static readonly double[] ChipShots = { 0, 0.04, 0.08, 0.13, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0 };
+    private const float ChipScale = 1.5f;            // zoomed out, on a fixed spot by the wall, to follow the chips
 
     /// <summary>
     /// Throws the cube, as the toy shows it (eyes, see-through water), into a side wall and into the
@@ -180,32 +185,43 @@ internal static class StirTest
         foreach (var (name, along) in new[] { ("wall", Vector2.UnitX), ("floor", Vector2.UnitY) })
         {
             var rows = new List<List<byte[]>>();
+            var chipRows = new List<List<byte[]>>();
             foreach (float speed in CrackSpeeds)
             {
-                var scene = NewScene(stir: false);
-                scene.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1080) });
-                scene.OpaqueWater = false;
-                scene.HideEyes = false;
-                float reach = (along.X != 0 ? 1920 : 1080) - scene.BodyRadius - WallGap;
-                scene.P = along.X != 0 ? new Vector2(reach, 540) : new Vector2(960, reach);
-                for (double t = 0; t < 0.5; t += Dt) scene.Step(Dt);
-                scene.Reseed(Seed + 1);
-                scene.Vel = along * speed;
-
-                using var cam = new Camera();
-                var frames = new List<byte[]>();
-                double time = 0;
-                foreach (double at in CrackShots)
-                {
-                    for (; time < at - 1e-9; time += Dt) scene.Step(Dt);
-                    frames.Add(cam.Shoot(scene));
-                    if (scene.CrackStray > 0.01f)
-                        Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: crack off the surface by {scene.CrackStray:0.00} DIP"));
-                }
-                rows.Add(frames);
+                rows.Add(Throw(name, along, speed, CrackShots, null, Scale));
+                // The chips' camera: fixed, a little way out from the wall where it was hit.
+                var spot = along.X != 0 ? new Vector2(1920 - 60, 540) : new Vector2(960, 1080 - 60);
+                chipRows.Add(Throw(name, along, speed, ChipShots, spot, ChipScale));
             }
             WriteSheet(Path.Combine(dir, $"cracks_{name}.png"), rows.ToArray());
+            WriteSheet(Path.Combine(dir, $"chips_{name}.png"), chipRows.ToArray());
         }
+    }
+
+    /// <summary>Throw the cube at the wall or floor of a desktop-sized field and shoot it at the given times.</summary>
+    private static List<byte[]> Throw(string name, Vector2 along, float speed, double[] shots, Vector2? centre, float scale)
+    {
+        var scene = NewScene(stir: false);
+        scene.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1080) });
+        scene.OpaqueWater = false;
+        scene.HideEyes = false;
+        float reach = (along.X != 0 ? 1920 : 1080) - scene.BodyRadius - WallGap;
+        scene.P = along.X != 0 ? new Vector2(reach, 540) : new Vector2(960, reach);
+        for (double t = 0; t < 0.5; t += Dt) scene.Step(Dt);
+        scene.Reseed(Seed + 1);
+        scene.Vel = along * speed;
+
+        using var cam = new Camera();
+        var frames = new List<byte[]>();
+        double time = 0;
+        foreach (double at in shots)
+        {
+            for (; time < at - 1e-9; time += Dt) scene.Step(Dt);
+            frames.Add(cam.Shoot(scene, centre, scale));
+            if (scene.CrackStray > 0.01f)
+                Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: crack off the surface by {scene.CrackStray:0.00} DIP"));
+        }
+        return frames;
     }
 
     // ---------------------------------------------------------------- bounce test

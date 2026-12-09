@@ -525,7 +525,7 @@ public sealed partial class ToyScene
 
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
-        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
+        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
@@ -795,7 +795,7 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything.</summary>
-    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0;
+    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0 || _chips.Count > 0;
 
     /// <summary>
     /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
@@ -803,7 +803,7 @@ public sealed partial class ToyScene
     /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
     /// </summary>
     public bool FullRate =>
-        State != ToyState.Intact || Dragging || _drops.Count > 0 || _roamTarget != null ||
+        State != ToyState.Intact || Dragging || _drops.Count > 0 || _chips.Count > 0 || _roamTarget != null ||
         (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 || _bubbles.Count > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
@@ -991,6 +991,7 @@ public sealed partial class ToyScene
 
         UpdateSlosh(dt);
         UpdateCracks(dtD);
+        UpdateChips(dt);
         UpdateDrops(dt);
         UpdateBubbles(dt);
         UpdateFizz(dt);
@@ -2905,6 +2906,7 @@ public sealed partial class ToyScene
         if ((!broken || _eyesFloat) && !HideEyes) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);
+        DrawChips(r);
         DrawBubbles(r);
         r.Opacity = 1;
     }

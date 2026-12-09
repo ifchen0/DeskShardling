@@ -6,7 +6,8 @@ namespace DeskShardling;
 /// Cracks: a hard hit against a screen edge cracks the glass where it struck. Lines run out from the
 /// contact point across the face that took the blow, more and longer the harder the hit; they ride
 /// on the face as the cube turns, stay a while, then fade as the glass heals. Breaking clears them.
-/// Held cracks need no repaint: only their fade does, at the slow in-place rate.
+/// Held cracks need no repaint: only their fade does, at the slow in-place rate. The hardest hits
+/// also knock chips of glass off the struck spot (see <see cref="SpawnChips"/>).
 /// </summary>
 public sealed partial class ToyScene
 {
@@ -31,6 +32,94 @@ public sealed partial class ToyScene
         .Select(x => MathF.Max(MathF.Abs(Vector3.Dot(x.P, x.N) - Edge / 2),
                      MathF.Max(MathF.Abs(x.P.X), MathF.Max(MathF.Abs(x.P.Y), MathF.Abs(x.P.Z))) - Edge / 2))
         .DefaultIfEmpty(0).Max();
+
+    // Chips: the hardest hits also knock small flakes of glass off the struck spot. They fly out away
+    // from the wall with a share of the hit's speed, tumbling so their faces catch the light, slow
+    // quickly in the air (no gravity: the toy floats, and so do they) and fade within a second.
+    private const float ChipFrom = 1000;                 // impact speed (DIP/s) that starts to chip the glass
+    private const int MaxChips = 8;                      // from a hit just short of shattering
+    private const float ChipDrag = 4f;                   // per second
+    private const float ChipSpread = 1.1f;               // radians either side of straight out from the wall
+
+    private sealed class Chip
+    {
+        public Vector2 Pos, Vel;
+        public Vector3[] V = null!;                      // triangle about its centre, DIP
+        public Quaternion Rot;
+        public Vector3 Spin;                             // rad/s
+        public float Life, Age;
+    }
+
+    private readonly List<Chip> _chips = new();
+
+    private static Vector2 ToVector2(Vector3 v) => new(v.X, v.Y);
+
+    /// <summary>Knock chips off at <paramref name="at"/> (world), flying out along <paramref name="away"/>.</summary>
+    private void SpawnChips(Vector2 at, Vector2 away, float speed)
+    {
+        if (speed < ChipFrom) return;
+        float s = Math.Clamp((speed - ChipFrom) / (ShatterSpeed - ChipFrom), 0, 1);
+        int count = 1 + (int)MathF.Round((MaxChips - 1) * s);
+        float baseAngle = MathF.Atan2(away.Y, away.X);
+        var along = Vel - away * Vector2.Dot(Vel, away);  // only the cube's slide along the wall carries over
+        for (int i = 0; i < count; i++)
+        {
+            float a = baseAngle + ChipSpread * ((i + Rand(0.2f, 0.8f)) / count * 2 - 1);
+            float size = Rand(2.2f, 4f) * _size;
+            var v = new Vector3[3];
+            for (int k = 0; k < 3; k++)
+            {
+                float t = k * MathF.Tau / 3 + Rand(-0.5f, 0.5f);
+                float r = size * Rand(0.6f, 1.1f);
+                v[k] = new Vector3(MathF.Cos(t) * r, MathF.Sin(t) * r, 0);
+            }
+            _chips.Add(new Chip
+            {
+                Pos = at,
+                Vel = new Vector2(MathF.Cos(a), MathF.Sin(a)) * speed * Rand(0.18f, 0.4f) + along * 0.3f,
+                V = v,
+                Rot = Quaternion.CreateFromYawPitchRoll(Rand(0, MathF.Tau), Rand(0, MathF.Tau), Rand(0, MathF.Tau)),
+                Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(10, 22),
+                Life = Rand(0.6f, 1.1f),
+            });
+        }
+    }
+
+    private void UpdateChips(float dt)
+    {
+        for (int i = _chips.Count - 1; i >= 0; i--)
+        {
+            var c = _chips[i];
+            c.Age += dt;
+            if (c.Age >= c.Life) { _chips.RemoveAt(i); continue; }
+            c.Vel *= MathF.Exp(-ChipDrag * dt);
+            c.Spin *= MathF.Exp(-1.5f * dt);
+            c.Pos += c.Vel * dt;
+            c.Rot = Integrate(c.Rot, c.Spin, dt);
+            if (Field == null) continue;
+            var (p, nx, ny) = Field.Confine(c.Pos, 1);
+            c.Pos = p;
+            if (nx != 0) c.Vel.X = MathF.Abs(c.Vel.X) * nx * 0.5f;
+            if (ny != 0) c.Vel.Y = MathF.Abs(c.Vel.Y) * ny * 0.5f;
+        }
+    }
+
+    /// <summary>The chips: thin glass, lit like the cube's faces from whichever side faces the viewer.</summary>
+    private void DrawChips(Renderer r)
+    {
+        var tint = Tints[_hueIndex];
+        foreach (var c in _chips)
+        {
+            float fade = Math.Clamp((c.Life - c.Age) / 0.3f, 0, 1);
+            var pts = c.V.Select(v => new Vector3(c.Pos, 0) + Vector3.Transform(v, c.Rot)).ToArray();
+            var n = Vector3.Transform(Vector3.UnitZ, c.Rot);
+            if (n.Z < 0) n = -n;
+            float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
+            float spec = MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 8);
+            r.FillPolygon(pts, Shade(tint, 0.3f + 0.6f * diffuse + spec), (0.35f + 0.35f * diffuse + 0.3f * spec) * fade);
+            r.OutlinePolygon(pts, White, (0.5f + 0.5f * spec) * fade, 0.6f);
+        }
+    }
 
     private void UpdateCracks(double dt)
     {
@@ -61,6 +150,7 @@ public sealed partial class ToyScene
         var v = Vector3.Cross(n, u);
         var start = n * h + u * Vector3.Dot(contact, u) + v * Vector3.Dot(contact, v);
         var o = new Vector2(Vector3.Dot(contact, u), Vector3.Dot(contact, v));
+        SpawnChips(DisplayP + ToVector2(Vector3.Transform(start * _size, DisplayQ)), -into, speed);
 
         var crack = new Crack();
         // Rays fan out from the spot, aimed into the face: all round from the middle, a narrower fan
