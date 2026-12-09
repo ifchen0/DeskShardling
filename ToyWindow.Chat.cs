@@ -65,15 +65,16 @@ internal sealed partial class ToyWindow
         w.NewChatRequested += () => { _chat?.NewChat(); _chatCleared = true; };
         w.PermissionAnswered += (id, allow) => _chat?.Answer(id, allow);
         w.McpRequested += (server, action) => _chat?.Mcp(server, action);
-        w.HistoryRequested += () => w.ShowHistory(ChatTranscript.List(ClaudeChat.Folder), _chat?.SessionId,
-                                                  ChatTranscript.Deleted(ClaudeChat.Folder));
-        // After a delete or a restore the open list is sent again, read off the UI thread, so both parts are up to date.
-        void Refresh(Action change) => Task.Run(() =>
+        // The list is read off the UI thread (the Recycle Bin part reads every deleted transcript's record),
+        // so the toy doesn't stall; after a delete or a restore it is sent again, both parts up to date.
+        w.HistoryRequested += () => Load(null, refresh: false);
+        void Refresh(Action change) => Load(change, refresh: true);
+        void Load(Action? change, bool refresh) => Task.Run(() =>
         {
-            change();
+            change?.Invoke();
             var items = ChatTranscript.List(ClaudeChat.Folder);
             var deleted = ChatTranscript.Deleted(ClaudeChat.Folder);
-            _loopContext!.Post(_ => { if (w.IsOpen) w.ShowHistory(items, _chat?.SessionId, deleted, refresh: true); }, null);
+            _loopContext!.Post(_ => { if (w.IsOpen) w.ShowHistory(items, _chat?.SessionId, deleted, refresh); }, null);
         });
         w.DeleteRequested += id =>
         {

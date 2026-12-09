@@ -103,17 +103,21 @@ internal static class ChatTranscript
     /// <summary>
     /// The chat folder's sessions now in the Recycle Bin, most recently deleted first, titled as <see cref="List"/>
     /// titles them. Found by the bin's $I records, which hold each item's original path; its $R twin is the file.
+    /// One entry per session (the latest copy, as <see cref="Restore"/> takes), and none for a session back in
+    /// its place already (restored from Explorer, say): restoring it could do nothing.
     /// </summary>
     public static List<(string id, string title, DateTime deleted)> Deleted(string folder, int max = 60)
     {
         var result = new List<(string, string, DateTime)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dir = DirectoryFor(folder);
         foreach (var (info, original, deleted) in BinRecords(dir, "$I*.jsonl").OrderByDescending(r => r.deleted))
         {
             if (result.Count >= max) break;
             var data = RecycledTwin(info);
-            if (!File.Exists(data)) continue;
+            if (!File.Exists(data) || File.Exists(original)) continue;
             string id = Path.GetFileNameWithoutExtension(original);
+            if (!seen.Add(id)) continue;
             string? title;
             lock (Titles) Titles.TryGetValue(id, out title);
             title ??= Title(data, id);
