@@ -28,6 +28,11 @@ internal static class Program
             StirTest.RunBounce(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--crack-test")
+        {
+            StirTest.RunCracks(args[1]);
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "--export-icon")
         {
             IconExport.Run(args.Length >= 2 ? args[1] : "assets");

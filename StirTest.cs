@@ -163,6 +163,51 @@ internal static class StirTest
         File.WriteAllBytes(path, IconExport.EncodePng(w, h, px));
     }
 
+    // ---------------------------------------------------------------- crack test
+
+    private static readonly float[] CrackSpeeds = { 800, 1500, 2400 };
+    private static readonly double[] CrackShots = { 0, 0.05, 0.12, 0.25, 0.5, 1, 2, 5, 20.6, 21.4 };
+
+    /// <summary>
+    /// Throws the cube, as the toy shows it (eyes, see-through water), into a side wall and into the
+    /// floor of a desktop-sized field; one sheet per direction, a row per speed (slowest on top),
+    /// shot at <see cref="CrackShots"/> seconds: the hit, the tumble, the held cracks and their fade.
+    /// Run with <c>--crack-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunCracks(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        foreach (var (name, along) in new[] { ("wall", Vector2.UnitX), ("floor", Vector2.UnitY) })
+        {
+            var rows = new List<List<byte[]>>();
+            foreach (float speed in CrackSpeeds)
+            {
+                var scene = NewScene(stir: false);
+                scene.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1080) });
+                scene.OpaqueWater = false;
+                scene.HideEyes = false;
+                float reach = (along.X != 0 ? 1920 : 1080) - scene.BodyRadius - WallGap;
+                scene.P = along.X != 0 ? new Vector2(reach, 540) : new Vector2(960, reach);
+                for (double t = 0; t < 0.5; t += Dt) scene.Step(Dt);
+                scene.Reseed(Seed + 1);
+                scene.Vel = along * speed;
+
+                using var cam = new Camera();
+                var frames = new List<byte[]>();
+                double time = 0;
+                foreach (double at in CrackShots)
+                {
+                    for (; time < at - 1e-9; time += Dt) scene.Step(Dt);
+                    frames.Add(cam.Shoot(scene));
+                    if (scene.CrackStray > 0.01f)
+                        Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: crack off the surface by {scene.CrackStray:0.00} DIP"));
+                }
+                rows.Add(frames);
+            }
+            WriteSheet(Path.Combine(dir, $"cracks_{name}.png"), rows.ToArray());
+        }
+    }
+
     // ---------------------------------------------------------------- bounce test
 
     private static readonly float[] ThrowSpeeds = { 500, 1200, 2200 };   // below the shatter speed (2600)

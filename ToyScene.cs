@@ -526,7 +526,7 @@ public sealed partial class ToyScene
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || Squashing || Resizing ||
-        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging);
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading);
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -990,6 +990,7 @@ public sealed partial class ToyScene
         }
 
         UpdateSlosh(dt);
+        UpdateCracks(dtD);
         UpdateDrops(dt);
         UpdateBubbles(dt);
         UpdateFizz(dt);
@@ -2543,8 +2544,8 @@ public sealed partial class ToyScene
         if (Field == null) return;
         var (p, nx, ny) = Field.Confine(P, BodyRadius);
         P = p;
-        if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
-        if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
+        if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); CrackAt(new Vector2(-nx, 0), MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
+        if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); CrackAt(new Vector2(0, -ny), MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
     }
 
     private void Bounce(ref float normalV, float tangentV, float restitution)
@@ -2864,6 +2865,7 @@ public sealed partial class ToyScene
         // the shape visibly change look the moment it breaks.
         if (broken) foreach (var t in drawn) r.Rim(Hull.Of(t.w), lineScale * ShardRimWidth, ShardRimAlpha);
         else r.Rim(Hull.Of(drawn.SelectMany(t => t.w)), lineScale, 1);
+        DrawCracks(r, Shape, edgeColor, lineScale, front: false);   // under the liquid and the front glass
 
         foreach (var (s, w, n, _) in drawn)
         {
@@ -2899,6 +2901,7 @@ public sealed partial class ToyScene
             DrawLiquid(r, liquid);
             DrawFizz(r, Shape);
         }
+        DrawCracks(r, Shape, edgeColor, lineScale, front: true);
         if ((!broken || _eyesFloat) && !HideEyes) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);
