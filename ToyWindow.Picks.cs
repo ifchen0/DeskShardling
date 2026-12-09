@@ -43,7 +43,7 @@ internal sealed partial class ToyWindow
     private bool PicksUseNotes => NotesQuoted;
 
     /// <summary>On, with the CLI there. The notes take part only while they are quoted; the transcripts always.</summary>
-    private bool PicksEnabled => _settings.ClaudePicks && PicksPossible;
+    private bool PicksEnabled => _settings.ClaudeRemarks && PicksPossible;
 
     /// <summary>About once a second, from <see cref="QuotesTick"/>.</summary>
     private void PicksTick(double t)
@@ -144,7 +144,7 @@ internal sealed partial class ToyWindow
     /// <summary>Last in the talking group of Settings; grayed without Claude Code's CLI.</summary>
     private void AddPicksItems(IntPtr menu)
     {
-        uint state = (!PicksPossible ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);
+        uint state = (!PicksPossible ? MF_GRAYED : 0) | (_settings.ClaudeRemarks ? MF_CHECKED : 0);
         AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Claude comments on notes and Claude Code");
     }
 
@@ -153,9 +153,9 @@ internal sealed partial class ToyWindow
         switch (cmd)
         {
             case MenuPicksToggle:
-                _settings.ClaudePicks = !_settings.ClaudePicks;
+                _settings.ClaudeRemarks = !_settings.ClaudeRemarks;
                 SaveSettings();
-                _refillDue = _settings.ClaudePicks && !_picks.HasPending;  // turned on: fill the stock now
+                _refillDue = _settings.ClaudeRemarks && !_picks.HasPending;  // turned on: fill the stock now
                 return true;
         }
         return false;

@@ -178,8 +178,14 @@ internal sealed class ClaudePicks
             List<string> forms = new();
             string? cost = null;
             if (output != null) (picks, forms, cost, error) = ParsePicks(output, candidates);
-            Log($"remarks  cost {cost ?? "?"} USD  {error ?? "ok"}", prompt,
-                picks != null ? string.Join("\n", picks.Select((q, i) => $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}\n    → ({forms[i]}) {q.Text}")) : output);
+            // The happenings (mail, messages, the user's own requests) stay out of the log: only how many went.
+            int cut = prompt.IndexOf("\nHappenings (", StringComparison.Ordinal);
+            string logged = cut < 0 ? prompt : prompt[..cut] + $"\n({candidates.Count - notes} happenings, not logged)\n";
+            Log($"remarks  cost {cost ?? "?"} USD  {error ?? "ok"}", logged,
+                picks != null ? string.Join("\n", picks.Select((q, i) => (q.Note == null && q.Transcript != null
+                                    ? $"[{q.Source}] (happening)" : $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}") +
+                                    $"\n    → ({forms[i]}) {q.Text}"))
+                              : output);
             return (picks, error);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)

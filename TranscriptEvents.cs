@@ -11,7 +11,9 @@ namespace DeskShardling;
 /// to do, and the Teams messages, mail and meetings Claude read for them through the Microsoft 365
 /// connector. Nothing is fetched: only what already went by in the user's own sessions, so it costs no
 /// call and no token of its own. Claude Code keeps transcripts about a month; only the last few days
-/// are read, and nothing is stored.
+/// are read. Nothing is copied from them but the lines Claude remarks on, kept with the remarks
+/// (picks.json while waiting, history.json for a month once said, so they aren't remarked on again);
+/// the log notes only how many went.
 /// </summary>
 internal static partial class TranscriptEvents
 {
@@ -19,6 +21,15 @@ internal static partial class TranscriptEvents
     private const int MaxM365 = 10, MaxPrompts = 6;     // how many of each go into one sample
     private const int MinWidth = 16, MaxChars = 160;    // display width (CJK counts 2) / characters kept
     private const string M365 = "mcp__claude_ai_Microsoft_365__";
+
+    /// <summary>
+    /// The connector's tools that read what came to the user. Not file searches, nor what Claude sent or
+    /// drafted for them: those aren't happenings to the user, and would pass for mail.
+    /// </summary>
+    private static readonly HashSet<string> Readers = new()
+    {
+        "outlook_email_search", "outlook_calendar_search", "chat_message_search", "teams_list_channel_messages", "read_resource",
+    };
 
     private static string Root
     {
@@ -68,9 +79,12 @@ internal static partial class TranscriptEvents
         using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
         for (string? line; (line = reader.ReadLine()) != null;)
         {
-            bool calls = line.Contains(M365, StringComparison.Ordinal);
-            bool result = ids.Count > 0 && line.Contains("\"tool_result\"", StringComparison.Ordinal);
-            bool user = !sub && line.Contains("\"type\":\"user\"", StringComparison.Ordinal);
+            // Told apart by plain text first: most lines (and the big ones, a file read or a command's output)
+            // are none of these and are never parsed.
+            bool calls = line.Contains("\"name\":\"" + M365, StringComparison.Ordinal);
+            bool isResult = line.Contains("\"tool_result\"", StringComparison.Ordinal);
+            bool result = ids.Count > 0 && isResult;
+            bool user = !sub && !isResult && line.Contains("\"type\":\"user\"", StringComparison.Ordinal);
             if (!calls && !result && !user) continue;
             try
             {
@@ -85,7 +99,8 @@ internal static partial class TranscriptEvents
                     {
                         if (c.ValueKind != JsonValueKind.Object) continue;
                         string type = Str(c, "type");
-                        if (type == "tool_use" && Str(c, "name").StartsWith(M365, StringComparison.Ordinal)) ids.Add(Str(c, "id"));
+                        if (type == "tool_use" && Str(c, "name") is var name && name.StartsWith(M365, StringComparison.Ordinal) &&
+                            Readers.Contains(name[M365.Length..])) ids.Add(Str(c, "id"));
                         else if (type == "tool_result" && ids.Remove(Str(c, "tool_use_id")) && !Bool(c, "is_error"))
                             ReadResult(c, since, file, m365);
                     }
@@ -166,9 +181,12 @@ internal static partial class TranscriptEvents
         string key = Str(o, "uri") is { Length: > 0 } u ? u : Str(o, "id");
         string when = Str(o, "receivedDateTime") is { Length: > 0 } r ? r : Str(o, "createdDateTime");
         if (key.Length == 0 || !DateTime.TryParse(when, out var at)) return null;
-        string kind = o.TryGetProperty("organizer", out _) ? "Calendar"
-                    : o.TryGetProperty("chatId", out _) || key.StartsWith("teams:", StringComparison.Ordinal) || mt.Length > 0 ? "Teams"
-                    : "Outlook";
+        // Known shapes only: anything else read_resource returns (a file, an attachment) is no happening.
+        string? kind = o.TryGetProperty("organizer", out _) ? "Calendar"
+                     : o.TryGetProperty("chatId", out _) || key.StartsWith("teams:", StringComparison.Ordinal) || mt.Length > 0 ? "Teams"
+                     : o.TryGetProperty("receivedDateTime", out _) && o.TryGetProperty("subject", out _) ? "Outlook"
+                     : null;
+        if (kind == null) return null;
         string from = Str(o, "senderName") is { Length: > 0 } sn ? sn
                     : o.TryGetProperty("from", out var f) ? f.ValueKind == JsonValueKind.String ? f.GetString() ?? "" : Str(f, "displayName")
                     : o.TryGetProperty("sender", out var s) ? s.ValueKind == JsonValueKind.String ? s.GetString() ?? "" : Str(s, "name")
