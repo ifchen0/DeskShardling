@@ -130,7 +130,7 @@ internal sealed partial class ToyWindow
     private void AddPicksItems(IntPtr menu)
     {
         uint state = (!PicksPossible ? MF_GRAYED : 0) | (_settings.ClaudePicks ? MF_CHECKED : 0);
-        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Let Claude comment on my notes and recent Claude Code sessions");
+        AppendMenu(menu, MF_STRING | state, MenuPicksToggle, "Claude comments on notes and Claude Code");
     }
 
     private bool OnPicksMenu(int cmd)
