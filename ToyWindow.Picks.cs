@@ -82,8 +82,23 @@ internal sealed partial class ToyWindow
     /// <summary>Long enough since the last request: the usual gap, or a shorter one after a failure.</summary>
     private bool PickGapOver => DateTime.Now - _picks.LastTried >= (_picks.LastFailed ? FailedPickGap : MinPickGap);
 
-    /// <summary>Which notes the picks may quote: none while quotes from the notes are off.</summary>
-    private void SyncPicksNotes() => _picks.NotesFolder = PicksUseNotes ? _settings.NotesFolder : null;
+    /// <summary>
+    /// Which notes the picks may quote: none while quotes from the notes are off. A stock emptied by that
+    /// (the notes turned off, or the folder changed) is refilled at once, as if its last pick had been said.
+    /// </summary>
+    private void SyncPicksNotes()
+    {
+        string? folder = PicksUseNotes ? _settings.NotesFolder : null;
+        if (_picksFolderSynced && folder == _picksFolder) return;
+        // Looked at under the folder it had so far (none set yet at the start: nothing to compare).
+        bool had = _picksFolderSynced && _picks.HasPending;
+        _picks.NotesFolder = _picksFolder = folder;
+        _picksFolderSynced = true;
+        if (had && !_picks.HasPending && PicksEnabled) _refillDue = true;
+    }
+
+    private string? _picksFolder;                       // the notes folder last handed to the picks
+    private bool _picksFolderSynced;
 
     private void AskPicks() => _picks.Ask(PicksUseNotes ? PickCandidates(_quotes) : new());
 
