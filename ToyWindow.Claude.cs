@@ -410,6 +410,8 @@ internal sealed partial class ToyWindow
     /// <summary>
     /// Bring the session's window to the front: for VS Code (and its kin) the one whose title names the
     /// project, for the Claude app its window, else a window of any app Claude Code runs in that names it.
+    /// When no window names it (a multi-root workspace's title names the workspace), the topmost one that
+    /// names no other session's project, as <see cref="ClaudeOnScreen"/> assumes.
     /// Restored first if minimized. False if none was found; then nothing happens.
     /// </summary>
     private bool JumpTo(ClaudeTarget target)
@@ -421,7 +423,7 @@ internal sealed partial class ToyWindow
             _ => null,
         };
         bool byTitle = target.Entrypoint != "claude-desktop";
-        IntPtr found = IntPtr.Zero;
+        IntPtr found = IntPtr.Zero, unclaimed = IntPtr.Zero;
         var names = new Dictionary<uint, string?>();
         EnumWindows((h, _) =>
         {
@@ -429,10 +431,17 @@ internal sealed partial class ToyWindow
             if (!names.TryGetValue(pid, out var name)) names[pid] = name = ProcessName(pid);
             if (name == null || !(apps?.Contains(name, StringComparer.OrdinalIgnoreCase) ?? ClaudeHosts.Contains(name))) return true;
             string title = WindowTitle(h);
-            if (title.Length == 0 || byTitle && !NamesProject(title, target.Project)) return true;
+            if (title.Length == 0) return true;
+            if (byTitle && !NamesProject(title, target.Project))
+            {
+                // A workspace window names the workspace, not the folder: kept in case no window names the project.
+                if (unclaimed == IntPtr.Zero && !ClaimedByOther(title, target.Project)) unclaimed = h;
+                return true;
+            }
             found = h;                                  // top of the z-order first: the one used last
             return false;
         }, IntPtr.Zero);
+        if (found == IntPtr.Zero) found = unclaimed;
         if (found == IntPtr.Zero) return false;
 
         if (IsIconic(found)) ShowWindow(found, SW_RESTORE);
