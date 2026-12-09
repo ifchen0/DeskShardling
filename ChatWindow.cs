@@ -251,7 +251,9 @@ internal sealed class ChatWindow
             {
                 string html = e.About != null ? $"<blockquote>{Enc(e.About)}</blockquote>" : "";
                 html += $"<div class=\"said\">{Enc(e.Text)}</div>";
-                if (e.Note != null) html += $"<div class=\"src\" title=\"{Enc(e.Note)}\">{Enc(Path.GetFileName(e.Note))}</div>";
+                // A note's path shows as its file name; a happening's source ("Teams · 12-08 22:00") as it is.
+                if (e.Note != null)
+                    html += $"<div class=\"src\" title=\"{Enc(e.Note)}\">{Enc(Path.IsPathFullyQualified(e.Note) ? Path.GetFileName(e.Note) : e.Note)}</div>";
                 return html;
             }
             case ChatKind.Permission:

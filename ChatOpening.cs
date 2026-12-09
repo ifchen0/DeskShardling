@@ -3,19 +3,33 @@ using System.Text;
 namespace DeskShardling;
 
 /// <summary>
-/// The speech bubble a chat began with: the line it said (a quote from the notes, or Claude's remark on one),
-/// the note line a remark was about, and the note's path. It goes to Claude ahead of the user's first message
-/// in a tagged block, so the transcript keeps it and the chat can show it again as the opening line.
+/// The speech bubble a chat began with: the line it said (a quote from the notes, or Claude's remark on a note
+/// line or on something that happened lately), the line a remark was about, and where that came from: the
+/// note's path, or for a happening what it was and when (such as "Teams · 12-08 22:00"). It goes to Claude
+/// ahead of the user's first message in a tagged block, so the transcript keeps it and the chat can show it
+/// again as the opening line.
 /// </summary>
-internal sealed partial record ChatOpening(string Said, string? About, string Note)
+internal sealed partial record ChatOpening(string Said, string? About, string? Note, string? From = null)
 {
     private const string Open = "<desk-bubble", Close = "</desk-bubble>";
+
+    /// <summary>Where the line came from, as the chat shows it.</summary>
+    public string? Source => Note ?? From;
 
     public string Format()
     {
         var sb = new StringBuilder();
-        sb.Append($"{Open} note=\"{Esc(Note)}\">\n");
-        sb.Append("What a speech bubble on my desk just showed me; my reply follows.\n");
+        if (Note != null)
+        {
+            sb.Append($"{Open} note=\"{Esc(Note)}\">\n");
+            sb.Append("What a speech bubble on my desk just showed me; my reply follows.\n");
+        }
+        else
+        {
+            sb.Append($"{Open} from=\"{Esc(From ?? "")}\">\n");
+            sb.Append("What a speech bubble on my desk just showed me, about something from my recent work " +
+                      "(read from my own Claude Code sessions); my reply follows.\n");
+        }
         if (About != null)
             sb.Append($"<note-line>{Esc(About)}</note-line>\n<your-remark>{Esc(Said)}</your-remark>\n");
         else sb.Append($"<note-line>{Esc(Said)}</note-line>\n");
@@ -32,12 +46,13 @@ internal sealed partial record ChatOpening(string Said, string? About, string No
         int end = message.IndexOf(Close, StringComparison.Ordinal);
         if (end < 0) return false;
         string block = message[..end];
-        var note = NoteAttr().Match(block);
+        var attr = SourceAttr().Match(block);
         var line = Tagged("note-line", block);
-        if (!note.Success || line == null) return false;
+        if (!attr.Success || line == null) return false;
+        string value = Unesc(attr.Groups[2].Value);
+        bool note = attr.Groups[1].Value == "note";
         var remark = Tagged("your-remark", block);
-        opening = remark != null ? new ChatOpening(remark, line, Unesc(note.Groups[1].Value))
-                                 : new ChatOpening(line, null, Unesc(note.Groups[1].Value));
+        opening = new ChatOpening(remark ?? line, remark != null ? line : null, note ? value : null, note ? null : value);
         reply = message[(end + Close.Length)..].Trim();
         return true;
     }
@@ -52,6 +67,6 @@ internal sealed partial record ChatOpening(string Said, string? About, string No
     private static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
     private static string Unesc(string s) => s.Replace("&quot;", "\"").Replace("&gt;", ">").Replace("&lt;", "<").Replace("&amp;", "&");
 
-    [System.Text.RegularExpressions.GeneratedRegex("^<desk-bubble note=\"([^\"]*)\">")]
-    private static partial System.Text.RegularExpressions.Regex NoteAttr();
+    [System.Text.RegularExpressions.GeneratedRegex("^<desk-bubble (note|from)=\"([^\"]*)\">")]
+    private static partial System.Text.RegularExpressions.Regex SourceAttr();
 }

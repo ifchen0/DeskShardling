@@ -430,7 +430,7 @@ internal sealed class ClaudeChat : IDisposable
     {
         var e = Add(ChatKind.Opening, o.Said);
         e.About = o.About;
-        e.Note = o.Note;
+        e.Note = o.Source;
     }
 
     /// <summary>Show the saved session's conversation, read back from its transcript, if not shown yet.</summary>
