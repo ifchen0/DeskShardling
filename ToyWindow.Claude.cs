@@ -45,6 +45,7 @@ internal sealed partial class ToyWindow
     private readonly Dictionary<string, string> _agentNames = new();
     private readonly Dictionary<string, double> _turnStart = new();
     private readonly HashSet<string> _awaitingAgents = new();   // sessions whose turn ended with background agents running
+    private readonly HashSet<string> _turnsKnown = new();       // sessions with a turn's start or end heard by this copy
     // Projects of sessions heard from lately, and when: a window naming one of them belongs to that session.
     private readonly Dictionary<string, double> _projects = new(StringComparer.OrdinalIgnoreCase);
     private const double ProjectForget = 12 * 3600;     // seconds of silence before a project is forgotten
@@ -105,6 +106,7 @@ internal sealed partial class ToyWindow
         _agentNames.Clear();
         _turnStart.Clear();
         _awaitingAgents.Clear();
+        _turnsKnown.Clear();
         _mainTurns.Clear();
         if (_claudeBubble) DismissBubble(t);
     }
@@ -141,9 +143,11 @@ internal sealed partial class ToyWindow
             // Background work finishing wakes the session with a notification, which comes as a prompt too:
             // the turn it continues is not a new one, so its Stop still counts as the end of the wait.
             case "UserPromptSubmit" when Str(e, "prompt")?.StartsWith("<task-notification>", StringComparison.Ordinal) == true:
+                _turnsKnown.Add(session);
                 break;
 
             case "UserPromptSubmit":
+                _turnsKnown.Add(session);
                 _turnStart[session] = t;
                 _awaitingAgents.Remove(session);        // a new turn: its own Stop says what is still running
                 break;
@@ -198,6 +202,7 @@ internal sealed partial class ToyWindow
             case "StopFailure" when agent == null:   // the turn ended on an API error (a usage limit, say): no Stop comes
                 _turnStart.Remove(session);
                 _awaitingAgents.Remove(session);
+                _turnsKnown.Add(session);
                 break;
 
             case "Stop" when agent == null:
@@ -209,8 +214,11 @@ internal sealed partial class ToyWindow
                 // once none is left. However short this last stretch, the whole wait wasn't.
                 else if (_awaitingAgents.Contains(session)) announce = running == 0;
                 // Began before this copy was running (restarted mid-turn, say): how long it took is unknown,
-                // so it is announced, short or not.
-                else announce = true;
+                // so it is announced, short or not. Only then: a session whose turns this copy has followed
+                // and still gets here is in a short stretch of its own (a wake after background work that
+                // ended with the turn, a Stop hook sending it on), already announced or not worth it.
+                else announce = !_turnsKnown.Contains(session);
+                _turnsKnown.Add(session);
                 if (running > 0) _awaitingAgents.Add(session);
                 else _awaitingAgents.Remove(session);
                 if (announce && !ClaudeOnScreen(project, t))
