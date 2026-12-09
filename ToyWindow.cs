@@ -109,6 +109,7 @@ internal sealed partial class ToyWindow : IDisposable
     private const double MaxShotGap = 5;                // max age (s) of the capture used for comparison
     private const double SlowFrame = 1.0 / 30;          // repaint interval for in-place idle changes
     private const uint IdlePollMs = 50;                 // cursor / input polling while nothing moves
+    private const int MenuFrameTimer = 1;               // drives frames while the context menu is open
     private const double AwayDay = 300;                 // seconds without input before it dozes off
     private const double AwayNight = 60;                // ... between midnight and 6 am
     private const float SmallMargin = 6;                // DIPs around the drawn extent in the small surface
@@ -231,39 +232,9 @@ internal sealed partial class ToyWindow : IDisposable
             }
             if (_quit) break;
 
-            double t = _clock.Elapsed.TotalSeconds;
-            // A long stall (sleep, suspend) doesn't replay as motion; at start-up none does.
-            Update(t, Math.Min(t - _lastT, _paints < WarmupPaints ? 1.0 / 60 : 0.25));
-            _lastT = t;
-
-            ClaudeTick(t);
-            ChatTick(t);
-            PicksNear(t);
-            bool bubbleMoving = UpdateBubble(t);
-
-            // Repaint only when something changed; in-place idle changes at a lower rate.
-            bool active = _scene.IsActive;
-            _dirty |= active || _wasActive;
-            _wasActive = active;
-            bool full = _scene.FullRate;
-            bool painted = false;
-            if (_dirty && (full || t - _lastPaint >= SlowFrame))
-            {
-                painted = Paint(t);
-                if (painted && _paints < WarmupPaints) _paints++;
-                _dirty = !painted;
-                if (painted) _lastPaint = t;
-            }
-
-            try { _gfx?.CommitIfNeeded(); } catch (SharpGenException) { }   // bubble moves without a repaint
-
-            if (painted && full) DwmFlush();     // one frame per composition
-            else if (bubbleMoving)
-                MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 16, QS_ALLINPUT);
-            else if (_dirty || active)
-                MsgWaitForMultipleObjects(0, IntPtr.Zero, false, (uint)Math.Max(1, (SlowFrame - (t - _lastPaint)) * 1000), QS_ALLINPUT);
-            else
-                MsgWaitForMultipleObjects(0, IntPtr.Zero, false, IdlePollMs, QS_ALLINPUT);
+            uint wait = Step();
+            if (wait == 0) DwmFlush();          // one frame per composition
+            else MsgWaitForMultipleObjects(0, IntPtr.Zero, false, wait, QS_ALLINPUT);
         }
         return 0;
     }
@@ -279,6 +250,42 @@ internal sealed partial class ToyWindow : IDisposable
         _scene.Leave();
         _exitAt = _clock.Elapsed.TotalSeconds;
         _dirty = true;
+    }
+
+    /// <summary>One pass of the frame loop. Returns how long to wait before the next pass, in ms; 0 means
+    /// a full-rate frame was painted and the caller should wait for composition.</summary>
+    private uint Step()
+    {
+        double t = _clock.Elapsed.TotalSeconds;
+        // A long stall (sleep, suspend) doesn't replay as motion; at start-up none does.
+        Update(t, Math.Min(t - _lastT, _paints < WarmupPaints ? 1.0 / 60 : 0.25));
+        _lastT = t;
+
+        ClaudeTick(t);
+        ChatTick(t);
+        PicksNear(t);
+        bool bubbleMoving = UpdateBubble(t);
+
+        // Repaint only when something changed; in-place idle changes at a lower rate.
+        bool active = _scene.IsActive;
+        _dirty |= active || _wasActive;
+        _wasActive = active;
+        bool full = _scene.FullRate;
+        bool painted = false;
+        if (_dirty && (full || t - _lastPaint >= SlowFrame))
+        {
+            painted = Paint(t);
+            if (painted && _paints < WarmupPaints) _paints++;
+            _dirty = !painted;
+            if (painted) _lastPaint = t;
+        }
+
+        try { _gfx?.CommitIfNeeded(); } catch (SharpGenException) { }   // bubble moves without a repaint
+
+        if (painted && full) return 0;
+        if (bubbleMoving) return 16;
+        if (_dirty || active) return (uint)Math.Max(1, (SlowFrame - (t - _lastPaint)) * 1000);
+        return IdlePollMs;
     }
 
     private void Update(double t, double dt)
@@ -427,6 +434,10 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
             case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
             case WM_RBUTTONUP: ShowMenu(); return IntPtr.Zero;
+            case WM_TIMER when wParam.ToInt64() == MenuFrameTimer:
+                uint wait = Step();                      // composition isn't waited for here: the timer paces it
+                SetTimer(_hwnd, MenuFrameTimer, wait == 0 ? 1 : wait, IntPtr.Zero);
+                return IntPtr.Zero;
             case WM_MOUSEWHEEL: OnWheel(wParam, lParam); return IntPtr.Zero;
             case WM_DISPLAYCHANGE: OnDisplaysChanged(); return IntPtr.Zero;
             case WM_DPICHANGED: OnDisplaysChanged(); return IntPtr.Zero; // keep covering every monitor, ignore the suggested rect
@@ -612,7 +623,10 @@ internal sealed partial class ToyWindow : IDisposable
         AppendMenu(menu, MF_STRING, MenuExit, "Exit");
         GetCursorPos(out var pt);
         SetForegroundWindow(_hwnd); // lets the menu close when clicking elsewhere
+        // The menu runs its own modal loop; a timer keeps the frame loop going underneath it.
+        SetTimer(_hwnd, MenuFrameTimer, 1, IntPtr.Zero);
         int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, _hwnd, IntPtr.Zero);
+        KillTimer(_hwnd, MenuFrameTimer);
         PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
         DestroyMenu(menu); // also destroys the submenus
         UpdateClickThrough(ReadCursor());   // the cursor has likely left the shape while the menu was open
@@ -1123,6 +1137,7 @@ internal static class Win32
     public const int GWL_EXSTYLE = -20, SW_SHOWNA = 8, LWA_ALPHA = 2, MA_NOACTIVATE = 3;
     public const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
     public const uint PM_REMOVE = 1, QS_ALLINPUT = 0x4FF;
+    public const uint WM_TIMER = 0x113;
     public const uint WM_NULL = 0, WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_QUIT = 0x12, WM_MOUSEACTIVATE = 0x21;
     public const uint WM_DISPLAYCHANGE = 0x7E, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
     public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
@@ -1194,6 +1209,8 @@ internal static class Win32
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenu(IntPtr menu, uint flags, int id, string? text);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenu(IntPtr menu, uint flags, IntPtr submenu, string? text);
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] public static extern UIntPtr SetTimer(IntPtr h, int id, uint ms, IntPtr proc);
+    [DllImport("user32.dll")] public static extern bool KillTimer(IntPtr h, int id);
     [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr h, IntPtr rect);
     [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
