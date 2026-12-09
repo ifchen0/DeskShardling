@@ -1037,6 +1037,31 @@ public sealed partial class ToyScene
         Intro();
     }
 
+    /// <summary>
+    /// Move everything kept in scene coordinates by <paramref name="d"/>: the scene's origin moved (a monitor
+    /// added left of or above the others) and the toy stays at the same spot on the real screen. Body-space
+    /// state (cracks, fizz) needs nothing.
+    /// </summary>
+    public void Shift(Vector2 d)
+    {
+        if (d == Vector2.Zero) return;
+        var d3 = new Vector3(d, 0);
+        P += d;
+        DragTarget += d;
+        if (_roamTarget is { } r) _roamTarget = r + d;
+        if (_prevCursor is { } c) _prevCursor = c + d;
+        if (Cursor is { } k) Cursor = k + d;
+        _hopFrom += d; _hopTo += d;
+        _visitHome += d; _visitCursor += d;
+        _morphHome += d;
+        _glanceAt += d;
+        _settledAt = new Vector2(float.NaN);            // laid out again on the next check
+        foreach (var s in _shards) { s.Pos += d3; s.FromPos += d3; }
+        foreach (var b in _bubbles) b.Pos += d;
+        foreach (var dr in _drops) dr.Pos += d;
+        foreach (var ch in _chips) ch.Pos += d;
+    }
+
     /// <summary>Entrance where it is: the shards flying in, or popping up whole (<see cref="PopIn"/>), either as likely.</summary>
     public void Intro()
     {

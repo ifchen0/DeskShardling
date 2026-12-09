@@ -670,10 +670,13 @@ internal sealed partial class ToyWindow : IDisposable
     private void OnDisplaysChanged()
     {
         // Scene coordinates are relative to the virtual screen's corner, which moves when a monitor is
-        // added left of or above the others: keep the toy at the same spot on the real screen.
+        // added left of or above the others: keep the toy, and all it keeps in those coordinates (shards,
+        // drops, where it walks to or comes home to), at the same spot on the real screen.
         var at = ToPx(_scene.P.X, _scene.P.Y);
         _virtual = VirtualScreen();
-        _scene.P = FromPx(at.X, at.Y);
+        var shift = FromPx(at.X, at.Y) - _scene.P;
+        _scene.Shift(shift);
+        _downPos += shift;                      // a press under way
         var (x, y, w, h) = WindowBounds();
         SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         BuildField();
