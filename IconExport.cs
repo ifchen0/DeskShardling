@@ -57,15 +57,17 @@ internal static class IconExport
     }
 
     /// <summary>Minimal PNG writer: 8-bit RGBA, no filtering, from premultiplied BGRA pixels.</summary>
-    private static byte[] EncodePng(int size, byte[] pbgra)
+    private static byte[] EncodePng(int size, byte[] pbgra) => EncodePng(size, size, pbgra);
+
+    internal static byte[] EncodePng(int width, int height, byte[] pbgra)
     {
         var raw = new MemoryStream();
-        for (int y = 0; y < size; y++)
+        for (int y = 0; y < height; y++)
         {
             raw.WriteByte(0); // filter: none
-            for (int x = 0; x < size; x++)
+            for (int x = 0; x < width; x++)
             {
-                int i = (y * size + x) * 4;
+                int i = (y * width + x) * 4;
                 byte b = pbgra[i], g = pbgra[i + 1], r = pbgra[i + 2], a = pbgra[i + 3];
                 byte U(byte c) => a == 0 ? (byte)0 : (byte)Math.Min(255, c * 255 / a);
                 raw.WriteByte(U(r)); raw.WriteByte(U(g)); raw.WriteByte(U(b)); raw.WriteByte(a);
@@ -77,7 +79,7 @@ internal static class IconExport
         var png = new MemoryStream();
         png.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
         var ihdr = new byte[13];
-        WriteBE(ihdr, 0, size); WriteBE(ihdr, 4, size);
+        WriteBE(ihdr, 0, width); WriteBE(ihdr, 4, height);
         ihdr[8] = 8; ihdr[9] = 6; // 8 bits, RGBA
         Chunk(png, "IHDR", ihdr);
         Chunk(png, "IDAT", z.ToArray());

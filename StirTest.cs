@@ -1,0 +1,168 @@
+using System.IO;
+using System.Numerics;
+using Vortice.Direct2D1;
+using Vortice.DXGI;
+using Vortice.Mathematics;
+using Vortice.WIC;
+
+namespace DeskShardling;
+
+/// <summary>
+/// Offline check of the background-work swirl on top of each idle act. Each act runs twice from the
+/// same state and seed, swirl off and on, with opaque water and no eyes so the surface reads clearly.
+/// Writes one contact sheet per act (top row off, bottom row on, time left to right) and a summary.
+/// Run with <c>--stir-test &lt;dir&gt;</c>.
+/// </summary>
+internal static class StirTest
+{
+    private const double Dt = 1 / 60.0;
+    private const double WarmUp = 3;                 // seconds of swirl before the act, to reach full strength
+    private const double Tail = 0.8;                 // seconds kept after the act ends
+    private const double MaxRun = 12;
+    private const int Columns = 10, Cell = 200;
+    private const float Scale = 3;                   // pixels per DIP
+    private const float MaxTilt = 0.9f;              // ToyScene.MaxTilt
+    private const int Seed = 1234;
+
+    public static void Run(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var lines = new List<string> { "act,seconds,off_rms,swirl_rms,swirl_share,max_tilt_on,clamped_frames" };
+        foreach (var act in new[] { "None" }.Concat(ToyScene.ActNames))
+        {
+            var off = Simulate(act, stir: false, duration: null);
+            var on = Simulate(act, stir: true, duration: off.Seconds);
+
+            int n = Math.Min(off.Tilts.Count, on.Tilts.Count);
+            double offSq = 0, diffSq = 0, maxOn = 0;
+            int clamped = 0;
+            for (int i = 0; i < n; i++)
+            {
+                offSq += off.Tilts[i].LengthSquared();
+                diffSq += (on.Tilts[i] - off.Tilts[i]).LengthSquared();
+                float len = on.Tilts[i].Length();
+                maxOn = Math.Max(maxOn, len);
+                if (len >= MaxTilt * 0.999f) clamped++;
+            }
+            double offRms = Math.Sqrt(offSq / n), diffRms = Math.Sqrt(diffSq / n);
+            double share = diffRms / Math.Max(1e-6, Math.Sqrt(offRms * offRms + diffRms * diffRms));
+            lines.Add(FormattableString.Invariant(
+                $"{act},{off.Seconds:0.00},{offRms:0.000},{diffRms:0.000},{share:0.00},{maxOn:0.000},{clamped}"));
+
+            WriteSheet(Path.Combine(dir, $"{act}.png"), off.Frames, on.Frames);
+        }
+        File.WriteAllLines(Path.Combine(dir, "summary.csv"), lines);
+        Console.WriteLine(string.Join(Environment.NewLine, lines));
+    }
+
+    private sealed record Result(double Seconds, List<Vector2> Tilts, List<byte[]> Frames);
+
+    private static ToyScene NewScene(bool stir)
+    {
+        var scene = new ToyScene
+        {
+            Field = new Playfield(new[] { new Rect(0, 0, 800, 600) }),
+            P = new Vector2(400, 400),
+            OpaqueWater = true,
+            HideEyes = true,
+            NoAutoActs = true,
+            Stirring = stir,
+        };
+        scene.Reseed(Seed);
+        scene.SetLevelNow(0.5f);
+        return scene;
+    }
+
+    /// <summary>Warm up, start the act, then record until it ends (or for the given length).</summary>
+    private static Result Simulate(string act, bool stir, double? duration)
+    {
+        var scene = NewScene(stir);
+        for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+        scene.Reseed(Seed + 1);                      // same draws for the act whether or not the swirl ran
+        if (act != "None") scene.TestAct(act);
+
+        var tilts = new List<Vector2>();
+        double time = 0, endAt = duration ?? MaxRun;
+        using var cam = new Camera();
+        var frames = new List<byte[]>();
+        // Frames are shot at even times across the run, so its length must be known first: for an
+        // open-ended run, play the act once on a twin scene to find where it ends.
+        if (duration == null)
+        {
+            var probe = NewScene(stir);
+            for (double t = 0; t < WarmUp; t += Dt) probe.Step(Dt);
+            probe.Reseed(Seed + 1);
+            if (act != "None") probe.TestAct(act);
+            double pt = 0;
+            while (pt < MaxRun)
+            {
+                probe.Step(Dt);
+                pt += Dt;
+                if (!probe.Acting && pt > (act == "None" ? 2.5 : 0.1)) break;
+            }
+            endAt = Math.Min(MaxRun, pt + Tail);
+        }
+        int next = 0;
+        while (time < endAt - 1e-9)
+        {
+            double shotAt = endAt * next / (Columns - 1);
+            if (next < Columns && time >= shotAt - 1e-9) { frames.Add(cam.Shoot(scene)); next++; }
+            scene.Step(Dt);
+            time += Dt;
+            tilts.Add(scene.Tilt);
+        }
+        while (frames.Count < Columns) frames.Add(cam.Shoot(scene));
+        return new Result(endAt, tilts, frames);
+    }
+
+    /// <summary>Renders the scene centred on the cube into a Cell×Cell premultiplied BGRA buffer.</summary>
+    private sealed class Camera : IDisposable
+    {
+        private readonly IWICImagingFactory _wic = new();
+        private readonly ID2D1Factory _d2d = D2D1.D2D1CreateFactory<ID2D1Factory>();
+
+        public byte[] Shoot(ToyScene scene)
+        {
+            using var bmp = _wic.CreateBitmap(Cell, Cell, PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
+            using var rt = _d2d.CreateWicBitmapRenderTarget(bmp, new RenderTargetProperties(
+                new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied)));
+            using (var renderer = new Renderer(_d2d, rt))
+            {
+                rt.BeginDraw();
+                rt.Clear(new Color4(28 / 255f, 32 / 255f, 38 / 255f, 1));
+                var c = scene.ShownCentre;
+                rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(Scale) *
+                               Matrix3x2.CreateTranslation(Cell / 2f, Cell / 2f);
+                scene.Draw(renderer);
+                rt.EndDraw();
+            }
+            var px = new byte[Cell * Cell * 4];
+            bmp.CopyPixels(Cell * 4, px);
+            return px;
+        }
+
+        public void Dispose()
+        {
+            _d2d.Dispose();
+            _wic.Dispose();
+        }
+    }
+
+    private static void WriteSheet(string path, List<byte[]> top, List<byte[]> bottom)
+    {
+        int w = Cell * Columns, h = Cell * 2 + 4;
+        var px = new byte[w * h * 4];
+        for (int i = 3; i < px.Length; i += 4) px[i] = 255;   // opaque black divider by default
+        void Blit(byte[] src, int col, int y0)
+        {
+            for (int y = 0; y < Cell; y++)
+                Buffer.BlockCopy(src, y * Cell * 4, px, ((y0 + y) * w + col * Cell) * 4, Cell * 4);
+        }
+        for (int i = 0; i < Columns; i++)
+        {
+            Blit(top[i], i, 0);
+            Blit(bottom[i], i, Cell + 4);
+        }
+        File.WriteAllBytes(path, IconExport.EncodePng(w, h, px));
+    }
+}

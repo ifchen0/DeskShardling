@@ -18,6 +18,11 @@ internal static class Program
     private static int Main(string[] args)
     {
         // Asset generation: render the icon and exit without showing the toy.
+        if (args.Length >= 2 && args[0] == "--stir-test")
+        {
+            StirTest.Run(args[1]);
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "--export-icon")
         {
             IconExport.Run(args.Length >= 2 ? args[1] : "assets");

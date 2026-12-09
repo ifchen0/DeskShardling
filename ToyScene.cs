@@ -84,7 +84,7 @@ public sealed partial class ToyScene
     private static readonly Vector3 Light = Vector3.Normalize(new(-0.45f, -0.65f, 0.6f));
     private static readonly Vector3 HalfVec = Vector3.Normalize(Light + Vector3.UnitZ);
 
-    private readonly Random _rng = new();
+    private Random _rng = new();
     private readonly Shard[] _shards;
 
     /// <summary>
@@ -198,6 +198,16 @@ public sealed partial class ToyScene
 
     /// <summary>Claude has work running out of sight (agents, background commands, a main turn in a hidden window): swirl the liquid.</summary>
     public bool Stirring { get; set; }
+
+    // Hooks for the offline stir test (StirTest, --stir-test).
+    internal bool HideEyes { get; set; }
+    internal bool NoAutoActs { get; set; }
+    internal Vector2 ShownCentre => DisplayP;
+    internal Vector2 Tilt => _tilt;
+    internal bool Acting => _act != IdleAct.None || State != ToyState.Intact;
+    internal void Reseed(int seed) => _rng = new Random(seed);
+    internal void TestAct(string name) => StartAct(Enum.Parse<IdleAct>(name));
+    internal static string[] ActNames => RandomActs.Select(a => a.ToString()).ToArray();
 
     // Doze: nod off where it stands, then jerk awake; or (variant 1) come round slowly and shake it off.
     private const int DozeGentle = 1;
@@ -1108,6 +1118,7 @@ public sealed partial class ToyScene
         if (_act == IdleAct.None)
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
+            if (NoAutoActs) return;
             if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working || Talking) return; // no tricks while travelling, dozing, updating or talking
             _idleWait -= dt * (0.6 + 1.4 * _boredom) * (Relaying ? RelayingPace : 1); // bored: tricks come sooner
             if (_idleWait <= 0)
@@ -2376,13 +2387,13 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// The swirl's push for this frame, easing in over <see cref="StirRampUp"/>; when it stops the swirl
-    /// settles by itself. Only while whole, untouched and awake (nobody watches a dozing toy), and not
-    /// during another idle act or a wander, which move the liquid themselves.
+    /// settles by itself. Only while whole, untouched and awake (nobody watches a dozing toy, nor one
+    /// nodding off in the Doze act); during other idle acts and wanders it adds to the liquid's own motion.
     /// </summary>
     private void UpdateStir(float dt)
     {
         _stirPush = Vector2.Zero;
-        if (!(Stirring && Calm && !Dozing && _act == IdleAct.None && _roamTarget == null))
+        if (!(Stirring && Calm && !Dozing && _act != IdleAct.Doze))
         {
             _stirTime = 0;
             return;
@@ -2888,7 +2899,7 @@ public sealed partial class ToyScene
             DrawLiquid(r, liquid);
             DrawFizz(r, Shape);
         }
-        if (!broken || _eyesFloat) DrawEyes(r, deform);
+        if ((!broken || _eyesFloat) && !HideEyes) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);
         DrawBubbles(r);
