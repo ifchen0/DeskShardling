@@ -167,7 +167,7 @@ internal sealed class ClaudePicks
             var saidKeys = history.Said.Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // Quotes said lately sit out for a while, and so do happenings already remarked on.
             candidates = candidates.Where(c => !saidKeys.Contains(c.q.Text)).ToList();
-            var events = TranscriptEvents.Sample(now).Where(q => !saidKeys.Contains(q.Text)).ToList();
+            var events = TranscriptEvents.Sample(now, q => saidKeys.Contains(q.Text));
             int notes = candidates.Count;
             candidates = candidates.Concat(events.Select(q => (q, true))).ToList();
             if (candidates.Count == 0) return Fail("no quotes to pick from");
@@ -265,8 +265,8 @@ internal sealed class ClaudePicks
                       "favour them a little.");
         if (events)
             sb.AppendLine("- Happenings are what is going on now: take about a third of the remarks from them when they leave something " +
-                          "to say, skipping the routine ones (a bare \"ok\", a meeting notice). Remark on the matter, as of today or " +
-                          "yesterday as the time shows; never name the sender or anyone else in it.");
+                          "to say, skipping the routine ones (a bare \"ok\", a meeting notice). Remark on the matter, as of when the " +
+                          "time shows (a week-old one is old news, not today's); never name the sender or anyone else in it.");
         sb.AppendLine("- No emoji, no greetings; never mention being an AI. Others may see the screen: name no person, company or " +
                       "customer the line doesn't already name, and never make a named person the butt of a joke or a mock headline.");
         var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();

@@ -11,13 +11,16 @@ namespace DeskShardling;
 /// to do, and the Teams messages, mail and meetings Claude read for them through the Microsoft 365
 /// connector. Nothing is fetched: only what already went by in the user's own sessions, so it costs no
 /// call and no token of its own. Claude Code keeps transcripts about a month; only the last few days
-/// are read. Nothing is copied from them but the lines Claude remarks on, kept with the remarks
+/// are read (up to two weeks when those hold too little). Nothing is copied from them but the lines Claude remarks on, kept with the remarks
 /// (picks.json while waiting, history.json for a month once said, so they aren't remarked on again);
 /// the log notes only how many went.
 /// </summary>
 internal static partial class TranscriptEvents
 {
-    private static readonly TimeSpan Window = TimeSpan.FromDays(3);
+    // Looked back this far, the next only while fewer than MinHappenings not yet remarked on turn up
+    // (a quiet week, a holiday): later ones stay preferred, and older news is read only when it's all there is.
+    private static readonly TimeSpan[] Windows = { TimeSpan.FromDays(3), TimeSpan.FromDays(7), TimeSpan.FromDays(14) };
+    private const int MinHappenings = 5;
     private const int MaxM365 = 10, MaxPrompts = 6;     // how many of each go into one sample
     private const int MinWidth = 16, MaxChars = 160;    // display width (CJK counts 2) / characters kept
     private const string M365 = "mcp__claude_ai_Microsoft_365__";
@@ -41,13 +44,24 @@ internal static partial class TranscriptEvents
         }
     }
 
-    /// <summary>A random sample of the last few days' happenings, each with when it happened (Edited) and what it is (Source).</summary>
-    public static List<Quote> Sample(DateTime now)
+    /// <summary>
+    /// A random sample of the last few days' happenings, each with when it happened (Edited) and what it is
+    /// (Source), leaving out those <paramref name="skip"/> names (already remarked on). Looks further back
+    /// only when too few are left.
+    /// </summary>
+    public static List<Quote> Sample(DateTime now, Func<Quote, bool>? skip = null)
     {
-        var (m365, prompts) = Collect(now - Window);
+        List<Quote> m365 = new(), prompts = new();
+        foreach (var window in Windows)
+        {
+            var (m, p) = Collect(now - window);
+            m365 = m.Values.Where(q => skip?.Invoke(q) != true).ToList();
+            prompts = p.Values.Where(q => skip?.Invoke(q) != true).ToList();
+            if (m365.Count + prompts.Count >= MinHappenings) break;
+        }
         var rng = new Random();
-        return m365.Values.OrderBy(_ => rng.Next()).Take(MaxM365)
-                   .Concat(prompts.Values.OrderBy(_ => rng.Next()).Take(MaxPrompts))
+        return m365.OrderBy(_ => rng.Next()).Take(MaxM365)
+                   .Concat(prompts.OrderBy(_ => rng.Next()).Take(MaxPrompts))
                    .OrderBy(q => q.Edited).ToList();
     }
 
