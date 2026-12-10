@@ -127,13 +127,43 @@ public sealed partial class ToyScene
     // They are display-only offsets layered on top of the physics pose (P, Q).
     private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles, Morph }
 
-    /// <summary>The acts picked at random when idle, all equally likely (Stretch also follows waking up).</summary>
+    /// <summary>The acts picked at random when idle, weighted by the hour (Stretch also follows waking up).</summary>
     private static readonly IdleAct[] RandomActs =
     {
         IdleAct.Spin, IdleAct.Hop, IdleAct.Shiver, IdleAct.Glint, IdleAct.Recolour, IdleAct.Shrink,
         IdleAct.LookAround, IdleAct.Slosh, IdleAct.Jiggle, IdleAct.Doze, IdleAct.Roll, IdleAct.Bubbles,
         IdleAct.Stretch, IdleAct.Morph,
     };
+
+    // How lively the hour is: 1 mid-afternoon, 0 in the small hours, smooth in between. It only leans
+    // the odds and the vigour of acts; a timetable would soon read as a script.
+    private static float DayEnergy()
+    {
+        var now = DateTime.Now;
+        double h = now.Hour + now.Minute / 60.0;
+        return (float)(0.5 + 0.5 * Math.Cos(2 * Math.PI * (h - 15) / 24));
+    }
+    private float _energy = DayEnergy();
+
+    /// <summary>Lively acts a little likelier in the afternoon, quiet ones late at night; the rest as is.</summary>
+    private static float ActWeight(IdleAct a, float energy) => a switch
+    {
+        IdleAct.Hop or IdleAct.Spin or IdleAct.Roll or IdleAct.Jiggle or IdleAct.Shiver => 0.7f + 0.6f * energy,
+        IdleAct.Doze or IdleAct.Shrink or IdleAct.Stretch or IdleAct.LookAround => 1.3f - 0.6f * energy,
+        _ => 1,
+    };
+
+    /// <summary>A weighted pick of an idle act, or null for the die (weighted as a plain act).</summary>
+    private IdleAct? PickIdleAct(bool allowDie)
+    {
+        _energy = DayEnergy();
+        float total = allowDie ? 1 : 0;
+        foreach (var a in RandomActs) total += ActWeight(a, _energy);
+        float r = (float)_rng.NextDouble() * total;
+        foreach (var a in RandomActs)
+            if ((r -= ActWeight(a, _energy)) < 0) return a;
+        return allowDie ? null : RandomActs[^1];
+    }
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
 
     public Vector2? Cursor;           // cursor position in scene DIPs, null if unknown
@@ -1149,13 +1179,12 @@ public sealed partial class ToyScene
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
             if (NoAutoActs) return;
             if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working || Talking) return; // no tricks while travelling, dozing, updating or talking
-            _idleWait -= dt * (0.6 + 1.4 * _boredom) * (Relaying ? RelayingPace : 1); // bored: tricks come sooner
+            _idleWait -= dt * (0.6 + 1.4 * _boredom) * (0.8 + 0.4 * _energy) * (Relaying ? RelayingPace : 1); // bored or lively hour: tricks come sooner
             if (_idleWait <= 0)
             {
-                int pick = _rng.Next(RandomActs.Length + 1);   // the die as likely as each act
-                if (pick == 0 && Relaying) pick = 1 + _rng.Next(RandomActs.Length);
-                if (pick == 0) TossDie(idle: true);
-                else StartAct(RandomActs[pick - 1]);
+                var pick = PickIdleAct(allowDie: !Relaying);
+                if (pick == null) TossDie(idle: true);
+                else StartAct(pick);
             }
             return;
         }
@@ -1261,7 +1290,9 @@ public sealed partial class ToyScene
 
     private void StartAct(IdleAct? pick = null)
     {
-        _act = pick ?? RandomActs[_rng.Next(RandomActs.Length)];
+        _act = pick ?? PickIdleAct(allowDie: false)!.Value;
+        _energy = DayEnergy();
+        float calm = 0.8f + 0.2f * _energy;             // late at night acts are a bit softer, never stronger than by day
         _actTime = 0;
         _actStep = 0;
         _variant = 0;
@@ -1290,7 +1321,7 @@ public sealed partial class ToyScene
                 float maxHop = MathF.Min(Edge * 1.3f * _size, headroom);
                 _variant = _rng.Next(4) switch { 2 => HopDouble, 3 => HopTwirl, _ => 0 };
                 if (_variant == HopTwirl && maxHop < 12) _variant = 0;     // too low to turn in the air
-                _hopHeight = _variant == HopTwirl ? maxHop : maxHop * Rand(0.55f, 1);
+                _hopHeight = _variant == HopTwirl ? maxHop : maxHop * Rand(0.55f, 1) * calm;
                 if (_variant == HopTwirl) _spinAxis = Vector3.UnitY * (_rng.Next(2) == 0 ? -1 : 1);
                 _actDur = _variant switch { HopDouble => 2 * Rand(0.5f, 0.65f), HopTwirl => 0.85, _ => Rand(0.55f, 0.8f) };
                 break;
@@ -1305,12 +1336,12 @@ public sealed partial class ToyScene
                 _actDur = _recolours.Length * (RecolourHop + RecolourHold) + RecolourShake;
                 break;
             case IdleAct.Stretch:
-                _amp = Rand(0.75f, 1.1f);           // past 1.1 the hand-over to the spring would clip at MaxSquash
+                _amp = Rand(0.75f, 1.1f) * calm;    // past 1.1 the hand-over to the spring would clip at MaxSquash
                 _actDur = Rand(0.8f, 1.4f);
                 break;
             case IdleAct.Shiver:
-                _amp = Rand(0.7f, 1.3f);
-                _rate = Rand(0.75f, 1.15f);
+                _amp = Rand(0.7f, 1.3f) * calm;
+                _rate = Rand(0.75f, 1.15f) * calm;
                 _actDur = Rand(0.4f, 0.8f);
                 break;
             case IdleAct.Glint:
@@ -1340,12 +1371,12 @@ public sealed partial class ToyScene
                 _actDur = _lookCount * _lookStep + (_variant == LookFindCursor ? 0.4 : 0);
                 break;
             case IdleAct.Slosh:
-                _amp = Rand(0.7f, 1.25f);
+                _amp = Rand(0.7f, 1.25f) * calm;
                 _actDur = Rand(1.4f, 3);
                 break;
             case IdleAct.Jiggle:
-                _amp = Rand(0.7f, 1.2f);
-                _rate = Rand(0.85f, 1.3f);
+                _amp = Rand(0.7f, 1.2f) * calm;
+                _rate = Rand(0.85f, 1.3f) * calm;
                 _actDur = Rand(1, 1.8f);
                 break;
             case IdleAct.Doze:
