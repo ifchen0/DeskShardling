@@ -11,7 +11,7 @@ namespace DeskShardling;
 
 /// <summary>
 /// Remarks on the user's notes, by Claude: a sample of candidate quotes goes to the Claude Code CLI, and
-/// back come remarks on some of them, each one short line of the toy's own in one of many forms (a dry
+/// back come remarks on some of them, each one of the toy's own, from a few words to a few lines, in one of many forms (a dry
 /// jab, a news flash, a star review, the thing speaking for itself...) that brings the quote up itself, at
 /// most quoting a short piece of it; the bubble shows that line alone. Many light, varied remarks rather
 /// than a few polished ones: the bubble is glanced at in passing, and what wears it out is sameness. Runs rarely (when the user
@@ -213,7 +213,7 @@ internal sealed class ClaudePicks
         sb.AppendLine("Below are lines from the owner's own notes" +
                       (events ? ", then things that happened to the owner in the last few days: Teams messages, mail and meetings " +
                                 "they read, and what they asked Claude Code to do" : "") +
-                      ". A tiny glass-cube desktop toy now and then says one short line of its own about one of them in a speech " +
+                      ". A tiny glass-cube desktop toy now and then says something of its own about one of them in a speech " +
                       "bubble, glanced at in passing. The line itself is not shown, only where it came from (a note's file name, " +
                       "Teams, Outlook, a project) above the bubble. Many light, varied remarks beat a few polished ones; what " +
                       "wears it out is sameness.");
@@ -245,9 +245,16 @@ internal sealed class ClaudePicks
                       "may only sit beside it. When the length can't hold both the meaning and the joke, keep the meaning: a plain " +
                       "remark that is understood beats a clever riddle. No puns on technical terms.");
         sb.AppendLine("- Prefer frames recognised at once (a news tag, a star rating, \"Wanted:\", \"Today's forecast:\").");
-        sb.AppendLine($"- Write in {Language.Name}, whatever the language of the line, at most {Language.Length}, as a native " +
-                      "speaker would, frames included. Never carry over an idiom, quote or stock phrase from another language word " +
-                      "for word (an English trailer's \"This summer...\", \"no smoke\" for a smoke test): it reads as nonsense.");
+        sb.AppendLine($"- Write in {Language.Name}, whatever the language of the line, as a native speaker would, frames " +
+                      "included. Never carry over an idiom, quote or stock phrase from another language word for word (an English " +
+                      "trailer's \"This summer...\", \"no smoke\" for a smoke test): it reads as nonsense.");
+        var (unit, brief, midLo, midHi, most) = Language.Lengths;
+        sb.AppendLine("- Let each remark be as long as the line gives it something to say, so that the batch reads like someone " +
+                      "talking, not reciting lines of one length. Mix them: about three brief reactions of at most " +
+                      $"{brief} {unit}, which may be a fragment rather than a full sentence (a groan, a short question, the term " +
+                      $"and a sigh); about four of {midLo} to {midHi}; about three longer ones, at most {most}, for the forms " +
+                      "that need room (advice, poem, news, review) or a line with real substance to it. Never pad a remark to " +
+                      "reach a length.");
         sb.AppendLine();
         sb.AppendLine("True to the line:");
         sb.AppendLine("- Quote a short piece in quotation marks (「」 in Chinese or Japanese) only when its exact wording is the point, " +
@@ -313,7 +320,7 @@ internal sealed class ClaudePicks
             {
                 if (picks.Count == MaxPicks) break;
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                string say = Str(item, "say", 200);
+                string say = Str(item, "say", 300);
                 if (Language.Traditional) say = Traditional(say);
                 if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
                     continue;
@@ -336,15 +343,16 @@ internal sealed class ClaudePicks
     /// <summary>
     /// The language the remarks are written in: Windows' display language, not the notes', which are often
     /// mixed (an English term explained in Chinese) and would mix the remarks too. Traditional for
-    /// Taiwan, Hong Kong and Macau. Either cap allows about two bubble lines: at 25 CJK characters the model
-    /// ran past the cap in most remarks and all but dropped the forms that need room (poem, advice), so
-    /// both caps were raised by the same factor.
+    /// Taiwan, Hong Kong and Macau. Lengths are a mix (brief, middle, longest): one cap for all made every
+    /// remark land just under it and the bubble read like recited lines; at 25 CJK characters it also all
+    /// but dropped the forms that need room (poem, advice). Other scripts get about 2.5 times the count.
     /// </summary>
-    private static readonly (string Name, string Length, bool Traditional) Language = PickLanguage(CultureInfo.CurrentUICulture);
+    private static readonly (string Name, (string Unit, int Brief, int MidLo, int MidHi, int Most) Lengths, bool Traditional) Language =
+        PickLanguage(CultureInfo.CurrentUICulture);
 
-    private static (string, string, bool) PickLanguage(CultureInfo ui)
+    private static (string, (string, int, int, int, int), bool) PickLanguage(CultureInfo ui)
     {
-        const string cjkLength = "40 characters, with full-width punctuation";
+        var cjkLength = ("characters (full-width punctuation counts)", 12, 20, 35, 60);
         var lang = ui.IsNeutralCulture || ui.Parent == CultureInfo.InvariantCulture ? ui : ui.Parent;
         string name = lang == CultureInfo.InvariantCulture ? "English" : lang.EnglishName;
         switch (ui.TwoLetterISOLanguageName)
@@ -359,7 +367,7 @@ internal sealed class ClaudePicks
             case "ko":
                 return (name, cjkLength, false);
             default:
-                return (name, "100 characters", false);
+                return (name, ("characters", 30, 50, 90, 150), false);
         }
     }
 
