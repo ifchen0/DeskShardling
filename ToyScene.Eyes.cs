@@ -8,7 +8,7 @@ namespace DeskShardling;
 /// The cube turns that face toward what it looks at, about the vertical only (see <see cref="UpdateFace"/>).
 /// Expressions follow what the toy is doing: blink now and then, look toward the cursor or a new
 /// window, look down while you type, close when asleep, squint "&gt; &lt;" when hit, open wide when it
-/// speaks or is called.
+/// speaks or is called; on idle peeks now and then a passing look (doubtful, a wink, peering, pleased).
 /// </summary>
 public sealed partial class ToyScene
 {
@@ -57,21 +57,40 @@ public sealed partial class ToyScene
     private float _ouch, _wide;                         // seconds left of a squint / wide-open look
     private bool _meh;                                  // unimpressed "- -" after a swipe, until righted
 
-    // A doubtful look: one eye narrowed for a moment. Eases in and out, and
-    // only the easing repaints; the held look costs nothing.
-    private const float SkewEase = 0.15f;               // seconds to narrow the eye, and to open it again
-    private float _skew, _skewDur;                      // seconds left of the doubtful look, and its length
-    private int _skewSide = 1;                          // the narrowed eye: -1 left, 1 right
-    private float _skewDrawn;                           // how doubtful the last frame drew it
+    // A passing look, one at a time: doubtful (one eye narrowed), a wink (one eye shut), peering
+    // (both narrowed), pleased ("^ ^"). Eases in and out, and only the easing repaints; the held
+    // look costs nothing.
+    private enum Look { Doubt, Wink, Peer, Pleased }
+    private const float SkewEase = 0.15f;               // seconds to ease into the look, and out of it again
+    private float _skew, _skewDur;                      // seconds left of the look, and its length
+    private Look _skewLook;
+    private int _skewSide = 1;                          // the eye a one-eyed look uses: -1 left, 1 right
+    private float _skewDrawn;                           // how far into the look the last frame drew it
 
     private float SkewAmount => _skew <= 0 ? 0 : MathF.Min(1, MathF.Min(_skewDur - _skew, _skew) / SkewEase);
 
+    private void LookDoubtful(float seconds) => Express(Look.Doubt, seconds);
 
-    private void LookDoubtful(float seconds)
+    private void Express(Look look, float seconds)
     {
         if (_skew > 0) return;
-        _skew = _skewDur = seconds;
+        _skew = _skewDur = MathF.Max(seconds, 2 * SkewEase);
+        _skewLook = look;
         _skewSide = _rng.Next(2) == 0 ? -1 : 1;
+    }
+
+    /// <summary>
+    /// The look on an idle peek at the cursor: mostly none, else one of the passing looks, so the
+    /// peeks don't all read the same.
+    /// </summary>
+    private void PeekLook(float seconds)
+    {
+        switch (_rng.Next(8))
+        {
+            case 0: case 1: Express(Look.Doubt, seconds); break;
+            case 2: Express(Look.Wink, Rand(0.45f, 0.7f)); break;
+            case 3: Express(Look.Pleased, seconds); break;
+        }
     }
     private Vector2 _eyeLook, _eyeLookTarget;           // gaze offset on screen, DIPs (unscaled)
 
@@ -459,13 +478,14 @@ public sealed partial class ToyScene
             if ((Eager || _rng.Next(2) == 0) && Cursor is { } c)
             {
                 _glanceAt = c; _glance = GlanceTime;
-                if (!Eager && _rng.Next(4) == 0) LookDoubtful((float)GlanceTime);   // now and then a doubtful one
+                if (!Eager) PeekLook((float)GlanceTime);   // now and then a doubtful, winking or pleased one
             }
             else
             {
                 float a = Rand(0, MathF.Tau);
                 _glanceAt = P + new Vector2(MathF.Cos(a), MathF.Sin(a)) * Rand(LookRange * 0.8f, LookRange * 2);
                 _glance = Rand(1.2f, 2.5f);
+                if (_rng.Next(4) == 0) Express(Look.Peer, (float)_glance);   // peering at something over there
             }
         }
         if (!_haveHeading && _faceCalm >= FaceBackAfter)
@@ -625,10 +645,25 @@ public sealed partial class ToyScene
             }
             else if (_meh)
                 strokes.Add((V(-hgt * 0.32f, 0), V(hgt * 0.32f, 0)));                                  // - -
+            else if (_skewLook == Look.Pleased && skew > 0 && _drowsy == 0)
+            {
+                // ^ ^: the stroke folds at its top into a little arch, its ends spreading on the bottom.
+                float bottom = hgt / 2, k = hgt * 0.3f;
+                var foot = new Vector2(k * skew, -hgt * 0.1f * skew);
+                var apex = new Vector2(0, -hgt + (hgt - 2.2f * k) * skew);
+                strokes.Add((V(-foot.X, bottom + foot.Y), V(apex.X, bottom + apex.Y)));
+                strokes.Add((V(apex.X, bottom + apex.Y), V(foot.X, bottom + foot.Y)));
+            }
             else
             {
                 float open = _wide > 0 ? 1.3f : 1f;
-                if (side == _skewSide) open *= 1 - 0.5f * skew;                     // doubtful: one eye narrowed
+                open *= _skewLook switch
+                {
+                    Look.Doubt when side == _skewSide => 1 - 0.5f * skew,          // one eye narrowed
+                    Look.Wink when side == _skewSide => 1 - skew,                   // one eye shut
+                    Look.Peer => 1 - 0.55f * skew,                                  // both narrowed
+                    _ => 1,
+                };
                 if (_blink >= 0) open *= 1 - 0.85f * MathF.Sin(MathF.PI * _blink / BlinkTime);
                 open *= 1 - 0.8f * _drowsy;
                 // Standing on its bottom end (v points down): opening less only lowers the top.

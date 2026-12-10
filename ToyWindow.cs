@@ -33,6 +33,11 @@ internal static class Program
             SceneTests.RunDrag(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--eyes-test")
+        {
+            SceneTests.RunEyes(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--crack-test")
         {
             SceneTests.RunCracks(args[1]);

@@ -289,6 +289,38 @@ internal static class SceneTests
         return frames;
     }
 
+    // ---------------------------------------------------------------- eyes test
+
+    /// <summary>
+    /// Each passing look on the resting cube, a row per look, shot across its length (easing in,
+    /// held, easing out). Run with <c>--eyes-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunEyes(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        const float Length = 1.2f;
+        var rows = new List<List<byte[]>>();
+        foreach (var look in ToyScene.LookNames)
+        {
+            var scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            for (double t = 0; t < 3; t += Dt) scene.Step(Dt);   // settle and face the viewer
+            scene.TestLook(look, Length);
+            using var cam = new Camera();
+            var frames = new List<byte[]>();
+            double time = 0;
+            for (int i = 0; i < Columns; i++)
+            {
+                double at = Length * i / (Columns - 1);
+                for (; time < at - 1e-9; time += Dt) scene.Step(Dt);
+                frames.Add(cam.Shoot(scene));
+            }
+            rows.Add(frames);
+        }
+        WriteSheet(Path.Combine(dir, "looks.png"), rows.ToArray());
+    }
+
     // ---------------------------------------------------------------- bounce test
 
     private static readonly float[] ThrowSpeeds = { 500, 1200, 2200 };   // below the shatter speed (2600)

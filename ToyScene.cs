@@ -199,7 +199,7 @@ public sealed partial class ToyScene
     /// <summary>Claude has work running out of sight (agents, background commands, a main turn in a hidden window): swirl the liquid.</summary>
     public bool Stirring { get; set; }
 
-    // Hooks for the offline scene tests (SceneTests: --stir-test, --bounce-test, --crack-test).
+    // Hooks for the offline scene tests (SceneTests: --stir-test, --bounce-test, --crack-test, --eyes-test).
     internal bool HideEyes { get; set; }
     internal bool NoAutoActs { get; set; }
     internal Vector2 ShownCentre => DisplayP;
@@ -208,6 +208,8 @@ public sealed partial class ToyScene
     internal void Reseed(int seed) => _rng = new Random(seed);
     internal void TestAct(string name) => StartAct(Enum.Parse<IdleAct>(name));
     internal static string[] ActNames => RandomActs.Select(a => a.ToString()).ToArray();
+    internal void TestLook(string name, float seconds) { _skew = 0; Express(Enum.Parse<Look>(name), seconds); }
+    internal static string[] LookNames => Enum.GetNames<Look>();
 
     // Doze: nod off where it stands, then jerk awake; or (variant 1) come round slowly and shake it off.
     private const int DozeGentle = 1;
@@ -1492,8 +1494,12 @@ public sealed partial class ToyScene
         {
             _glanceAt = c;
             _glance = _lookStep + 0.6;
-            if (_rng.Next(3) == 0) LookDoubtful((float)_glance);   // oh, it's you
-            else _wide = 0.8f;                          // oh, there you are
+            switch (_rng.Next(6))
+            {
+                case 0: case 1: LookDoubtful((float)_glance); break;   // oh, it's you
+                case 2: Express(Look.Pleased, (float)_glance); break;  // oh, it's you!
+                default: _wide = 0.8f; break;                          // oh, there you are
+            }
             return;
         }
         float side = step % 2 == 0 ? _lookSide : -_lookSide;
