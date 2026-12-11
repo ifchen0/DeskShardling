@@ -162,11 +162,11 @@ public sealed partial class ToyScene
             if (HuskRoom) _pendingHusk = CaptureHusk();  // a later pose replaces one not yet left behind
         }
 
-        // Once the toy starts to step off it, it fades in fully, however far the toy goes: a short step
-        // must not leave it stuck half shown.
-        // Once shown it is no longer pending, so a pose taken meanwhile can't leave it half faded in.
+        // It shows only once the toy is fully clear of it (bounding circles apart, rims included), so the
+        // two are never seen overlapping; until then a short step leaves it hidden. Once shown it fades
+        // in fully and is no longer pending, so a pose taken meanwhile can't leave it half faded in.
         if (_pendingHusk is { } h && State == ToyState.Intact && !_morph &&
-            Vector2.Distance(DisplayP, h.Center) > 0.45f * (h.Radius + BodyRadius))
+            Vector2.Distance(DisplayP, h.Center) > h.Radius + BodyRadius + 6 * h.LineScale)
         {
             h.Id = _nextHuskId++;
             _husks.Add(h);
