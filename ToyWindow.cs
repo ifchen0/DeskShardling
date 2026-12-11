@@ -627,6 +627,7 @@ internal sealed partial class ToyWindow : IDisposable
         AppendMenu(settings, MF_SEPARATOR, 0, null);
         AddClaudeItems(settings);
         AddChatItems(settings);
+        AddScheduleItems(settings);
         AppendMenu(settings, MF_SEPARATOR, 0, null);
         AddWaterItems(settings);
         AppendMenu(settings, MF_SEPARATOR, 0, null);
@@ -655,6 +656,7 @@ internal sealed partial class ToyWindow : IDisposable
         else if (OnWaterMenu(cmd)) { }
         else if (OnPicksMenu(cmd)) { }
         else if (OnChatMenu(cmd)) { }
+        else if (OnScheduleMenu(cmd)) { }
         else OnQuoteMenu(cmd);
     }
 

@@ -16,14 +16,21 @@ public sealed class ScheduledTask
     public string Prompt { get; set; } = "";
     public string At { get; set; } = "09:00";
     public string Days { get; set; } = "Daily";
-    /// <summary>The day it last ran ("yyyy-MM-dd"), so it runs once that day.</summary>
-    public string? LastRun { get; set; }
 
-    public bool Due(DateTime now)
+    /// <summary>Due now, unless it already ran today (<paramref name="lastRun"/>: the day it last ran, "yyyy-MM-dd").</summary>
+    public bool Due(DateTime now, string? lastRun)
     {
-        if (LastRun == Today(now)) return false;
+        if (lastRun == Today(now)) return false;
         if (!TimeSpan.TryParseExact(At.Trim(), @"h\:mm", CultureInfo.InvariantCulture, out var at)) return false;
         return now.TimeOfDay >= at && OnDay(now.DayOfWeek);
+    }
+
+    /// <summary>One menu line: when, then what.</summary>
+    public string Describe()
+    {
+        string what = Prompt.ReplaceLineEndings(" ").Trim();
+        if (what.Length > 40) what = what[..39] + "…";
+        return $"{Days.Trim()} {At.Trim()}\t{what}";
     }
 
     private bool OnDay(DayOfWeek day)
@@ -36,6 +43,67 @@ public sealed class ScheduledTask
     }
 
     public static string Today(DateTime now) => now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// The schedule, in a file of its own next to the settings (schedule.json), edited by hand: read afresh
+/// whenever it changes, so edits count while the toy runs, and never written by the toy except to start it.
+/// </summary>
+internal static class ScheduleFile
+{
+    public static string FilePath =>
+        Path.Combine(Path.GetDirectoryName(Settings.FilePath)!, "schedule.json");
+
+    private const string Template =
+        "// Prompts DeskShardling runs by itself while \"Double-click to chat with Claude\" is on.\n" +
+        "// Each one: what to send (a /skill or any prompt), At (local time \"HH:mm\"),\n" +
+        "// Days (\"Daily\", \"Weekdays\", or days such as \"Mon,Thu\"). At most once a day.\n" +
+        "// Example: { \"Prompt\": \"/my-skill\", \"At\": \"09:00\", \"Days\": \"Weekdays\" }\n" +
+        "[\n]\n";
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private static DateTime _readTime;
+    private static List<ScheduledTask> _tasks = new();
+    private static bool _broken;
+
+    /// <summary>The tasks, read again if the file changed; broken: the file couldn't be read as a schedule.</summary>
+    public static (List<ScheduledTask> tasks, bool broken) Load()
+    {
+        try
+        {
+            var time = File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : default;
+            if (time == _readTime) return (_tasks, _broken);
+            _readTime = time;
+            _broken = false;
+            _tasks = time == default ? new()
+                : JsonSerializer.Deserialize<List<ScheduledTask>>(File.ReadAllText(FilePath), Json) ?? new();
+            _tasks.RemoveAll(s => s == null || string.IsNullOrWhiteSpace(s.Prompt));
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            _tasks = new();
+            _broken = true;
+        }
+        return (_tasks, _broken);
+    }
+
+    /// <summary>Write the commented empty schedule, if there is no file yet.</summary>
+    public static void EnsureExists()
+    {
+        try
+        {
+            if (File.Exists(FilePath)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, Template);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 }
 
 /// <summary>A scheduled run that ended: its chat session, what it ran, and the line to say about it.</summary>

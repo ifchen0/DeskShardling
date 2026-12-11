@@ -3,7 +3,7 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Scheduled prompts (<see cref="Settings.Schedule"/>): run one at a time in the background while the chat is
+/// Scheduled prompts (<see cref="ScheduleFile"/>): run one at a time in the background while the chat is
 /// on, the swirl showing meanwhile; each one's outcome waits until the user is here and the bubble is free,
 /// then says its line. A double-click opens that run's chat, to answer what it asks. An outcome stays until
 /// its chat is opened: a bubble clicked away or gone otherwise is said again when the user comes back from
@@ -20,6 +20,30 @@ internal sealed partial class ToyWindow
     private string? _scheduleShown;                     // the session whose outcome the bubble is saying
     private double _scheduleAgainAt;                    // no outcome is said before this
     private bool _scheduleAway;
+
+    private const int MenuScheduleEdit = 18;
+
+    /// <summary>In the Claude group of Settings, with the chat: the schedule as it stands, and a way to edit it.</summary>
+    private void AddScheduleItems(IntPtr menu)
+    {
+        if (!ClaudePicks.CliAvailable) return;
+        var sub = CreatePopupMenu();
+        var (tasks, broken) = ScheduleFile.Load();
+        if (broken) AppendMenu(sub, MF_STRING | MF_GRAYED, 0, "schedule.json can't be read");
+        else if (tasks.Count == 0) AppendMenu(sub, MF_STRING | MF_GRAYED, 0, "Nothing scheduled");
+        foreach (var task in tasks) AppendMenu(sub, MF_STRING | MF_GRAYED, 0, task.Describe());
+        AppendMenu(sub, MF_SEPARATOR, 0, null);
+        AppendMenu(sub, MF_STRING, MenuScheduleEdit, "Edit schedule…");
+        AppendMenu(menu, MF_POPUP | (ChatEnabled ? 0 : MF_GRAYED), sub, "Scheduled prompts");
+    }
+
+    private bool OnScheduleMenu(int cmd)
+    {
+        if (cmd != MenuScheduleEdit) return false;
+        ScheduleFile.EnsureExists();
+        OpenSettingsFile(ScheduleFile.FilePath);
+        return true;
+    }
 
     /// <summary>Hook events of the run under way are its own business: its outcome is told when it ends.</summary>
     private bool IsScheduledSession(string session) => _scheduled != null && _scheduled.Session == session;
@@ -48,9 +72,10 @@ internal sealed partial class ToyWindow
         {
             _scheduleCheckedAt = t;
             var now = DateTime.Now;
-            if (_settings.Schedule.Find(s => s.Due(now)) is { } task)
+            var last = _settings.ScheduleLastRun;
+            if (ScheduleFile.Load().tasks.Find(s => s.Due(now, last.GetValueOrDefault(s.Prompt.Trim()))) is { } task)
             {
-                task.LastRun = ScheduledTask.Today(now);  // set first: a run that fails isn't retried all day
+                last[task.Prompt.Trim()] = ScheduledTask.Today(now);  // set first: a run that fails isn't retried all day
                 SaveSettings();
                 _scheduled = new ScheduledRun(task.Prompt.Trim(), () => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
             }

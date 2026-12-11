@@ -364,9 +364,9 @@ internal sealed partial class ToyWindow
     /// couldn't be written), Notepad; failing that, nothing. Runs inside the window procedure, where an
     /// unhandled exception would end the app.
     /// </summary>
-    private static void OpenSettingsFile()
+    private static void OpenSettingsFile(string? file = null)
     {
-        var path = Settings.FilePath;
+        var path = file ?? Settings.FilePath;
         try
         {
             if (File.Exists(path))

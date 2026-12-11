@@ -51,11 +51,8 @@ public sealed class Settings
     /// <summary>The chat's session, continued the next time it opens; null for a new one.</summary>
     public string? ChatSession { get; set; }
 
-    /// <summary>
-    /// Prompts the chat runs by itself at set times (see <see cref="ScheduledRun"/>), edited by hand here.
-    /// Each waits for the chat to be on; none to begin with.
-    /// </summary>
-    public List<ScheduledTask> Schedule { get; set; } = new();
+    /// <summary>The day each scheduled prompt (<see cref="ScheduleFile"/>) last ran ("yyyy-MM-dd"), by prompt.</summary>
+    public Dictionary<string, string> ScheduleLastRun { get; set; } = new();
 
     /// <summary>Scheduled runs that ended and wait to be told to the user, oldest first.</summary>
     public List<ScheduledResult> ScheduleWaiting { get; set; } = new();
@@ -148,8 +145,7 @@ public sealed class Settings
     {
         Exclude ??= new();
         Exclude.RemoveAll(string.IsNullOrWhiteSpace);
-        Schedule ??= new();
-        Schedule.RemoveAll(s => s == null || string.IsNullOrWhiteSpace(s.Prompt));
+        ScheduleLastRun ??= new();
         ScheduleWaiting ??= new();
         ScheduleWaiting.RemoveAll(w => w == null || string.IsNullOrEmpty(w.Session));
         if (!double.IsFinite(Size)) Size = 1;
