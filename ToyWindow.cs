@@ -279,6 +279,7 @@ internal sealed partial class ToyWindow : IDisposable
 
         ClaudeTick(t);
         ChatTick(t);
+        ScheduleTick(t);
         PicksNear(t);
         bool bubbleMoving = UpdateBubble(t);
 

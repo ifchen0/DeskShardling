@@ -257,7 +257,8 @@ internal sealed partial class ToyWindow
     /// </summary>
     private void KeepSticky(double t)
     {
-        bool read = _bubbleClosing || BubbleHovered();
+        // A scheduled run's outcome isn't let go by a passing cursor: it waits to be clicked.
+        bool read = _bubbleClosing || _stickyProject != ScheduledSticky && BubbleHovered();
         bool back = false;
         if (!read && t - _lastFrontCheck >= 1)
         {

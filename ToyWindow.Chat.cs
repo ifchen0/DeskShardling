@@ -44,6 +44,7 @@ internal sealed partial class ToyWindow
         bool isOpen = _chatWindow is { IsOpen: true };
         if (session != null)
         {
+            ScheduleOpened(session);
             if (_chat.SessionId != session)
             {
                 _chat.Open(session);
@@ -85,7 +86,9 @@ internal sealed partial class ToyWindow
         w.RestoreRequested += id => { if (id.Length > 0) Refresh(() => ChatTranscript.Restore(ClaudeChat.Folder, id)); };
         w.OpenRequested += id =>
         {
-            if (_chat == null || id.Length == 0 || id == _chat.SessionId) return;
+            if (_chat == null || id.Length == 0) return;
+            ScheduleOpened(id);
+            if (id == _chat.SessionId) return;
             _chat.Open(id);
             _chatCleared = true;
         };

@@ -126,6 +126,7 @@ internal sealed partial class ToyWindow
         var e = doc.RootElement;
         string ev = Str(e, "hook_event_name") ?? "";
         string session = Str(e, "session_id") ?? "";
+        if (IsScheduledSession(session)) return;
         // The chat window's own session: "on screen" means that window is in view (see ClaudeOnScreen).
         _eventFromChat = IsChatFolder(Str(e, "cwd"));
         _eventSession = session;
@@ -476,6 +477,7 @@ internal sealed partial class ToyWindow
     private bool ClaudeInFront(string project)
     {
         if (project == ChatSticky) return _chatWindow is { IsOpen: true } w && GetForegroundWindow() == w.Handle;
+        if (project == ScheduledSticky) return false;   // no window of its own: up until read or clicked
         var h = GetForegroundWindow();
         if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out uint pid) == 0) return false;
         if (ProcessName(pid) is not { } name || !ClaudeHosts.Contains(name)) return false;
