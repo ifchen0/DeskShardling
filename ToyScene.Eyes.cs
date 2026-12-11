@@ -98,6 +98,9 @@ public sealed partial class ToyScene
     // so its upright edges stay upright on screen. Eye face +Z: yaw 0 faces the viewer.
     private const float RestYaw = -0.6f, RestPitch = -0.45f;
     private const float LookUpPitch = 0.4f;             // tipped back, looking up at a cursor just above it
+    // Following the cursor it may face square on or side on, but left to itself it stays at least
+    // this far off both, so it doesn't sit there looking like a flat square.
+    private const float RestMinYaw = 0.4f;              // rad (about 23 degrees)
     // Headings come in steps, so a cursor moving about nearby doesn't keep it turning (and repainting):
     // it turns only once the cursor calls for another step, and stays put until it is clearly past
     // halfway to the next one (no flicker on a boundary).
@@ -507,6 +510,8 @@ public sealed partial class ToyScene
             {
                 _toPitch = RestPitch;                                       // stop looking up or down
                 if (MathF.Abs(_toYaw) > MathF.PI / 2) _toYaw = RestYaw;     // looked behind: turn back
+                // Left square on or side on (one flat face): turn just enough to show it as a cube.
+                else _toYaw = (_toYaw > 0 ? 1 : -1) * Math.Clamp(MathF.Abs(_toYaw), RestMinYaw, MathF.PI / 2 - RestMinYaw);
             }
         }
 
