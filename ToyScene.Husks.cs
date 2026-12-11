@@ -1,0 +1,262 @@
+using System.Numerics;
+
+namespace DeskShardling;
+
+/// <summary>An empty glass copy left where the toy stood: one frozen pose, no water, no eyes, no glow.</summary>
+public sealed class Husk
+{
+    internal readonly record struct Tri(Vector3[] W, Vector3 N, bool[] Edge, Rgb Fill, float FillA, bool Front);
+
+    public int Id { get; internal set; }
+    internal Tri[] Tris = [];                     // back to front
+    internal List<Vector2> Outline = [];          // convex hull, scene DIPs
+    internal float LineScale;
+    internal bool Broken;                               // taken from a rearranged shape: drawn piece by piece
+    internal Vector2 Center;
+    internal float Radius;
+    /// <summary>0 while the toy still stands in it, 1 once it has stepped clear.</summary>
+    public float Opacity { get; internal set; }
+    internal bool Revealed => Opacity >= 1;
+
+    /// <summary>Drawing extent, scene DIPs (the rim included).</summary>
+    public Rect Bounds { get; internal set; }
+
+    internal void Move(Vector2 d)
+    {
+        foreach (var t in Tris)
+            for (int i = 0; i < 3; i++) t.W[i] += new Vector3(d, 0);
+        for (int i = 0; i < Outline.Count; i++) Outline[i] += d;
+        Center += d;
+        Bounds = Bounds with { X = Bounds.X + d.X, Y = Bounds.Y + d.Y };
+    }
+
+    internal bool Contains(Vector2 p)
+    {
+        if (Outline.Count < 3) return false;
+        bool? side = null;
+        for (int i = 0; i < Outline.Count; i++)
+        {
+            var a = Outline[i];
+            var b = Outline[(i + 1) % Outline.Count];
+            float c = (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+            if (c == 0) continue;
+            if (side == null) side = c > 0;
+            else if (side != c > 0) return false;
+        }
+        return true;
+    }
+}
+
+/// <summary>
+/// Husks: now and then a pose from an idle act is kept as an empty glass copy. It stays hidden while
+/// the toy stands in it and shows as the toy moves off (roaming, dragged, vanishing), so the toy seems
+/// to step out of its own shell. Each husk is drawn once into its own still layer, so it costs nothing
+/// per frame. The cursor passing over it, or the toy bumping into it, breaks it into chips.
+/// </summary>
+public sealed partial class ToyScene
+{
+    private const int MaxHusks = 3;
+    private const double HuskChance = 0.3;              // per act that changes the shape's pose
+
+    private static readonly IdleAct[] HuskActs =
+    {
+        IdleAct.Spin, IdleAct.Hop, IdleAct.Shiver, IdleAct.Stretch, IdleAct.Recolour, IdleAct.Shrink,
+        IdleAct.Slosh, IdleAct.Jiggle, IdleAct.Doze, IdleAct.Roll,
+    };
+
+    private readonly List<Husk> _husks = new();
+    private Husk? _pendingHusk;                         // taken, waiting for the toy to step out of it
+    private float _huskAtU = float.NaN;                 // act progress at which to take one, NaN if not this act
+    private double _huskAtMorph = double.NaN;           // state time in a rearrange at which to take one
+    private bool _huskDue, _husksChanged;
+    private int _nextHuskId = 1;
+    private Vector2? _huskPrevCursor;
+
+    /// <summary>The husks on screen, for the window to give each its own layer.</summary>
+    public IReadOnlyList<Husk> Husks => _husks;
+
+    private bool HuskRoom => _husks.Count < MaxHusks && !_leaving;
+
+    /// <summary>At the start of an act: maybe keep a pose from somewhere in it.</summary>
+    private void PlanHusk()
+    {
+        _huskAtU = HuskRoom && Array.IndexOf(HuskActs, _act) >= 0 && _rng.NextDouble() < HuskChance
+            ? Rand(0.25f, 0.8f) : float.NaN;
+    }
+
+    private void PlanMorphHusk()
+    {
+        _huskAtMorph = HuskRoom && _rng.NextDouble() < HuskChance
+            ? MorphBurst + MorphAssemble + MorphStagger + Rand(0.3f, 2.5f) : double.NaN;
+    }
+
+    /// <summary>Called with the act's progress each step.</summary>
+    private void CheckHuskMoment(float u)
+    {
+        if (float.IsNaN(_huskAtU) || u < _huskAtU) return;
+        _huskAtU = float.NaN;
+        _huskDue = true;
+    }
+
+    private void CheckMorphHuskMoment()
+    {
+        if (double.IsNaN(_huskAtMorph) || _stateTime < _huskAtMorph) return;
+        _huskAtMorph = double.NaN;
+        _huskDue = true;
+    }
+
+    /// <summary>The glass as drawn right now, without water, eyes, glow or flashes.</summary>
+    private Husk CaptureHusk()
+    {
+        bool broken = State != ToyState.Intact;
+        var deform = broken ? Matrix3x2.Identity : Deform();
+        var centre = DisplayP;
+        var tint = Tints[_hueIndex];
+        var tris = new List<(Husk.Tri t, float z)>();
+        foreach (var s in _shards)
+        {
+            var w = new Vector3[3];
+            for (int i = 0; i < 3; i++)
+            {
+                var v = s.Pos + Vector3.Transform((s.V[i] - s.C) * _size, s.Rot);
+                var d = Vector2.Transform(new Vector2(v.X - centre.X, v.Y - centre.Y), deform);
+                w[i] = new Vector3(centre.X + d.X, centre.Y + d.Y, v.Z);
+            }
+            var n = Vector3.Transform(s.N, s.Rot);
+            bool front = n.Z > 0;
+            float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
+            float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 24) : 0;
+            float fillA = front ? 0.12f + 0.28f * diffuse : 0.07f;
+            tris.Add((new Husk.Tri(w, n, (bool[])s.Edge.Clone(), Shade(tint, 0.15f + 0.6f * diffuse + spec), fillA, front),
+                      (w[0].Z + w[1].Z + w[2].Z) / 3));
+        }
+        var all = tris.SelectMany(t => t.t.W).ToList();
+        var outline = Hull.Of(all);
+        float lineScale = MathF.Sqrt(_size * _shrink);
+        float pad = 6 * lineScale;                      // the widest rim stroke, and some
+        float minX = all.Min(v => v.X) - pad, maxX = all.Max(v => v.X) + pad;
+        float minY = all.Min(v => v.Y) - pad, maxY = all.Max(v => v.Y) + pad;
+        var c = outline.Aggregate(Vector2.Zero, (a, p) => a + p) / Math.Max(1, outline.Count);
+        return new Husk
+        {
+            Tris = tris.OrderBy(t => t.z).Select(t => t.t).ToArray(),
+            Outline = outline,
+            LineScale = lineScale,
+            Broken = broken,
+            Center = c,
+            Radius = outline.Count == 0 ? 0 : outline.Max(p => Vector2.Distance(p, c)),
+            Bounds = new Rect(minX, minY, maxX - minX, maxY - minY),
+        };
+    }
+
+    /// <summary>Once per step, after the pieces have been posed.</summary>
+    private void UpdateHusks(float dt)
+    {
+        _husksChanged = false;
+        if (_huskDue)
+        {
+            _huskDue = false;
+            if (HuskRoom) _pendingHusk = CaptureHusk();  // a later pose replaces one not yet left behind
+        }
+
+        // Shows as the toy steps off it: from a little apart to fully clear.
+        if (_pendingHusk is { } h && State == ToyState.Intact && !_morph)
+        {
+            float reach = h.Radius + BodyRadius;
+            float show = Math.Clamp((Vector2.Distance(DisplayP, h.Center) - 0.45f * reach) / (0.55f * reach), 0, 1);
+            if (show > 0)
+            {
+                if (h.Id == 0)
+                {
+                    h.Id = _nextHuskId++;
+                    _husks.Add(h);
+                }
+                if (show > h.Opacity) { h.Opacity = show; _husksChanged = true; }
+                if (h.Revealed) _pendingHusk = null;
+            }
+        }
+
+        // Touched: by the cursor passing over it, or by the toy running into it.
+        var cursor = Cursor;
+        var cursorVel = cursor is { } now && _huskPrevCursor is { } before && dt > 0 ? (now - before) / dt : Vector2.Zero;
+        _huskPrevCursor = cursor;
+        for (int i = _husks.Count - 1; i >= 0; i--)
+        {
+            var k = _husks[i];
+            if (!k.Revealed) continue;
+            if (cursor is { } p && k.Contains(p)) Crumble(k, p, cursorVel);
+            else if (State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < 0.75f * BodyRadius + 0.6f * k.Radius)
+                Crumble(k, DisplayP, Vel);
+        }
+    }
+
+    /// <summary>Break a husk into chips flying on with what touched it.</summary>
+    private void Crumble(Husk h, Vector2 at, Vector2 push)
+    {
+        _husks.Remove(h);
+        _husksChanged = true;
+        if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
+        float burst = 40 + 0.15f * push.Length();
+        foreach (var t in h.Tris)
+        {
+            var c = (t.W[0] + t.W[1] + t.W[2]) / 3;
+            var away = new Vector2(c.X - at.X, c.Y - at.Y);
+            away = away.LengthSquared() < 1 ? new Vector2(Rand(-1, 1), Rand(-1, 1)) : Vector2.Normalize(away);
+            _chips.Add(new Chip
+            {
+                Pos = new Vector2(c.X, c.Y),
+                Vel = push * Rand(0.25f, 0.55f) + away * burst * Rand(0.6f, 1.3f),
+                V = t.W.Select(v => v - c).ToArray(),
+                N = t.N,
+                Rot = Quaternion.Identity,
+                Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 12),
+                Life = Rand(0.6f, 1.1f),
+            });
+        }
+    }
+
+    /// <summary>All husks break (the toy is leaving).</summary>
+    private void CrumbleAllHusks()
+    {
+        _pendingHusk = null;
+        foreach (var h in _husks.ToList()) Crumble(h, h.Center, Vector2.Zero);
+    }
+
+    private void ShiftHusks(Vector2 d)
+    {
+        // New ids: the window draws them again at the new spot.
+        foreach (var h in _husks) { h.Move(d); h.Id = _nextHuskId++; }
+        if (_pendingHusk is { Id: 0 } p) p.Move(d);
+        _husksChanged = true;
+    }
+
+    /// <summary>For the husk test: start an act that surely leaves a husk halfway through.</summary>
+    internal void TestHuskAct(string name)
+    {
+        StartAct(Enum.Parse<IdleAct>(name));
+        if (_morph) _huskAtMorph = MorphBurst + MorphAssemble + MorphStagger + 1;
+        else _huskAtU = 0.5f;
+    }
+
+    internal bool HasPendingHusk => _pendingHusk != null;
+
+    internal static string[] HuskActNames => HuskActs.Select(a => a.ToString()).Append("Morph").ToArray();
+
+    /// <summary>Draw one husk, as the glass of <see cref="Draw"/> would be with nothing inside.</summary>
+    public void DrawHusk(Renderer r, Husk h)
+    {
+        r.Opacity = 1;
+        if (h.Broken) foreach (var t in h.Tris) r.Rim(Hull.Of(t.W), h.LineScale * ShardRimWidth, ShardRimAlpha);
+        else r.Rim(h.Outline, h.LineScale, 1);
+        foreach (var t in h.Tris)
+        {
+            r.FillPolygon(t.W, t.Fill, t.FillA);
+            float edgeA = t.Front ? 0.85f : 0.3f;
+            for (int i = 0; i < 3; i++)
+            {
+                if (t.Edge[i]) r.Line(t.W[i], t.W[(i + 1) % 3], White, edgeA, (t.Front ? 1.2f : 0.8f) * h.LineScale);
+                else if (h.Broken) r.Line(t.W[i], t.W[(i + 1) % 3], White, edgeA * 0.4f, 0.6f * h.LineScale);
+            }
+        }
+    }
+}

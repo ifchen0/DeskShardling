@@ -45,6 +45,7 @@ public sealed partial class ToyScene
     {
         public Vector2 Pos, Vel;
         public Vector3[] V = null!;                      // triangle about its centre, DIP
+        public Vector3 N = Vector3.UnitZ;                // its normal before turning
         public Quaternion Rot;
         public Vector3 Spin;                             // rad/s
         public float Life, Age;
@@ -113,7 +114,7 @@ public sealed partial class ToyScene
         {
             float fade = Math.Clamp((c.Life - c.Age) / 0.3f, 0, 1);
             var pts = c.V.Select(v => new Vector3(c.Pos, 0) + Vector3.Transform(v, c.Rot)).ToArray();
-            var n = Vector3.Transform(Vector3.UnitZ, c.Rot);
+            var n = Vector3.Transform(c.N, c.Rot);
             if (n.Z < 0) n = -n;
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 8);

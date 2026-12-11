@@ -308,6 +308,7 @@ public sealed partial class ToyScene
             }
         }
         if (_morphCaptured) _morphYaw += _morphSpin * dt;
+        CheckMorphHuskMoment();
         if (_stateTime >= _morphEnd) BeginReform();
     }
 }

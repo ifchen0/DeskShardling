@@ -558,7 +558,7 @@ public sealed partial class ToyScene
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || Resizing ||
-        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading);
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged;
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -1045,6 +1045,7 @@ public sealed partial class ToyScene
             SetState(ToyState.Intact);
             _flash = 0.6; // little glow when whole again
         }
+        UpdateHusks(dt);
     }
 
     /// <summary>Turn up again after fading away: assemble at a random spot (the roaming moves it off clutter).</summary>
@@ -1092,6 +1093,7 @@ public sealed partial class ToyScene
         foreach (var b in _bubbles) b.Pos += d;
         foreach (var dr in _drops) dr.Pos += d;
         foreach (var ch in _chips) ch.Pos += d;
+        ShiftHusks(d);
     }
 
     /// <summary>Entrance where it is: the shards flying in, or popping up whole (<see cref="PopIn"/>), either as likely.</summary>
@@ -1265,6 +1267,8 @@ public sealed partial class ToyScene
                 break;
         }
 
+        CheckHuskMoment(u);
+
         if (u >= 1)
         {
             if (_act == IdleAct.Roll && _variant == RollBack && _actStep == 0)
@@ -1305,9 +1309,10 @@ public sealed partial class ToyScene
         if (_act == IdleAct.Bubbles && LiquidSolid() == null) _act = IdleAct.Glint;   // nothing to bubble
         if (_act == IdleAct.Morph)
         {
-            if (BeginMorph()) return;                   // it takes over from here, as a break does
+            if (BeginMorph()) { PlanMorphHusk(); return; }  // it takes over from here, as a break does
             _act = IdleAct.Spin;
         }
+        PlanHusk();
 
         switch (_act)
         {
@@ -1809,6 +1814,7 @@ public sealed partial class ToyScene
     private void ClearIdleOffsets()
     {
         _act = IdleAct.None;
+        _huskAtU = float.NaN;
         FoldActSquash();
         _idleOff = Vector2.Zero;
         _idleRot = Quaternion.Identity;
@@ -2814,6 +2820,7 @@ public sealed partial class ToyScene
     public void Leave()
     {
         if (_leaving) return;
+        CrumbleAllHusks();
         if (State == ToyState.Intact && !Dragging && _pop == Pop.None && _rng.Next(2) == 0)
         {
             PopOut();

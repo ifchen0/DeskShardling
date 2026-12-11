@@ -38,6 +38,11 @@ internal static class Program
             SceneTests.RunEyes(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--husk-test")
+        {
+            SceneTests.RunHusks(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--crack-test")
         {
             SceneTests.RunCracks(args[1]);
@@ -891,6 +896,17 @@ internal sealed partial class ToyWindow : IDisposable
         private Surface? _small, _wide, _shown, _bubble;
         private double _wideLastUsed;
         private IDWriteFactory? _dwrite;                // created on the first bubble
+        // Husks: one still layer each, under the shape, drawn once when it first shows.
+        private readonly Dictionary<int, HuskLayer> _huskLayers = new();
+
+        private sealed class HuskLayer : IDisposable
+        {
+            public required IDCompositionVisual Visual;
+            public required IDCompositionEffectGroup Fade;
+            public required Surface Surface;
+            public float Opacity = -1;
+            public void Dispose() { Fade.Dispose(); Visual.Dispose(); Surface.Dispose(); }
+        }
         private bool _uncommitted;
 
         private sealed class Surface : IDisposable
@@ -986,8 +1002,57 @@ internal sealed partial class ToyWindow : IDisposable
             if (_shown != s) { _visual.SetContent(s.Swap); _shown = s; }
             _visual.SetOffsetX(offset.X);
             _visual.SetOffsetY(offset.Y);
+            SyncHusks(scene);
             _comp.Commit().CheckError();
             _uncommitted = false;
+        }
+
+        /// <summary>Give each husk its layer (drawn once), drop the layers of husks gone, follow their fade-in.</summary>
+        private void SyncHusks(ToyScene scene)
+        {
+            var husks = scene.Husks;
+            if (_huskLayers.Count > 0)
+                foreach (var id in _huskLayers.Keys.Where(id => !husks.Any(h => h.Id == id)).ToList())
+                {
+                    _root.RemoveVisual(_huskLayers[id].Visual);
+                    _huskLayers[id].Dispose();
+                    _huskLayers.Remove(id);
+                }
+            foreach (var h in husks)
+            {
+                if (!_huskLayers.TryGetValue(h.Id, out var layer))
+                {
+                    // Whole pixels, like the small surface; scene DIPs -> client pixels is x * scale - 1.
+                    var b = h.Bounds;
+                    var offset = new Vector2(MathF.Floor((float)b.X * _scale - 1), MathF.Floor((float)b.Y * _scale - 1));
+                    int w = Math.Max(1, (int)MathF.Ceiling((float)b.Right * _scale - 1 - offset.X));
+                    int ht = Math.Max(1, (int)MathF.Ceiling((float)b.Bottom * _scale - 1 - offset.Y));
+                    var s = CreateSurface(w, ht);
+                    _dc.Target = s.Bitmap;
+                    _dc.BeginDraw();
+                    _dc.Clear(new Color4(0, 0, 0, 0));
+                    _dc.Transform = Matrix3x2.CreateTranslation(-(offset.X + 1) / _scale, -(offset.Y + 1) / _scale);
+                    scene.DrawHusk(_renderer, h);
+                    _dc.EndDraw().CheckError();
+                    _dc.Target = null;
+                    s.Swap.Present(1, PresentFlags.None).CheckError();
+
+                    _comp.CreateVisual(out var visual).CheckError();
+                    _comp.CreateEffectGroup(out var fade).CheckError();
+                    visual.SetEffect(fade);
+                    visual.SetContent(s.Swap);
+                    visual.SetOffsetX(offset.X);
+                    visual.SetOffsetY(offset.Y);
+                    _root.AddVisual(visual, false, _visual);   // under the shape
+                    layer = new HuskLayer { Visual = visual, Fade = fade, Surface = s };
+                    _huskLayers[h.Id] = layer;
+                }
+                if (layer.Opacity != h.Opacity)
+                {
+                    layer.Fade.SetOpacity(h.Opacity);
+                    layer.Opacity = h.Opacity;
+                }
+            }
         }
 
         /// <summary>Apply bubble moves / fades that no shape repaint has committed this frame.</summary>
@@ -1123,6 +1188,7 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _small?.Dispose();
             _wide?.Dispose();
+            foreach (var l in _huskLayers.Values) l.Dispose();
             HideBubble();
             _dwrite?.Dispose();
             _bubbleFade.Dispose();

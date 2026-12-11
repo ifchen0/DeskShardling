@@ -135,6 +135,7 @@ internal static class SceneTests
                 var c = centre ?? scene.ShownCentre;
                 rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(scale) *
                                Matrix3x2.CreateTranslation(Cell / 2f, Cell / 2f);
+                foreach (var h in scene.Husks) scene.DrawHusk(renderer, h);   // their own layers, under the shape
                 scene.Draw(renderer);
                 rt.EndDraw();
             }
@@ -371,5 +372,64 @@ internal static class SceneTests
             WriteSheet(Path.Combine(dir, $"bounce_{name}.png"), rows.ToArray());
         }
         File.WriteAllLines(Path.Combine(dir, "bounce.csv"), lines);
+    }
+
+    // ---------------------------------------------------------------- husk test
+
+    /// <summary>
+    /// A row per act that can leave a husk: the act at the moment the pose is kept, the toy gliding off
+    /// (the husk showing as it clears), the husk alone, then the cursor sweeping across it and the chips.
+    /// Run with <c>--husk-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunHusks(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var rows = new List<List<byte[]>>();
+        foreach (var act in ToyScene.HuskActNames)
+        {
+            var scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            scene.Reseed(Seed + 1);
+            scene.TestHuskAct(act);
+            using var cam = new Camera();
+            var frames = new List<byte[]>();
+            var home = scene.P;
+            double time = 0;
+            // Play the act out (and the cube back together after a rearrange).
+            for (; time < 12 && (scene.Acting || scene.State != ToyState.Intact); time += Dt)
+            {
+                scene.Step(Dt);
+                if (frames.Count == 0 && time > 0.2 && scene.HasPendingHusk) frames.Add(cam.Shoot(scene, home, Scale));
+            }
+            if (frames.Count == 0) frames.Add(cam.Shoot(scene, home, Scale));
+            for (double t = 0; t < 0.5; t += Dt) scene.Step(Dt);
+            // Slide off to the right a step at a time.
+            for (int i = 1; i <= 4; i++)
+            {
+                scene.P = home + new Vector2(14 * i, 0);
+                scene.Step(Dt);
+                frames.Add(cam.Shoot(scene, home, Scale));
+            }
+            scene.P = home + new Vector2(200, 0);
+            scene.Step(Dt);
+            frames.Add(cam.Shoot(scene, home, Scale));
+            // The cursor sweeps in from the left.
+            scene.Cursor = home + new Vector2(-60, 0);
+            scene.Step(Dt);
+            scene.Cursor = home + new Vector2(-50, 0);
+            scene.Step(Dt);
+            for (int i = 0; i < 8 && scene.Husks.Count > 0; i++) { scene.Cursor += new Vector2(15, 0); scene.Step(Dt); }
+            foreach (double at in new[] { 0.0, 0.1, 0.25, 0.5 })
+            {
+                double start = 0;
+                for (; start < at - 1e-9; start += Dt) scene.Step(Dt);
+                frames.Add(cam.Shoot(scene, home, Scale));
+            }
+            while (frames.Count < Columns) frames.Add(cam.Shoot(scene, home, Scale));
+            rows.Add(frames.Take(Columns).ToList());
+        }
+        WriteSheet(Path.Combine(dir, "husks.png"), rows.ToArray());
     }
 }
