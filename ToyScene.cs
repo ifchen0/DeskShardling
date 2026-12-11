@@ -500,7 +500,9 @@ public sealed partial class ToyScene
     private float _boredom = 0.3f;
 
     // Nod: each keystroke while the user types kicks a small damped nod.
-    private const float NodStiffness = 120f, NodDamping = 9f, NodKick = 2.2f, MaxNod = 0.3f;
+    // Nearly critically damped (critical = 2*sqrt(120), about 22): one dip and back, no bounce,
+    // so fast typing reads as nodding rather than shaking.
+    private const float NodStiffness = 120f, NodDamping = 20f, NodKick = 3.2f, MaxNod = 0.3f;
     private float _nod, _nodVel;
 
     // Glance: lean toward a newly shown window for a moment.
@@ -913,9 +915,20 @@ public sealed partial class ToyScene
 
     // Physics pose, then idle act, then ambient layers (sleep posture, nod).
     private Vector2 DisplayP => P + _idleOff + _sleepOff + new Vector2(0, _nod * 3f);
-    private Quaternion DisplayQ =>
-        Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Concatenate(
-            Q, _idleRot), _sleepRot), Quaternion.CreateFromAxisAngle(Vector3.UnitX, _nod));
+    private Quaternion DisplayQ
+    {
+        get
+        {
+            var q = Quaternion.Concatenate(Quaternion.Concatenate(Q, _idleRot), _sleepRot);
+            if (_nod == 0) return q;
+            // Nod about the eye face's own sideways axis, so +nod tips that face toward screen-down
+            // whichever way it is turned (about world X it would roll a face turned to the side).
+            var n = Vector3.Transform(_eyeFace, q);
+            var axis = Vector3.Cross(n, Vector3.UnitY);
+            axis = axis.LengthSquared() > 1e-4f ? Vector3.Normalize(axis) : -Vector3.UnitX;   // eyes straight up/down
+            return Quaternion.Concatenate(q, Quaternion.CreateFromAxisAngle(axis, _nod));
+        }
+    }
 
     /// <summary>The cube's six faces in body space: outward normal and four corners.</summary>
     private static (Vector3 N, Vector3[] Q)[] CubeFaces(float h)

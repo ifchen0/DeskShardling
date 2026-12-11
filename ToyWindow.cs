@@ -162,6 +162,10 @@ internal sealed partial class ToyWindow : IDisposable
     private uint _lastInputTick;
     private Vector2? _lastCursor;
     private bool _buttonWasDown;
+    private double _cursorMovedAt = double.NegativeInfinity;
+    // Slow mouse moves often send input that doesn't move the cursor a whole pixel; input this soon
+    // after the cursor last moved is taken as mouse, not a keystroke.
+    private const double KeyAfterMove = 0.3;
     private HashSet<IntPtr>? _knownWindows;
 
     private bool _pressed;
@@ -727,10 +731,13 @@ internal sealed partial class ToyWindow : IDisposable
     {
         if (UserInput.LastInputTick() is not { } tick) return;
         bool button = UserInput.MouseButtonDown();
-        if (_lastInputTick != 0 && tick != _lastInputTick && cursor == _lastCursor && !button && !_buttonWasDown)
+        double now = _clock.Elapsed.TotalSeconds;
+        if (cursor != _lastCursor) _cursorMovedAt = now;
+        if (_lastInputTick != 0 && tick != _lastInputTick && cursor == _lastCursor && !button && !_buttonWasDown
+            && now - _cursorMovedAt > KeyAfterMove)
         {
             _scene.KeyPressed();
-            _lastKeyAt = _clock.Elapsed.TotalSeconds;
+            _lastKeyAt = now;
         }
         _lastInputTick = tick;
         _lastCursor = cursor;
