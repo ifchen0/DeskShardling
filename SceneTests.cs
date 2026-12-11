@@ -123,9 +123,12 @@ internal static class SceneTests
         public byte[] Shoot(ToyScene scene) => Shoot(scene, null, Scale);
 
         /// <summary>Shoot centred on <paramref name="centre"/> (world DIPs; null follows the cube) at <paramref name="scale"/> pixels per DIP.</summary>
-        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale)
+        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale) => Shoot(scene, centre, scale, Cell, Cell, null);
+
+        /// <summary>As above at <paramref name="w"/> x <paramref name="h"/> pixels, with an arrow drawn at <paramref name="pointer"/> if given.</summary>
+        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale, int w, int h, Vector2? pointer)
         {
-            using var bmp = _wic.CreateBitmap(Cell, Cell, PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
+            using var bmp = _wic.CreateBitmap((uint)w, (uint)h, PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
             using var rt = _d2d.CreateWicBitmapRenderTarget(bmp, new RenderTargetProperties(
                 new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied)));
             using (var renderer = new Renderer(_d2d, rt))
@@ -134,13 +137,35 @@ internal static class SceneTests
                 rt.Clear(new Color4(28 / 255f, 32 / 255f, 38 / 255f, 1));
                 var c = centre ?? scene.ShownCentre;
                 rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(scale) *
-                               Matrix3x2.CreateTranslation(Cell / 2f, Cell / 2f);
-                foreach (var h in scene.Husks) scene.DrawHusk(renderer, h);   // their own layers, under the shape
+                               Matrix3x2.CreateTranslation(w / 2f, h / 2f);
+                // Their own layers, under the shape; the app fades a new one in on its composition layer.
+                foreach (var k in scene.Husks)
+                {
+                    if (k.Opacity >= 1) { scene.DrawHusk(renderer, k); continue; }
+                    using var layer = rt.CreateLayer();
+                    rt.PushLayer(new LayerParameters
+                    {
+                        ContentBounds = new Vortice.RawRectF(-1e6f, -1e6f, 1e6f, 1e6f),
+                        MaskTransform = Matrix3x2.Identity,
+                        Opacity = k.Opacity,
+                    }, layer);
+                    scene.DrawHusk(renderer, k);
+                    rt.PopLayer();
+                }
                 scene.Draw(renderer);
+                if (pointer is Vector2 at)
+                {
+                    // A plain arrow pointer, a fixed size on the picture whatever the zoom.
+                    float u = 1 / scale;
+                    var arrow = new[] { (0f, 0f), (0f, 17f), (4f, 13f), (7f, 20f), (10f, 19f), (7f, 12f), (12f, 12f) }
+                        .Select(q => new Vector3(at.X + q.Item1 * u, at.Y + q.Item2 * u, 0)).ToArray();
+                    renderer.FillPolygon(arrow, new Rgb(255, 255, 255), 1);
+                    renderer.OutlinePolygon(arrow, new Rgb(0, 0, 0), 1, 1.2f * u);
+                }
                 rt.EndDraw();
             }
-            var px = new byte[Cell * Cell * 4];
-            bmp.CopyPixels(Cell * 4, px);
+            var px = new byte[w * h * 4];
+            bmp.CopyPixels((uint)(w * 4), px);
             return px;
         }
 
@@ -480,5 +505,78 @@ internal static class SceneTests
             rows2.Add(frames.Take(Columns).ToList());
             WriteSheet(Path.Combine(dir, "trail.png"), rows2.ToArray());
         }
+    }
+
+    // ---------------------------------------------------------------- husk gif
+
+    /// <summary>
+    /// Frames for a showcase GIF of a throw trail: the toy thrown across, five husks left mid-flight,
+    /// then a pointer sweeping through them. Writes <c>frame_0000.png</c>... at 30 fps into
+    /// <paramref name="dir"/>, framed to the whole trail. Run with <c>--husk-gif &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunHuskGif(string dir)
+    {
+        const int W = 720, H = 300, StepsPerFrame = 2;   // 60 Hz steps, 30 fps frames
+        float ThrowSpeed = float.TryParse(Environment.GetEnvironmentVariable("DS_THROW"), out var v) ? v : 250;
+        Directory.CreateDirectory(dir);
+        foreach (var old in Directory.GetFiles(dir, "frame_*.png")) File.Delete(old);
+
+        // The run, played twice from the same seed: once to find the framing, once to shoot it.
+        void Play(Action<ToyScene, Vector2?> frame)
+        {
+            var scene = NewScene(stir: false);
+            scene.Field = new Playfield(new[] { new Rect(0, 0, 1400, 600) });
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            scene.P = new Vector2(120, 300);
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            scene.P = new Vector2(120, 300);
+            Vector2? pointer = null;
+            void Run(int frames, Func<int, Vector2?>? move = null)
+            {
+                for (int f = 0; f < frames; f++)
+                {
+                    for (int s = 0; s < StepsPerFrame; s++)
+                    {
+                        if (move != null) { pointer = move(f * StepsPerFrame + s); scene.Cursor = pointer; }
+                        scene.Step(Dt);
+                    }
+                    frame(scene, pointer);
+                }
+            }
+            Run(15);                                          // sitting still a moment
+            scene.TestThrowTrail(new Vector2(ThrowSpeed, 0));
+            int flight = 0;
+            for (; flight < 150 && (scene.Vel.Length() > 5 || flight < 30); flight++) Run(1);
+            Run(24);                                          // settled, the trail behind it
+            if (scene.Husks.Count > 0)
+            {
+                float y = scene.Husks.Average(k => k.Center.Y);
+                float x0 = scene.Husks.Min(k => k.Center.X - k.Radius) - 40;
+                float x1 = scene.Husks.Max(k => k.Center.X + k.Radius) + 10;
+                int steps = (int)((x1 - x0) / (450 * Dt));   // 450 DIP/s, slow enough not to read as a throw
+                Run(steps / StepsPerFrame + 1, i => new Vector2(x0 + (x1 - x0) * Math.Min(1f, i / (float)steps), y));
+            }
+            Run(45);                                          // the chips fall away
+        }
+
+        // Pass 1: the extent of everything drawn, for the framing.
+        float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+        Play((scene, _) =>
+        {
+            void Take(Vector2 p, float r) { minX = Math.Min(minX, p.X - r); maxX = Math.Max(maxX, p.X + r); minY = Math.Min(minY, p.Y - r); maxY = Math.Max(maxY, p.Y + r); }
+            Take(scene.ShownCentre, scene.BodyRadius * 1.3f);
+            foreach (var k in scene.Husks) if (!k.Broken) Take(k.Center, k.Radius);
+        });
+        var centre = new Vector2((minX + maxX) / 2, (minY + maxY) / 2);
+        float scale = Math.Min(W * 0.9f / (maxX - minX), H * 0.8f / (maxY - minY));
+
+        // Pass 2: the same run, shot.
+        using var cam = new Camera();
+        int n = 0;
+        Play((scene, pointer) =>
+            File.WriteAllBytes(Path.Combine(dir, $"frame_{n++:0000}.png"),
+                IconExport.EncodePng(W, H, cam.Shoot(scene, centre, scale, W, H, pointer))));
+        Console.WriteLine(FormattableString.Invariant($"{n} frames, scale {scale:0.00}, x {minX:0}..{maxX:0}"));
     }
 }

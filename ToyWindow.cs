@@ -43,6 +43,11 @@ internal static class Program
             SceneTests.RunHusks(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--husk-gif")
+        {
+            SceneTests.RunHuskGif(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--crack-test")
         {
             SceneTests.RunCracks(args[1]);
