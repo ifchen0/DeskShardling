@@ -53,13 +53,17 @@ public sealed class Husk
 /// the toy stands in it and shows as the toy moves off (roaming, dragged, vanishing), so the toy seems
 /// to step out of its own shell. Each husk is drawn once into its own still layer, so it costs nothing
 /// per frame. The cursor passing over it, or the toy bumping into it, breaks it into chips.
+/// Rarely a trip leaves a trail of them instead: one every short step, like a slow-motion exposure.
 /// </summary>
 public sealed partial class ToyScene
 {
-    private const int MaxHusks = 3;
+    private const int MaxHusks = 10;
     private const float HuskFadeIn = 0.5f;              // seconds
     private const double HuskChance = 0.02;             // per act that changes the shape's pose: a rare sight
     private const double MorphHuskChance = 0.1;         // per rearrange: the shapes are the best part
+    private const double TrailChance = 0.03;            // per trip long enough to lay one
+    private const int TrailCount = 5;
+    private const float TrailGap = 1.5f;                // body radii between copies: they overlap a little
 
     private static readonly IdleAct[] HuskActs =
     {
@@ -68,7 +72,9 @@ public sealed partial class ToyScene
     };
 
     private readonly List<Husk> _husks = new();
-    private Husk? _pendingHusk;                         // taken, waiting for the toy to step out of it
+    private readonly List<Husk> _pendingHusks = new();  // taken, waiting for the toy to step out of them
+    private int _trailLeft;                             // copies still to take on this trip
+    private Vector2 _trailLast;                         // where the last one was taken
     private float _huskAtU = float.NaN;                 // act progress at which to take one, NaN if not this act
     private double _huskAtMorph = double.NaN;           // state time in a rearrange at which to take one
     private bool _huskDue, _husksChanged;
@@ -78,7 +84,32 @@ public sealed partial class ToyScene
     /// <summary>The husks on screen, for the window to give each its own layer.</summary>
     public IReadOnlyList<Husk> Husks => _husks;
 
-    private bool HuskRoom => _husks.Count < MaxHusks && !_leaving;
+    private bool HuskRoom => _husks.Count + _pendingHusks.Count < MaxHusks && !_leaving;
+
+    /// <summary>At the start of a trip: maybe lay a trail, if there is room for all of it and the way is long enough.</summary>
+    private void PlanTrail()
+    {
+        _trailLeft = 0;
+        if (_leaving || _husks.Count + _pendingHusks.Count + TrailCount > MaxHusks || _rng.NextDouble() >= TrailChance) return;
+        float len = 0;
+        var from = P;
+        foreach (var w in _roamPath) { len += Vector2.Distance(from, w); from = w; }
+        // All taken, and the toy clear of the last one, before it eases to a stop.
+        if (len < ((TrailCount - 1) * TrailGap + 4) * BodyRadius) return;
+        _trailLeft = TrailCount;
+        _trailLast = new Vector2(float.NaN);
+    }
+
+    /// <summary>Each step of a trip with a trail: take the next copy once a gap further on.</summary>
+    private void UpdateTrail()
+    {
+        if (_trailLeft == 0) return;
+        if (_roamTarget == null || _travel == Travel.Vanish || State != ToyState.Intact) { _trailLeft = 0; return; }
+        if (!float.IsNaN(_trailLast.X) && Vector2.Distance(DisplayP, _trailLast) < TrailGap * BodyRadius) return;
+        _trailLast = DisplayP;
+        _trailLeft--;
+        _pendingHusks.Add(CaptureHusk());
+    }
 
     /// <summary>At the start of an act: maybe keep a pose from somewhere in it.</summary>
     private void PlanHusk()
@@ -159,18 +190,24 @@ public sealed partial class ToyScene
         if (_huskDue)
         {
             _huskDue = false;
-            if (HuskRoom) _pendingHusk = CaptureHusk();  // a later pose replaces one not yet left behind
+            if (_trailLeft == 0)
+            {
+                _pendingHusks.Clear();                  // a later pose replaces one not yet left behind
+                if (HuskRoom) _pendingHusks.Add(CaptureHusk());
+            }
         }
+        UpdateTrail();
 
         // It shows only once the toy is fully clear of it (bounding circles apart, rims included), so the
         // two are never seen overlapping; until then a short step leaves it hidden. Once shown it fades
         // in fully and is no longer pending, so a pose taken meanwhile can't leave it half faded in.
-        if (_pendingHusk is { } h && State == ToyState.Intact && !_morph &&
-            Vector2.Distance(DisplayP, h.Center) > h.Radius + BodyRadius + 6 * h.LineScale)
+        for (int i = 0; i < _pendingHusks.Count && State == ToyState.Intact && !_morph; i++)
         {
+            var h = _pendingHusks[i];
+            if (Vector2.Distance(DisplayP, h.Center) <= h.Radius + BodyRadius + 6 * h.LineScale) continue;
             h.Id = _nextHuskId++;
             _husks.Add(h);
-            _pendingHusk = null;
+            _pendingHusks.RemoveAt(i--);
         }
         foreach (var k in _husks)
         {
@@ -223,7 +260,8 @@ public sealed partial class ToyScene
     /// <summary>All husks break (the toy is leaving).</summary>
     private void CrumbleAllHusks()
     {
-        _pendingHusk = null;
+        _pendingHusks.Clear();
+        _trailLeft = 0;
         foreach (var h in _husks.ToList()) Crumble(h, h.Center, Vector2.Zero);
     }
 
@@ -231,7 +269,7 @@ public sealed partial class ToyScene
     {
         // New ids: the window draws them again at the new spot.
         foreach (var h in _husks) { h.Move(d); h.Id = _nextHuskId++; }
-        if (_pendingHusk is { Id: 0 } p) p.Move(d);
+        foreach (var p in _pendingHusks) p.Move(d);
         _husksChanged = true;
     }
 
@@ -243,7 +281,20 @@ public sealed partial class ToyScene
         else _huskAtU = 0.5f;
     }
 
-    internal bool HasPendingHusk => _pendingHusk != null;
+    /// <summary>For the husk test: glide straight to <paramref name="target"/>, surely laying a trail.</summary>
+    internal void TestTrail(Vector2 target)
+    {
+        _roamPath.Clear();
+        _roamPath.Enqueue(target);
+        _roamTarget = target;
+        _roamSpeed = RoamSpeed;
+        _trailLeft = TrailCount;
+        _trailLast = new Vector2(float.NaN);
+    }
+
+    internal bool Roaming => _roamTarget != null;
+
+    internal bool HasPendingHusk => _pendingHusks.Count > 0;
 
     internal static string[] HuskActNames => HuskActs.Select(a => a.ToString()).Append("Morph").ToArray();
 

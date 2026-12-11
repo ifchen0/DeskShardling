@@ -2100,6 +2100,7 @@ public sealed partial class ToyScene
         _roamTarget = target;
         _roamSpeed = speed;
         _settleRectsOnArrival = null;
+        PlanTrail();
         System.Diagnostics.Debug.WriteLine($"roam: ({P.X:F0},{P.Y:F0}) -> ({target.X:F0},{target.Y:F0}) via {path.Count - 1} crossing(s)");
         return true;
     }

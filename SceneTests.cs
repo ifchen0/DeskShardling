@@ -431,5 +431,34 @@ internal static class SceneTests
             rows.Add(frames.Take(Columns).ToList());
         }
         WriteSheet(Path.Combine(dir, "husks.png"), rows.ToArray());
+
+        // A trail: the toy gliding a long way right, zoomed out, a frame every 0.6 s, then the cursor across it.
+        {
+            var scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            var home = scene.P;
+            scene.TestTrail(home + new Vector2(220, 0));
+            using var cam = new Camera();
+            var frames = new List<byte[]>();
+            var view = home + new Vector2(90, 0);
+            double time = 0;
+            for (; time < 10 && scene.Roaming; time += Dt)
+            {
+                scene.Step(Dt);
+                if (frames.Count < 7 && time >= 0.6 * (frames.Count + 1)) frames.Add(cam.Shoot(scene, view, 0.9f));
+            }
+            for (double t = 0; t < 0.6; t += Dt) scene.Step(Dt);
+            frames.Add(cam.Shoot(scene, view, 0.9f));
+            scene.Cursor = home + new Vector2(-30, 0);
+            scene.Step(Dt);
+            for (int i = 0; i < 4; i++) { scene.Cursor += new Vector2(20, 0); scene.Step(Dt); }
+            for (double t = 0; t < 0.1; t += Dt) scene.Step(Dt);
+            frames.Add(cam.Shoot(scene, view, 0.9f));
+            for (double t = 0; t < 1.5; t += Dt) scene.Step(Dt);   // the chips gone: the ones not touched stay
+            while (frames.Count < Columns) frames.Add(cam.Shoot(scene, view, 0.9f));
+            WriteSheet(Path.Combine(dir, "trail.png"), frames.Take(Columns).ToList());
+        }
     }
 }
