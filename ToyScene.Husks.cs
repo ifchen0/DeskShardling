@@ -61,7 +61,18 @@ public sealed partial class ToyScene
     private const float HuskFadeIn = 0.5f;              // seconds
     private const double HuskChance = 0.02;             // per act that changes the shape's pose: a rare sight
     private const double MorphHuskChance = 0.1;         // per rearrange: the shapes are the best part
+#if DEBUG
+    private const double TrailChance = 0.5;             // easy to see while trying it out
+    private const double ThrowTrailChance = 0.5;
+#else
     private const double TrailChance = 0.03;            // per trip long enough to lay one
+    private const double ThrowTrailChance = 0.1;        // per throw: trips are mostly short, throws go far
+#endif
+    private const float TrailThrowSpeed = 400;          // DIPs per second at the release to count as a throw
+    private const float TrailStopSpeed = 60;            // a thrown trail ends once it slows below this
+    private const float TrailFromSpeed = 0.75f;         // of the release speed: a throw's copies start once it slows to this,
+    private const float TrailToSpeed = 0.3f;            // and end by this, so none sit at the release or the stop
+    private const float TrailSpin = 8;                  // rad/s at least, given at the release, so the copies turn
     private const int TrailCount = 5;
     private const float TrailGap = 1.5f;                // body radii between copies: they overlap a little
 
@@ -75,6 +86,9 @@ public sealed partial class ToyScene
     private readonly List<Husk> _pendingHusks = new();  // taken, waiting for the toy to step out of them
     private int _trailLeft;                             // copies still to take on this trip
     private Vector2 _trailLast;                         // where the last one was taken
+    private bool _trailThrown;                          // laid by a throw, not a trip
+    private float _trailFrom, _trailTo;                 // a throw's speed band for its copies, DIPs per second
+    private bool _huskWasDragging;
     private float _huskAtU = float.NaN;                 // act progress at which to take one, NaN if not this act
     private double _huskAtMorph = double.NaN;           // state time in a rearrange at which to take one
     private bool _huskDue, _husksChanged;
@@ -96,19 +110,58 @@ public sealed partial class ToyScene
         foreach (var w in _roamPath) { len += Vector2.Distance(from, w); from = w; }
         // All taken, and the toy clear of the last one, before it eases to a stop.
         if (len < ((TrailCount - 1) * TrailGap + 4) * BodyRadius) return;
+        StartTrail(thrown: false);
+    }
+
+    private void StartTrail(bool thrown)
+    {
         _trailLeft = TrailCount;
         _trailLast = new Vector2(float.NaN);
+        _trailThrown = thrown;
+        if (!thrown) return;
+        float v = Vel.Length();
+        _trailFrom = TrailFromSpeed * v;
+        _trailTo = MathF.Max(TrailStopSpeed, TrailToSpeed * v);
+        // Spin it up if the hand let go too square: about the rolling axis if it barely turned at all.
+        float w = W.Length();
+        if (w < TrailSpin)
+        {
+            var dir = Vel / v;
+            var axis = w > 0.5f ? W / w : Vector3.Normalize(new Vector3(dir.Y, -dir.X, Rand(-0.5f, 0.5f)));
+            W = axis * TrailSpin;
+        }
+    }
+
+    /// <summary>At the release of a drag: a real throw may lay a trail on its way.</summary>
+    private void CheckThrowTrail()
+    {
+        bool released = _huskWasDragging && !Dragging;
+        _huskWasDragging = Dragging;
+        if (!released || State != ToyState.Intact || Vel.Length() < TrailThrowSpeed || _leaving ||
+            _husks.Count + _pendingHusks.Count + TrailCount > MaxHusks || _rng.NextDouble() >= ThrowTrailChance) return;
+        StartTrail(thrown: true);
     }
 
     /// <summary>Each step of a trip with a trail: take the next copy once a gap further on.</summary>
     private void UpdateTrail()
     {
         if (_trailLeft == 0) return;
-        if (_roamTarget == null || _travel == Travel.Vanish || State != ToyState.Intact) { _trailLeft = 0; return; }
-        if (!float.IsNaN(_trailLast.X) && Vector2.Distance(DisplayP, _trailLast) < TrailGap * BodyRadius) return;
-        _trailLast = DisplayP;
+        bool going = _trailThrown ? !Dragging && Vel.Length() >= _trailTo : _roamTarget != null && _travel != Travel.Vanish;
+        if (!going || State != ToyState.Intact) { _trailLeft = 0; return; }
+        if (_trailThrown && float.IsNaN(_trailLast.X) && Vel.Length() > _trailFrom) return;
+        var back = Vector2.Zero;
+        if (!float.IsNaN(_trailLast.X))
+        {
+            var d = DisplayP - _trailLast;
+            float dist = d.Length(), gap = TrailGap * BodyRadius;
+            if (dist < gap) return;
+            back = d / dist * (dist - gap);         // a fast throw passes the mark between frames: back onto it, for even gaps
+        }
+        var h = CaptureHusk();
+        h.Move(-back);
+        _trailLast = DisplayP - back;
         _trailLeft--;
-        _pendingHusks.Add(CaptureHusk());
+        _pendingHusks.Add(h);
     }
 
     /// <summary>At the start of an act: maybe keep a pose from somewhere in it.</summary>
@@ -196,6 +249,7 @@ public sealed partial class ToyScene
                 if (HuskRoom) _pendingHusks.Add(CaptureHusk());
             }
         }
+        CheckThrowTrail();
         UpdateTrail();
 
         // It shows only once the toy is fully clear of it (bounding circles apart, rims included), so the
@@ -288,8 +342,14 @@ public sealed partial class ToyScene
         _roamPath.Enqueue(target);
         _roamTarget = target;
         _roamSpeed = RoamSpeed;
-        _trailLeft = TrailCount;
-        _trailLast = new Vector2(float.NaN);
+        StartTrail(thrown: false);
+    }
+
+    /// <summary>For the husk test: let go at <paramref name="vel"/>, surely laying a trail.</summary>
+    internal void TestThrowTrail(Vector2 vel)
+    {
+        Vel = vel;
+        StartTrail(thrown: true);
     }
 
     internal bool Roaming => _roamTarget != null;

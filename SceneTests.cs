@@ -458,7 +458,27 @@ internal static class SceneTests
             frames.Add(cam.Shoot(scene, view, 0.9f));
             for (double t = 0; t < 1.5; t += Dt) scene.Step(Dt);   // the chips gone: the ones not touched stay
             while (frames.Count < Columns) frames.Add(cam.Shoot(scene, view, 0.9f));
-            WriteSheet(Path.Combine(dir, "trail.png"), frames.Take(Columns).ToList());
+            var rows2 = new List<List<byte[]>> { frames.Take(Columns).ToList() };
+
+            // A throw to the right: a frame every 0.08 s, then once it has stopped.
+            scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            scene.P = new Vector2(60, 300);
+            home = scene.P;
+            scene.TestThrowTrail(new Vector2(500, 0));
+            frames = new List<byte[]>();
+            view = home + new Vector2(340, 0);
+            for (time = 0; time < 3; time += Dt)
+            {
+                scene.Step(Dt);
+                if (frames.Count < 8 && time >= 0.08 * (frames.Count + 1)) frames.Add(cam.Shoot(scene, view, 0.28f));
+            }
+            frames.Add(cam.Shoot(scene, view, 0.28f));
+            frames.Add(cam.Shoot(scene, scene.Husks.Count > 0 ? scene.Husks.Aggregate(Vector2.Zero, (a, h) => a + h.Center) / scene.Husks.Count : view, 1.2f));   // the trail up close
+            rows2.Add(frames.Take(Columns).ToList());
+            WriteSheet(Path.Combine(dir, "trail.png"), rows2.ToArray());
         }
     }
 }
