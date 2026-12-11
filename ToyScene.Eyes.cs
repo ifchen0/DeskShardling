@@ -346,6 +346,14 @@ public sealed partial class ToyScene
         return dist < LookRange || (dist < BehindRange && -d.Y - BodyRadius > Edge * _size);
     }
 
+    /// <summary>A short look off at some spot in direction <paramref name="angle"/> (rad, screen axes).</summary>
+    private void LookOff(float angle)
+    {
+        _glanceAt = P + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * Rand(LookRange * 0.8f, LookRange * 2);
+        _glance = Rand(1.2f, 2.5f);
+        if (_rng.Next(4) == 0) Express(Look.Peer, (float)_glance);   // peering at something over there
+    }
+
     /// <summary>Whether it follows the cursor at <paramref name="c"/>: in range, moving, and not bored of it.</summary>
     private bool FollowsCursor(Vector2 c) => !_bored && _still < StillAfter && Watching(c);
 
@@ -363,7 +371,17 @@ public sealed partial class ToyScene
             return;
         }
         if (_still < StillAfter) _stare += dt;
-        if (_turned >= TurnLimit || _stare >= StareLimit) { _bored = true; _boredAt = c; }
+        if (_turned >= TurnLimit || _stare >= StareLimit)
+        {
+            _bored = true; _boredAt = c;
+            // Half the time it pointedly looks off somewhere away from the cursor; else it just turns back.
+            if (_glance <= 0 && _sleep == 0 && _rng.Next(2) == 0)
+            {
+                var d = P - c;
+                float a = MathF.Atan2(d.Y, d.X) + Rand(-MathF.PI / 3, MathF.PI / 3);
+                LookOff(a);
+            }
+        }
     }
 
     /// <summary>
@@ -505,13 +523,7 @@ public sealed partial class ToyScene
                 _glanceAt = c; _glance = GlanceTime;
                 if (!Eager) PeekLook((float)GlanceTime);   // now and then a doubtful, winking or pleased one
             }
-            else
-            {
-                float a = Rand(0, MathF.Tau);
-                _glanceAt = P + new Vector2(MathF.Cos(a), MathF.Sin(a)) * Rand(LookRange * 0.8f, LookRange * 2);
-                _glance = Rand(1.2f, 2.5f);
-                if (_rng.Next(4) == 0) Express(Look.Peer, (float)_glance);   // peering at something over there
-            }
+            else LookOff(Rand(0, MathF.Tau));
         }
         if (!_haveHeading && _faceCalm >= FaceBackAfter)
         {
