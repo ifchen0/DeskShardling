@@ -48,6 +48,11 @@ internal static class Program
             SceneTests.RunCracks(args[1]);
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--look-cost")
+        {
+            LookCostTest.RunAll();
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "--export-icon")
         {
             IconExport.Run(args.Length >= 2 ? args[1] : "assets");

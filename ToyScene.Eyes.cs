@@ -98,12 +98,13 @@ public sealed partial class ToyScene
     // so its upright edges stay upright on screen. Eye face +Z: yaw 0 faces the viewer.
     private const float RestYaw = -0.6f, RestPitch = -0.45f;
     private const float LookUpPitch = 0.4f;             // tipped back, looking up at a cursor just above it
-    private const float MinYaw = 0.4f;                  // looking ahead it always turns at least this far to a side
-    // Small cursor moves don't change where it looks: each change would mean a repaint, unseen.
-    private const float HeadingStep = 0.035f;           // rad (about 2 degrees)
+    // Headings come in steps, so a cursor moving about nearby doesn't keep it turning (and repainting):
+    // it turns only once the cursor calls for another step, and stays put until it is clearly past
+    // halfway to the next one (no flicker on a boundary).
+    private const float YawStep = MathF.PI / 12;        // 15 degrees
+    private const float PitchStep = 0.15f;              // rad (about 9 degrees)
+    private const float StepHold = 0.65f;               // of a step: how far off before moving on
     private const float HeadingSnap = 0.01f;            // rad: close enough to stop easing (the tail is unseen but repaints)
-    private static readonly float[] BehindYaws = { -0.65f * MathF.PI, MathF.PI, 0.65f * MathF.PI };
-    private const float BehindSwitch = 0.25f;           // rad closer to another way back before it turns to it
     private const float GazeStep = 0.1f;                // DIPs of gaze offset (about 2 degrees at full offset)
     private const float BehindRange = LookRange * 2;    // a cursor behind it (above) holds its attention further away
     private const double FaceBackAfter = 1.0;           // seconds calm before righting itself / turning back
@@ -114,7 +115,6 @@ public sealed partial class ToyScene
     private float _toYaw = RestYaw, _toPitch = RestPitch;
     private bool _haveHeading;                          // _toYaw is chosen for this calm spell
     private double _sinceLook;                          // seconds since it last had something to look at
-    private bool _lookingBehind;                        // the cursor is far enough north to count as behind
 
     // Gravity, like a die: once its spin has died down it falls onto whichever face is nearest the
     // floor (any of the six), tipping over the edge or corner it rests on, and stops dead with a
@@ -339,28 +339,14 @@ public sealed partial class ToyScene
         float h = BodyRadius;                           // about half the cube's height on screen
         float margin = Edge * _size;
         float north = -d.Y - h;                         // how far past the top
-        _lookingBehind = north > (_lookingBehind ? margin * 0.5f : margin);
-        if (_lookingBehind)
-        {
-            float a = MathF.Atan2(d.X, d.Y);            // +-pi/2 sides .. +-pi straight above
-            float yaw = WrapAngle(MathF.Sign(a) * (MathF.PI / 4 + (MathF.Abs(a) - MathF.PI / 2) * 1.5f));
 
-            // Behind it only three ways (back left, back, back right): following every move of a cursor
-            // up there would keep it turning, and repainting, nearly all the time.
-            float best = BehindYaws.MinBy(c => MathF.Abs(WrapAngle(yaw - c)));
-            if (MathF.Abs(_toYaw) > MathF.PI / 2
-                && MathF.Abs(WrapAngle(yaw - _toYaw)) - MathF.Abs(WrapAngle(yaw - best)) < BehindSwitch)
-                best = _toYaw;                          // keep the way it already faces unless clearly another
-            return (best, RestPitch);
-        }
-
-        // In front: as if the cursor floated about half a cube in front of it.
+        // In front: as if the cursor floated about half a cube in front of it. Past the top that point
+        // slides back, crossing the cube a margin above it, so one continuous heading runs from square
+        // on, through a full side turn, round to straight behind (+-pi) for a cursor right above.
         float front = h;
-        // Never square on (that looks flat): at least MinYaw to one side. Near the middle it keeps the
-        // side it is already on, so a cursor wavering there doesn't swing it from side to side.
-        float raw = 0.5f * MathF.Atan2(d.X, MathF.Max(d.Y, 0) + front);         // -pi/4 .. pi/4
-        float side = MathF.Abs(raw) > 0.15f ? MathF.Sign(raw) : _toYaw > 0 ? 1 : -1;
-        float yawFront = side * (MinYaw + MathF.Abs(raw) * (1 - MinYaw / (MathF.PI / 4)));
+        float depth = d.Y > 0 ? d.Y + front : north > 0 ? front * (1 - north / margin) : front;
+        float yawFront = MathF.Atan2(d.X, depth);                               // -pi .. pi
+        if (depth < 0) return (yawFront, RestPitch);                            // behind it
         float up = Math.Clamp((h - d.Y) / (2 * h), 0, 1);                       // 0 bottom edge .. 1 top edge and above
         float level = Math.Clamp(1 - (MathF.Abs(d.X) - h) / (2 * h), 0, 1);     // fades out off to the sides
         float down = MathF.Max(0, d.Y) / MathF.Sqrt(d.LengthSquared() + front * front);
@@ -507,15 +493,16 @@ public sealed partial class ToyScene
         if (at is { } p)
         {
             var (yaw, pitch) = HeadingToward(p - P);
-            if (MathF.Abs(WrapAngle(yaw - _toYaw)) > HeadingStep || MathF.Abs(pitch - _toPitch) > HeadingStep)
-                (_toYaw, _toPitch) = (yaw, pitch);
+            if (MathF.Abs(WrapAngle(yaw - _toYaw)) > YawStep * StepHold)
+                _toYaw = WrapAngle(MathF.Round(yaw / YawStep) * YawStep);
+            if (MathF.Abs(pitch - _toPitch) > PitchStep * StepHold)
+                _toPitch = MathF.Round(pitch / PitchStep) * PitchStep;
             _haveHeading = true;
             _sinceLook = 0;
         }
         else if (_faceCalm < FaceBackAfter) return;   // just settled: give it a moment
         else
         {
-            _lookingBehind = false;
             if (_sinceLook > FaceBackAfter)
             {
                 _toPitch = RestPitch;                                       // stop looking up or down
@@ -543,7 +530,7 @@ public sealed partial class ToyScene
         }
 
         // Upright: ease the two angles (yaw the short way round), so the upright edges never lean.
-        float k = 1 - MathF.Exp(-6f * dt);
+        float k = 1 - MathF.Exp(-12f * dt);
         float dy = WrapAngle(_toYaw - _yaw), dp = _toPitch - _pitch;
         if (MathF.Abs(dy) < HeadingSnap && MathF.Abs(dp) < HeadingSnap) { _yaw = _toYaw; _pitch = _toPitch; }
         else
