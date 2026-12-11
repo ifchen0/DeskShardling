@@ -119,6 +119,21 @@ public sealed partial class ToyScene
     private bool _haveHeading;                          // _toYaw is chosen for this calm spell
     private double _sinceLook;                          // seconds since it last had something to look at
 
+    // Interest in a nearby cursor: it follows one that moves, not one left lying still, and loses
+    // interest once following it has turned it about enough (a busy cursor tires it sooner), or after
+    // a long while of small moves, until the cursor clearly moves on or leaves and comes back.
+    private const float StillAfter = 4f;                // seconds without moving before it stops following
+    private const float StillMove = 6f;                 // DIPs: smaller drift doesn't count as moving
+    private const float BoredMove = LookRange * 0.5f;   // DIPs the cursor must travel to win it back
+    private const float TurnLimit = 4 * MathF.PI;       // rad turned following it before it gets bored
+    private const float StareLimit = 60f;               // seconds following it before it gets bored anyway
+    private Vector2 _stillAt;                           // where the cursor last counted as moving
+    private float _still;                               // seconds the cursor has stayed put
+    private float _stare;                               // seconds spent following it this time
+    private float _turned;                              // rad turned following it this time
+    private bool _bored;
+    private Vector2 _boredAt;
+
     // Gravity, like a die: once its spin has died down it falls onto whichever face is nearest the
     // floor (any of the six), tipping over the edge or corner it rests on, and stops dead with a
     // squash. The floor is the resting pose's: "down" is the body +Y of Pose(any yaw, RestPitch).
@@ -331,6 +346,26 @@ public sealed partial class ToyScene
         return dist < LookRange || (dist < BehindRange && -d.Y - BodyRadius > Edge * _size);
     }
 
+    /// <summary>Whether it follows the cursor at <paramref name="c"/>: in range, moving, and not bored of it.</summary>
+    private bool FollowsCursor(Vector2 c) => !_bored && _still < StillAfter && Watching(c);
+
+    /// <summary>Track how long the cursor has stayed put and how long it has been followed.</summary>
+    private void UpdateCursorInterest(float dt)
+    {
+        if (Cursor is not { } c) { _still = 0; _stare = _turned = 0; _bored = false; return; }
+        if (Vector2.Distance(c, _stillAt) > StillMove) { _stillAt = c; _still = 0; }
+        else _still += dt;
+
+        if (!Watching(c)) { _stare = _turned = 0; _bored = false; return; }   // gone: fresh interest when it returns
+        if (_bored)
+        {
+            if (Vector2.Distance(c, _boredAt) > BoredMove) { _bored = false; _stare = _turned = 0; }
+            return;
+        }
+        if (_still < StillAfter) _stare += dt;
+        if (_turned >= TurnLimit || _stare >= StareLimit) { _bored = true; _boredAt = c; }
+    }
+
     /// <summary>
     /// Heading toward offset <paramref name="d"/> (scene DIPs from the cube). The screen reads like a desk
     /// seen from the front. A cursor on or around the cube hovers just in front of it: turn toward it
@@ -488,18 +523,21 @@ public sealed partial class ToyScene
 
         // Something to look at: a glance (a new window, a peek at the cursor), else a nearby cursor.
         Vector2? at = null;
+        bool following = false;
         if (awake)
         {
             if (_glance > 0) at = _glanceAt;
-            else if (Cursor is { } c && Watching(c)) at = c;
+            else if (Cursor is { } c && FollowsCursor(c)) { at = c; following = true; }
         }
         if (at is { } p)
         {
             var (yaw, pitch) = HeadingToward(p - P);
+            float fromYaw = _toYaw, fromPitch = _toPitch;
             if (MathF.Abs(WrapAngle(yaw - _toYaw)) > YawStep * StepHold)
                 _toYaw = WrapAngle(MathF.Round(yaw / YawStep) * YawStep);
             if (MathF.Abs(pitch - _toPitch) > PitchStep * StepHold)
                 _toPitch = MathF.Round(pitch / PitchStep) * PitchStep;
+            if (following) _turned += MathF.Abs(WrapAngle(_toYaw - fromYaw)) + MathF.Abs(_toPitch - fromPitch);
             _haveHeading = true;
             _sinceLook = 0;
         }
@@ -577,7 +615,7 @@ public sealed partial class ToyScene
         var look = Vector2.Zero;
         if ((Calm || _eyesFloat) && _sleep == 0)
         {
-            Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Vector2.Distance(c, P) < LookRange ? c : null;
+            Vector2? toward = _glance > 0 ? _glanceAt : Cursor is { } c && Vector2.Distance(c, P) < LookRange && FollowsCursor(c) ? c : null;
             // Shrinks as the cursor nears the middle, so it doesn't flick about right over the cube.
             if (toward is { } at && Vector2.Distance(at, P) is var dist && dist > 0.5f)
                 look = (at - P) / dist * (Edge * 0.12f * MathF.Min(1, dist / BodyRadius));

@@ -1003,6 +1003,7 @@ public sealed partial class ToyScene
         Q = Integrate(Q, W, dt);
 
         UpdateSwipe(dt);
+        UpdateCursorInterest(dt);
         UpdateSleep(dt);
         UpdateNod(dt);
         UpdateSquash(dt);
