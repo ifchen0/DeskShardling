@@ -116,8 +116,12 @@ internal static class Program
             float.TryParse(args[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float y))
             at = new Vector2(x, y);
         Log.CatchCrashes();
-        if (args.Length >= 1 && args[0] == "--updated") Log.Write($"update: started as the new version ({string.Join(" ", args)})");
+        bool updated = args.Length >= 1 && args[0] == "--updated";
+        if (updated) Log.Write($"update: started as the new version ({string.Join(" ", args)})");
+        using var instance = SingleInstance.Claim(updated);
+        if (instance == null) return 0;
         using var w = new ToyWindow { StartAt = at };
+        instance.Listen(w.AskSummon);
         int code = w.Run();
         if (Updater.Updating) Log.Write($"update: previous version exited ({code})");
         return code;
@@ -338,6 +342,12 @@ internal sealed partial class ToyWindow : IDisposable
         var cursor = ReadCursor();
         TrackInput(cursor);
         TrackShake(t, cursor);
+        if (_summonAsked && cursor is { } here)
+        {
+            _summonAsked = false;
+            _scene.Summon(here);
+            _wasActive = true;
+        }
         _scene.Cursor = cursor;
         UpdateClickThrough(cursor);
 
@@ -736,6 +746,15 @@ internal sealed partial class ToyWindow : IDisposable
     }
 
     // The window only gets mouse events over the drawn shape, so poll the global cursor.
+    private volatile bool _summonAsked;
+
+    /// <summary>The exe was started again while this copy runs: come over to the cursor. Any thread.</summary>
+    public void AskSummon()
+    {
+        _summonAsked = true;
+        PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+    }
+
     private Vector2? ReadCursor() => GetCursorPos(out var pt) ? FromPx(pt.X, pt.Y) : null;
 
     /// <summary>
