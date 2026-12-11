@@ -58,8 +58,8 @@ public sealed partial class ToyScene
 {
     private const int MaxHusks = 3;
     private const float HuskFadeIn = 0.5f;              // seconds
-    private const double HuskChance = 0.05;             // per act that changes the shape's pose: a rare sight
-    private const double MorphHuskChance = 0.2;        // per rearrange: the shapes are the best part
+    private const double HuskChance = 0.01;             // per act that changes the shape's pose: a rare sight
+    private const double MorphHuskChance = 0.05;        // per rearrange: the shapes are the best part
 
     private static readonly IdleAct[] HuskActs =
     {
