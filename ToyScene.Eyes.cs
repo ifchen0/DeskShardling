@@ -101,6 +101,10 @@ public sealed partial class ToyScene
     // Following the cursor it may face square on or side on, but left to itself it stays at least
     // this far off both, so it doesn't sit there looking like a flat square.
     private const float RestMinYaw = 0.4f;              // rad (about 23 degrees)
+
+    /// <summary>A random yaw on the given side (-1 or 1) that shows the cube as a cube, never a flat face.</summary>
+    private float RestingYaw(int side) =>
+        side * (RestMinYaw + (float)_rng.NextDouble() * (MathF.PI / 2 - 2 * RestMinYaw));
     // Headings come in steps, so a cursor moving about nearby doesn't keep it turning (and repainting):
     // it turns only once the cursor calls for another step, and stays put until it is clearly past
     // halfway to the next one (no flicker on a boundary).
@@ -529,7 +533,7 @@ public sealed partial class ToyScene
         {
             // Settled after a tumble or a trip: glance at the cursor; asleep or no cursor: the resting pose.
             _haveHeading = true;
-            _toYaw = RestYaw; _toPitch = RestPitch;
+            _toYaw = RestingYaw(_rng.Next(2) == 0 ? -1 : 1); _toPitch = RestPitch;
             if (awake && Cursor is { } c) { _glanceAt = c; _glance = GlanceTime; }
         }
 
@@ -559,9 +563,10 @@ public sealed partial class ToyScene
             if (_sinceLook > FaceBackAfter)
             {
                 _toPitch = RestPitch;                                       // stop looking up or down
-                if (MathF.Abs(_toYaw) > MathF.PI / 2) _toYaw = RestYaw;     // looked behind: turn back
-                // Left square on or side on (one flat face): turn just enough to show it as a cube.
-                else _toYaw = (_toYaw > 0 ? 1 : -1) * Math.Clamp(MathF.Abs(_toYaw), RestMinYaw, MathF.PI / 2 - RestMinYaw);
+                // Left facing behind, square on or side on: turn to some angle on the same side that
+                // shows it as a cube. Once there it stays, so this picks only once per spell.
+                float a = MathF.Abs(_toYaw);
+                if (a < RestMinYaw || a > MathF.PI / 2 - RestMinYaw) _toYaw = RestingYaw(_toYaw > 0 ? 1 : -1);
             }
         }
 
