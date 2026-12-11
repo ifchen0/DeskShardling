@@ -276,6 +276,21 @@ internal sealed partial class ToyWindow
         OpenChat(session: session);
     }
 
+    /// <summary>
+    /// Started with --chat: open the chat window as the menu item does. Needs only the CLI, not the
+    /// double-click option (that one is about what a double-click does). Without the CLI, come over instead.
+    /// </summary>
+    private void OpenChatAsked()
+    {
+        if (!ClaudePicks.CliAvailable)
+        {
+            Log.Write("--chat: Claude Code's CLI not found; came over instead");
+            if (ReadCursor() is { } here) { _scene.Summon(here); _wasActive = true; }
+            return;
+        }
+        OpenChat();
+    }
+
     /// <summary>In the Claude group of Settings, shown only with the CLI installed.</summary>
     private void AddChatItems(IntPtr menu)
     {

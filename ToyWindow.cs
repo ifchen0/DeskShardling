@@ -118,10 +118,12 @@ internal static class Program
         Log.CatchCrashes();
         bool updated = args.Length >= 1 && args[0] == "--updated";
         if (updated) Log.Write($"update: started as the new version ({string.Join(" ", args)})");
-        using var instance = SingleInstance.Claim(updated);
+        bool chat = args.Contains("--chat");
+        using var instance = SingleInstance.Claim(updated, chat);
         if (instance == null) return 0;
         using var w = new ToyWindow { StartAt = at };
-        instance.Listen(w.AskSummon);
+        instance.Listen(w.AskSummon, w.AskChat);
+        if (chat) w.AskChat();                          // not running yet: start, then open the chat window
         int code = w.Run();
         if (Updater.Updating) Log.Write($"update: previous version exited ({code})");
         return code;
@@ -347,6 +349,11 @@ internal sealed partial class ToyWindow : IDisposable
             _summonAsked = false;
             _scene.Summon(here);
             _wasActive = true;
+        }
+        if (_chatAsked)
+        {
+            _chatAsked = false;
+            OpenChatAsked();
         }
         _scene.Cursor = cursor;
         UpdateClickThrough(cursor);
@@ -746,12 +753,19 @@ internal sealed partial class ToyWindow : IDisposable
     }
 
     // The window only gets mouse events over the drawn shape, so poll the global cursor.
-    private volatile bool _summonAsked;
+    private volatile bool _summonAsked, _chatAsked;
 
     /// <summary>The exe was started again while this copy runs: come over to the cursor. Any thread.</summary>
     public void AskSummon()
     {
         _summonAsked = true;
+        PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    /// <summary>The exe was started with --chat (this copy or another): open the chat window. Any thread.</summary>
+    public void AskChat()
+    {
+        _chatAsked = true;
         PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
     }
 
