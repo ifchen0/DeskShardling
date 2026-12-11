@@ -7,8 +7,8 @@ namespace DeskShardling;
 /// <summary>
 /// The toy's own built-in lines (assets\lines_*.txt, made by tools\linepack): something to say with no notes
 /// folder and no Claude. One pack per language, chosen by Windows' display language, loaded on first use.
-/// Some lines are tagged with when they fit (Monday, lunch, winter, Lunar New Year...): those come up half
-/// the time while their moment lasts. Lines are dealt like a shuffled deck: none comes again until the
+/// Some lines are tagged with when they fit (Monday, lunch, winter, Lunar New Year, rain...): those come up
+/// half the time while their moment lasts; the weather ones go by <see cref="Weather"/>. Lines are dealt like a shuffled deck: none comes again until the
 /// whole pack has been said, and what was said is kept between runs.
 /// </summary>
 internal sealed class LinePack
@@ -62,6 +62,9 @@ internal sealed class LinePack
         "newyear" => now.Month == 1 && now.Day <= 2 || now.Month == 12 && now.Day == 31,
         "lunarnewyear" => LunarNewYear(now),
         "xmas" => now.Month == 12 && now.Day is 24 or 25,
+        "rain" => Weather.Rain,
+        "hot" => Weather.IsHot(now),
+        "cold" => Weather.IsCold(now),
         _ => false,
     };
 

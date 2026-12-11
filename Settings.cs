@@ -88,6 +88,12 @@ public sealed class Settings
     /// <summary>Look for a newer release on GitHub now and then (only reads the release list).</summary>
     public bool CheckForUpdates { get; set; } = true;
 
+    /// <summary>
+    /// Look up the weather outside (place from the IP address, then the current weather there) for the
+    /// built-in lines about rain, heat and cold; off, those go by the season and rain lines never come up.
+    /// </summary>
+    public bool CheckWeather { get; set; } = true;
+
     /// <summary>The newest version already announced, so each is mentioned only once.</summary>
     public string? NotifiedVersion { get; set; }
 

@@ -139,7 +139,8 @@ internal sealed partial class ToyWindow
     {
         bool notes = _settings.UseNotes && _quotes.Count > 0;
         if (notes && Random.Shared.NextDouble() < NoteShare && _quotes.Next() is { } q) return q;
-        return _lines.Next(DateTime.Now) ?? (notes ? _quotes.Next() : null);
+        if (_settings.CheckWeather) Weather.Refresh();
+        return _lines.Next(DateTime.Now) ??(notes ? _quotes.Next() : null);
     }
 
     /// <summary>Put <paramref name="q"/> up in a bubble; false if it couldn't be shown (no graphics right now).</summary>

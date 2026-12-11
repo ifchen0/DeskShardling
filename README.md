@@ -73,6 +73,14 @@ once full, the old copy breaks apart and the new one assembles in its place. If 
 folder, it opens the download page instead. *Check for updates* asks right away. Turn checks off
 with `"CheckForUpdates": false` in the settings.
 
+## Weather
+
+Some built-in lines are about rain, heat or cold. While the toy is saying built-in lines it looks up
+the weather at most once an hour: the place from your IP address once a run ([geojs.io](https://www.geojs.io/)),
+then the current weather there ([Open-Meteo](https://open-meteo.com/)); nothing else is sent. Rain lines come up
+only while it rains; hot (30 °C or more) and cold (15 °C or less) lines go by the season when offline.
+Turn it off with `"CheckWeather": false` in the settings.
+
 To release: bump `<Version>` in `DeskShardling.csproj`, `dotnet publish -c Release`, zip the exe, and
 create a GitHub release tagged `vX.Y.Z` (matching the version) with the zip attached.
 
@@ -223,6 +231,7 @@ dotnet run -- --export-icon assets
 - `ScreenCapture.cs` — half-resolution screen grab into reused buffers (toy excluded) + "is this spot plain / did it change" checks.
 - `NoteQuotes.cs` — scans a notes folder in the background and pulls out short quotable lines.
 - `LinePack.cs`, `assets/lines_*.txt`, `tools/linepack/` — the built-in lines: dealt like a deck, tagged lines when their moment holds; the packs and the scripts that made them with the Claude CLI.
+- `Weather.cs` — the weather outside for the rain, hot and cold lines (IP place, then Open-Meteo, hourly).
 - `ToyWindow.Quotes.cs` — when to talk, the speech bubble's placement and fading, the quote menu items.
 - `ToyWindow.Claude.cs`, `ClaudeFeed.cs`, `ClaudeHooks.cs` — Claude activity: turning hook events into bubble lines and judging whether the session's window is in view; the named pipe and the `--hook` side; adding and removing the hooks in Claude Code's settings.
 - `ClaudeChat.cs`, `ChatWindow.cs`, `ToyWindow.Chat.cs`, `assets/chat.html` — Chat with Claude: the CLI over stream-json (messages, permissions, usage, transcripts); the Win32 window hosting WebView2 and the Markdown rendering; wiring it to the cube; the page itself.

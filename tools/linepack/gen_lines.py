@@ -57,7 +57,8 @@ FORMS = """- jab: a dry, teasing jab;
 - parody: a proverb, an idiom or an old public-domain saying reworded (never a line from a film, game, song or book still under copyright)."""
 
 TAGS = ("mon, fri, weekend (Saturday or Sunday), morning, lunch, afternoon, evening, late (after 22:00), "
-        "spring, summer, autumn, winter, newyear (1 January), lunarnewyear, xmas")
+        "spring, summer, autumn, winter, newyear (1 January), lunarnewyear, xmas, "
+        "rain (raining now), hot (a hot day, 30 °C or more), cold (a cold day, 15 °C or less)")
 
 
 def prompt(lang: str, topics: list[str]) -> str:

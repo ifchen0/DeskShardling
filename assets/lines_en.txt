@@ -20,7 +20,7 @@
 	Folders: where your desktop clutter goes to hide.
 	Microwave it again. Your cup believes in second chances.
 	Napkins: because your keyboard didn't ask for crumbs.
-	Rain: free water for the plants, free naps for you.
+rain	Rain: free water for the plants, free naps for you.
 	A shoulder roll a day keeps the hunch away.
 	The cursor: always ready, always waiting for you.
 	Hot tea: a warm hug that fits in a mug.
@@ -48,7 +48,7 @@
 	Q: Why is my tea cold again? A: You were busy being busy.
 	Q: Is cold coffee bad? A: Only if you wanted it hot.
 	Q: How do I start? A: Open the file. That's a start.
-	Q: Rain ruined my plans. A: Plan a nap. Naps never cancel.
+rain	Q: Rain ruined my plans. A: Plan a nap. Naps never cancel.
 	Q: Why is my neck stiff? A: You've been staring since nine.
 	Q: Is it Friday yet? A: Check back at five.
 	Q: Why am I sleepy at 3? A: You're human. Go stretch.
@@ -147,7 +147,7 @@
 	fix: stop answering email after sundown
 	fix: drink coffee before it reaches room temperature
 	fix: shorten weekly meeting from 60 minutes to 15
-	Today's forecast: rain, with a high chance of staying in.
+rain	Today's forecast: rain, with a high chance of staying in.
 	Today's forecast: sunny, with scattered 'you're on mute'.
 	Today's horoscope: you start something. Finishing is next year.
 	Today's forecast: tabs rising, focus falling by noon.
@@ -156,7 +156,7 @@
 	Today's forecast: full bars in the kitchen, none at desk.
 	Horoscope: a warm drink awaits you. It will not be warm.
 	Today's horoscope: a snack finds you at 3 p.m. Accept.
-	Today's forecast: light rain, heavy sighing, clear by noon.
+rain	Today's forecast: light rain, heavy sighing, clear by noon.
 	Horoscope: a snack you forgot about will find you today.
 	Horoscope: a charger will cross your path. Grab it.
 	Horoscope: the file you deleted will be needed by noon.
@@ -175,7 +175,7 @@
 	Today's forecast: calm morning, heavy deadlines by four.
 	Today's horoscope: you will forget a password. Stay calm.
 	Today's forecast: cursor drifts left, misclicks likely.
-	Today's forecast: cold hands, warm mug, staying in.
+cold	Today's forecast: cold hands, warm mug, staying in.
 	Today's forecast: paper jams, clearing by lunch.
 	Horoscope: a cold cup waits under your paperwork.
 	Horoscope: an old password returns at the worst moment.
@@ -226,7 +226,7 @@
 	Nothing says security like a sticky note on the monitor.
 	Same password everywhere is not loyalty. It's laziness.
 	That blinking cursor is waiting. So is your deadline.
-	Cold again, and you still refuse to find your scarf.
+cold	Cold again, and you still refuse to find your scarf.
 	The printer works fine until you're in a hurry.
 	Staring at the clock never made the weekend come sooner.
 	Deleted it to free space. The recycle bin disagrees.
@@ -330,8 +330,8 @@
 	BREAKING: Tea made two hours ago found cold. Still full.
 	BREAKING: Stapler lost since Tuesday, buried in papers.
 	BREAKING: Gym sign-ups soar as resolutions begin.
-	BREAKING: Cold snap reaches desk; fingers report stiffness.
-	BREAKING: Cold snap hits; your coat is still at home.
+cold	BREAKING: Cold snap reaches desk; fingers report stiffness.
+cold	BREAKING: Cold snap hits; your coat is still at home.
 	BREAKING: Man forgets password minutes after setting it.
 	BREAKING: Weekend spotted approaching, due Friday evening.
 	BREAKING: Recycle bin reported full for the 400th day running.
@@ -358,7 +358,7 @@
 	NOTICE: Unattended cups will be declared cold at noon.
 	WARNING: Spinner may spin forever. Patience not included.
 	WARNING: Fixing one bug may adopt two more.
-	CAUTION: Wet floor. Rain has entered the building.
+rain	CAUTION: Wet floor. Rain has entered the building.
 	Warning: contents of this desk drawer are mostly snacks.
 	WARNING: Battery below 10%. Productivity may vanish.
 	Warning: contents may slosh when desk is bumped.
@@ -395,7 +395,7 @@
 	Moth taps the glass / lamp hums back softly / night goes on
 	Water in glass / tilts when you sigh / I sigh back
 	Little red dot / you shout and I obey / I should not
-	Rain on the glass / tea going cold beside me / no hurry now
+rain	Rain on the glass / tea going cold beside me / no hurry now
 	Wi-Fi bars fade / the page spins, spins, spins / I sigh
 	Small arrow roams / over empty space / waiting for a click
 	Four wheels turn / the day rolls slowly by / I never stood
@@ -412,10 +412,10 @@
 	Steam once rose / now the tea sits quiet / room temperature
 	Due date nears / cursor blinks, waiting / tea goes cold
 	Crisp packet crinkles / every head turns / then, sharing
-	Rain on the roof / cursor blinks, then rests / tea cools
+rain	Rain on the roof / cursor blinks, then rests / tea cools
 	New page, new year / same mug on the desk / begin anyway
 	Shoulders drop low / one slow breath / the neck remembers
-	Cold wind outside / mug warm in both hands / slow, sleepy day
+cold	Cold wind outside / mug warm in both hands / slow, sleepy day
 	Blink, blink, blink / a tiny line awaits your words / begin
 	Paper goes in / the light blinks red / nothing comes out
 	Two percent left / the screen goes dim / find the cord
@@ -427,7 +427,7 @@
 	Ten percent left / the cable is far away / I type faster now
 	A new year begins / the old list, still unfinished / I turn the page
 	★★☆☆☆ Squeaks at every serious thought. Would sit again.
-	★★★★★ Rain on the window. Quiet, free, no setup needed.
+rain	★★★★★ Rain on the window. Quiet, free, no setup needed.
 	★★★★★ Desk snack: gone in a minute, would buy again.
 	★★★☆☆ Great chair, but it can't make you stand up.
 	★★★★☆ Follows me everywhere. Occasionally ignores me.
@@ -457,13 +457,13 @@
 	★★★★☆ New year. Fresh start, minor assembly required.
 	★★☆☆☆ Notifications: too many, none about snacks.
 	★★★★★ Copy and paste: saved my hands, would copy again.
-	★★☆☆☆ Rain. Too wet, no refund, but great for napping.
-	★☆☆☆☆ Cold weather. Too chilly. Would not recommend.
+rain	★★☆☆☆ Rain. Too wet, no refund, but great for napping.
+cold	★☆☆☆☆ Cold weather. Too chilly. Would not recommend.
 	★★☆☆☆ Cup kept my tea warm for about nine minutes.
 	★★☆☆☆ Notifications: constant company, none of it welcome.
 	★★☆☆☆ Update moved a button. Nobody asked.
 	★★☆☆☆ Mug kept my tea warm for ten minutes. Honest, at least.
-	I'm just a glass cube, but I sloshed when the rain began.
+rain	I'm just a glass cube, but I sloshed when the rain began.
 	I slosh quietly, unlike your keyboard.
 	I sit among your icons. I'm the only one who sloshes.
 	I'm a cube of water on your desk. I have no deadlines.
@@ -472,7 +472,7 @@
 	I'm a glass cube of water. Snacks? I just wobble.
 	I slosh harder when you type faster. Deadline?
 	I'm a muted cube. My sloshing is silent. Mostly.
-	Rain outside, water inside me. We understand each other.
+rain	Rain outside, water inside me. We understand each other.
 	I watch your cursor and slosh in sympathy. Left. Right.
 	I slosh when you stretch. Do it again; I enjoy it.
 	A bug crawled by. I sloshed. Neither of us moved.
@@ -510,7 +510,7 @@
 	Your desk is cluttered. I sit in a clear spot, proudly.
 	I'm only water and glass. Share a snack?
 	New year, same cube. Still wet, still doing fine.
-	Brr. My water is cold and slow today.
+cold	Brr. My water is cold and slow today.
 	Restart if you must. I'll keep sloshing until you're back.
 	Your desk is a storm. I'm sloshing for safety.
 	Glass walls, water inside. Honestly, a nice life.
@@ -759,15 +759,15 @@ spring	BREAKING: Spring arrives, sweater count still unresolved.
 spring	★★★★★ Spring: great weather, would sneeze again.
 summer	Ice water: the original cooling system.
 summer	Ice cubes: the original desktop cooling solution.
-summer	Q: Too hot to work. A: Water, shade, lower expectations.
-summer	Today's forecast: hot at your desk, hotter in meetings.
-summer	It's hot. Your fan is just stirring the warm around.
-summer	Is the AC broken, or am I just melting?
-summer	Who set the office to 'sauna'? Nobody? Great.
+hot	Q: Too hot to work. A: Water, shade, lower expectations.
+hot	Today's forecast: hot at your desk, hotter in meetings.
+hot	It's hot. Your fan is just stirring the warm around.
+hot	Is the AC broken, or am I just melting?
+hot	Who set the office to 'sauna'? Nobody? Great.
 summer	Don't count your ice cubes before the heat arrives.
 summer	Fan hums softly / the ice cube slowly gives up / so do I
-summer	★☆☆☆☆ Summer. Too hot, no refund, would not renew.
-summer	Hot day. I'm just a cube of water, plotting to evaporate.
+hot	★☆☆☆☆ Summer. Too hot, no refund, would not renew.
+hot	Hot day. I'm just a cube of water, plotting to evaporate.
 summer	This summer: one office, one weak fan, no escape.
 xmas	Tinsel. Because everything needs a little extra sparkle.
 xmas	Q: Too early for Christmas music? A: It's December. Press play.

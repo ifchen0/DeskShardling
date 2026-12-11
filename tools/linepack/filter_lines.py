@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_lines import LANGS, WORKDIR, MODEL, first_array  # noqa: E402
 
 TAG_SET = {"mon", "fri", "weekend", "morning", "lunch", "afternoon", "evening", "late",
-           "spring", "summer", "autumn", "winter", "newyear", "lunarnewyear", "xmas"}
+           "spring", "summer", "autumn", "winter", "newyear", "lunarnewyear", "xmas",
+           "rain", "hot", "cold"}
 EMOJI = re.compile("[\\U0001F000-\\U0001FAFF\\u2600-\\u2604\\u2607-\\u26FF\\u2700-\\u27BF]")  # not U+2605/2606: star ratings
 KEEP = 0.8          # share kept after rating
 
