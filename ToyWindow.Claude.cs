@@ -160,7 +160,7 @@ internal sealed partial class ToyWindow
                 _agentLaunch = null;
                 _agentNames[agent] = name;
                 // The launch shows in the chat too: only worth a line when that is out of view.
-                if (!ClaudeOnScreen(project, t)) Queue($"Started: {name}", $"{type} · {project}", t);
+                if (!ClaudeOnScreen(project, t)) Queue($"Started: {name}", $"{type} · {project}", t, jump: Target(e, session, project));
                 break;
             }
 
@@ -169,7 +169,7 @@ internal sealed partial class ToyWindow
             case "SubagentStop" when agent != null:
             {
                 if (!_agentNames.Remove(agent, out var name)) break;
-                if (!ClaudeOnScreen(project, t)) Queue($"Done: {name}", $"{Str(e, "agent_type") ?? "agent"} · {project}", t);
+                if (!ClaudeOnScreen(project, t)) Queue($"Done: {name}", $"{Str(e, "agent_type") ?? "agent"} · {project}", t, jump: Target(e, session, project));
                 break;
             }
 
@@ -184,9 +184,9 @@ internal sealed partial class ToyWindow
                 {
                     if (_eventFromChat && ChatSeen(t)) break;    // the chat window shows its agents' steps too
                     string name = _agentNames.TryGetValue(agent, out var n) ? n : Str(e, "agent_type") ?? "agent";
-                    Queue(line, $"{name} · {project}", t);
+                    Queue(line, $"{name} · {project}", t, jump: Target(e, session, project));
                 }
-                else if (!ClaudeOnScreen(project, t)) Queue(line, project, t);
+                else if (!ClaudeOnScreen(project, t)) Queue(line, project, t, jump: Target(e, session, project));
                 break;
             }
 
@@ -195,7 +195,7 @@ internal sealed partial class ToyWindow
                 {
                     // A permission or a question holds the session up: it waits, like "your turn".
                     bool waits = WaitsOnUser(Str(e, "notification_type"), msg);
-                    Queue(msg, project, t, stickyFor: waits ? StickyKey(project) : null, jump: waits ? Target(e, session, project) : null);
+                    Queue(msg, project, t, stickyFor: waits ? StickyKey(project) : null, jump: Target(e, session, project));
                     if (waits) ChimeFor(t);
                 }
                 break;
@@ -388,7 +388,7 @@ internal sealed partial class ToyWindow
     private readonly Dictionary<string, string?> _entrypoints = new();
 
     /// <summary>
-    /// Where a session waiting on the user runs, to switch to from the bubble. Not for the chat window's own
+    /// Where the session a line is about runs, to switch to from the bubble. Not for the chat window's own
     /// sessions: their bubble opens the chat instead. The app is the "entrypoint" its transcript's lines name
     /// (claude-vscode, claude-desktop, cli, ...), from the first lines that have it.
     /// </summary>

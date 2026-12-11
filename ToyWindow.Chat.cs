@@ -216,7 +216,7 @@ internal sealed partial class ToyWindow
     /// <summary>A line about the chat window's own work: a double-click opens that chat.</summary>
     private bool FromChat => ChatEnabled && _claudeBubble && _bubble?.ChatSession != null;
 
-    /// <summary>A line saying a session waits on the user: a double-click switches to its window.</summary>
+    /// <summary>A line about a session's work: a double-click switches to its window.</summary>
     private bool Jumpable => _claudeBubble && _bubble?.Jump != null && !FromChat;
 
     /// <summary>
@@ -229,7 +229,7 @@ internal sealed partial class ToyWindow
     /// <summary>
     /// A double-click on a quote or a remark opens a new chat that begins with it, said to the user, for them to
     /// reply to. While Claude is still at work on the last chat it can't: the bubble says so instead. On a line
-    /// about the chat window's work it opens that chat; on one saying a session waits, it switches to that session's
+    /// about the chat window's work it opens that chat; on one about another session's work, it switches to that session's
     /// window (when none is found, the bubble just goes).
     /// </summary>
     private void DoubleClickBubble(double t)
