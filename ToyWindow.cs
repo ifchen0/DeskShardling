@@ -191,6 +191,7 @@ internal sealed partial class ToyWindow : IDisposable
         SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA);
         WTSRegisterSessionNotification(_hwnd, NOTIFY_FOR_THIS_SESSION); // unlock: see KeepOnTop
         _gfx = TryCreateGraphics();
+        _scene.SampleBackdrop = SampleBackdrop;
         InitQuotes();
         InitClaude();
         RepairStartupPath();
@@ -864,6 +865,25 @@ internal sealed partial class ToyWindow : IDisposable
             return Math.Max(Math.Max(shot.Busyness(p.X, p.Y, h, r), earlier.Busyness(p.X, p.Y, h, r)),
                             shot.Changed(earlier, p.X, p.Y, h, r));
         };
+    }
+
+    /// <summary>
+    /// The main colour of the screen in a ring round the toy (centre and radius in DIPs), for the blend
+    /// act; null when there is no clear main colour. One small capture, the toy itself left out.
+    /// </summary>
+    private Rgb? SampleBackdrop(Vector2 c, float radius)
+    {
+        var p = ToPx(c.X, c.Y);
+        double hole = radius * _scale, half = hole * 1.8;
+        // Clipped to the virtual screen: past its edge a capture reads black.
+        int x0 = Math.Max(_virtual.X, (int)(p.X - half)), y0 = Math.Max(_virtual.Y, (int)(p.Y - half));
+        int x1 = Math.Min(_virtual.X + _virtual.Width, (int)(p.X + half));
+        int y1 = Math.Min(_virtual.Y + _virtual.Height, (int)(p.Y + half));
+        var area = new Int32Rect(x0, y0, x1 - x0, y1 - y0);
+        bool hidden = SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
+        var shot = ScreenCapture.Grab(area);
+        if (hidden) SetWindowDisplayAffinity(_hwnd, WDA_NONE);
+        return shot?.Dominant(p.X, p.Y, half, hole, minShare: 0.3f);
     }
 
     public void Dispose()

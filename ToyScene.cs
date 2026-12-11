@@ -125,14 +125,14 @@ public sealed partial class ToyScene
 
     // Idle behaviour: occasional small acts.
     // They are display-only offsets layered on top of the physics pose (P, Q).
-    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles, Morph }
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles, Morph, Blend }
 
     /// <summary>The acts picked at random when idle, weighted by the hour (Stretch also follows waking up).</summary>
     private static readonly IdleAct[] RandomActs =
     {
         IdleAct.Spin, IdleAct.Hop, IdleAct.Shiver, IdleAct.Glint, IdleAct.Recolour, IdleAct.Shrink,
         IdleAct.LookAround, IdleAct.Slosh, IdleAct.Jiggle, IdleAct.Doze, IdleAct.Roll, IdleAct.Bubbles,
-        IdleAct.Stretch, IdleAct.Morph,
+        IdleAct.Stretch, IdleAct.Morph, IdleAct.Blend,
     };
 
     // How lively the hour is: 1 mid-afternoon, 0 in the small hours, smooth in between. It only leans
@@ -156,6 +156,10 @@ public sealed partial class ToyScene
     /// <summary>A weighted pick of an idle act, or null for the die (weighted as a plain act).</summary>
     private IdleAct? PickIdleAct(bool allowDie)
     {
+#if DEBUG
+        // Debug aid: DS_ACT=<act name> makes every random pick that act.
+        if (Enum.TryParse(Environment.GetEnvironmentVariable("DS_ACT"), out IdleAct forced)) return forced;
+#endif
         _energy = DayEnergy();
         float total = allowDie ? 1 : 0;
         foreach (var a in RandomActs) total += ActWeight(a, _energy);
@@ -193,6 +197,19 @@ public sealed partial class ToyScene
     private const double RecolourHop = 0.6, RecolourHold = 0.45, RecolourShake = 0.6;
     private Rgb[] _recolours = Array.Empty<Rgb>();
     private int _recolourLanded;                        // hops landed so far
+
+    // Blend: the water slowly takes on the screen's main colour round the toy, as if to hide; holds
+    // it, then slowly goes back. The cursor coming onto it ends the act at once: spotted.
+    private const double BlendIn = 3, BlendOut = 2;
+    private Rgb _blendTo;
+    private double _blendHold;
+    private float _blendAmt;                            // how far hidden: edges dashed, rim faded (lingers like the tint)
+
+    /// <summary>
+    /// The screen's main colour in a ring round a point (DIPs) of the given radius, or null when there
+    /// is none to match (a busy background); set by the window.
+    /// </summary>
+    public Func<Vector2, float, Rgb?>? SampleBackdrop { get; set; }
     private Rgb _tintWater;                             // the colour shown over WaterColor...
     private float _tintAmt;                             // ...and how much (fades out if interrupted)
 
@@ -291,6 +308,9 @@ public sealed partial class ToyScene
     private float _fizzDue;                             // fractional bubbles owed to the spawn rate
 
     /// <summary>Holding still mid-act (shrunk, or fast asleep in a doze): nothing changes, so nothing needs redrawing.</summary>
+    /// <summary>Blend's hold: fully hidden and nothing changing, so no redraws needed.</summary>
+    private bool Hidden => _act == IdleAct.Blend && _actTime >= BlendIn && _actTime < BlendIn + _blendHold;
+
     private bool HoldingStill => _act == IdleAct.Shrink && _actTime >= ShrinkIn && _actTime < ShrinkIn + _shrinkHold ||
         _act == IdleAct.Doze && _actTime >= _dozeDroop && _actTime < _dozeDroop + _dozeHold;
 
@@ -556,7 +576,7 @@ public sealed partial class ToyScene
     public bool Left => _leaving && (Gone || PoppedOut);
 
     public bool IsActive => !Gone && !_piecesStill && (
-        !Calm || (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None ||
+        !Calm || (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged;
 
@@ -836,7 +856,7 @@ public sealed partial class ToyScene
     /// </summary>
     public bool FullRate =>
         State != ToyState.Intact || Dragging || _drops.Count > 0 || _chips.Count > 0 || _roamTarget != null ||
-        (_act != IdleAct.None && !HoldingStill) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 || _bubbles.Count > 0 ||
+        (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 && !Hidden || _bubbles.Count > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
@@ -1171,7 +1191,8 @@ public sealed partial class ToyScene
 
     private void UpdateIdle(double dt)
     {
-        if (_act != IdleAct.Recolour && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
+        if (_act is not (IdleAct.Recolour or IdleAct.Blend) && _tintAmt > 0) _tintAmt = MathF.Max(0, _tintAmt - (float)dt / 0.3f);
+        if (_act != IdleAct.Blend && _blendAmt > 0) _blendAmt = MathF.Max(0, _blendAmt - (float)dt / 0.3f);
         if (_drowsy > 0 && _act != IdleAct.Doze && !(_act == IdleAct.Roll && _rollLanded))
             _drowsy = MathF.Max(0, _drowsy - (float)dt / 0.35f);
         if (_act != IdleAct.Shrink && _travel != Travel.Vanish && _pop == Pop.None && _shrink != 1)
@@ -1209,6 +1230,17 @@ public sealed partial class ToyScene
                 break;
             case IdleAct.Recolour:
                 UpdateRecolour();
+                break;
+            case IdleAct.Blend:
+                if (_cursorInside)
+                {
+                    // Spotted: give up; the colour fades back quickly once the act is over.
+                    _wide = MathF.Max(_wide, 0.6f);
+                    u = 1;
+                    break;
+                }
+                _tintWater = _blendTo;
+                _tintAmt = _blendAmt = Smooth(0, (float)BlendIn, t) * (1 - Smooth((float)(BlendIn + _blendHold), (float)_actDur, t));
                 break;
             case IdleAct.Stretch:
                 // Waking up: stretch tall, hold it, then let go (the spring wobbles it back).
@@ -1307,6 +1339,11 @@ public sealed partial class ToyScene
         if (_act == IdleAct.Hop && MathF.Min(Edge * 1.3f * _size, headroom) < 4) _act = IdleAct.Spin;
         if (_act == IdleAct.Roll && !StartRoll()) _act = IdleAct.Spin;      // no room, or not sitting square
         if (_act == IdleAct.Bubbles && LiquidSolid() == null) _act = IdleAct.Glint;   // nothing to bubble
+        if (_act == IdleAct.Blend)
+        {
+            if (SampleBackdrop?.Invoke(P, BodyRadius) is { } bg) _blendTo = bg;
+            else _act = IdleAct.Glint;                  // no clear colour to match
+        }
         if (_act == IdleAct.Morph)
         {
             if (BeginMorph()) { PlanMorphHusk(); return; }  // it takes over from here, as a break does
@@ -1398,6 +1435,10 @@ public sealed partial class ToyScene
                 _rollHold = _variant == RollBack ? Rand(0.4f, 0.7f) : Rand(0.6f, 1);
                 _rollLanded = false;
                 _actDur = _variant == RollFail ? Rand(0.9f, 1.2f) : Rand(0.6f, 0.9f);
+                break;
+            case IdleAct.Blend:
+                _blendHold = Rand(20, 60);       // a real attempt at hiding, not a passing trick
+                _actDur = BlendIn + _blendHold + BlendOut;
                 break;
             case IdleAct.Bubbles:
                 _variant = _rng.Next(3) == 0 ? BubblesBig : 0;
@@ -2936,7 +2977,7 @@ public sealed partial class ToyScene
         // so many small outlines at full strength turn into dark clutter, and none at all would make
         // the shape visibly change look the moment it breaks.
         if (broken) foreach (var t in drawn) r.Rim(Hull.Of(t.w), lineScale * ShardRimWidth, ShardRimAlpha);
-        else r.Rim(Hull.Of(drawn.SelectMany(t => t.w)), lineScale, 1);
+        else r.Rim(Hull.Of(drawn.SelectMany(t => t.w)), lineScale, 1 - 0.8f * _blendAmt);
         DrawCracks(r, Shape, edgeColor, lineScale, front: false);   // under the liquid and the front glass
 
         foreach (var (s, w, n, _) in drawn)
@@ -2958,15 +2999,18 @@ public sealed partial class ToyScene
             }
 
             float fillA = (front ? 0.12f + 0.28f * diffuse : 0.07f) + flash * 0.25f;
-            r.FillPolygon(w, Shade(tint, 0.15f + 0.6f * diffuse + spec), fillA);
+            r.FillPolygon(w, _blendAmt > 0 ? Lerp(Shade(tint, 0.15f + 0.6f * diffuse + spec), _blendTo, _blendAmt)
+                                           : Shade(tint, 0.15f + 0.6f * diffuse + spec), fillA);
 
             // Edges one segment at a time: joined outlines would spike at thin angles.
             float edgeA = (front ? 0.85f : 0.3f) + flash * 0.15f;
+            r.Dotted = _blendAmt > 0.5f;                // hidden (it thinks): the outline goes dotted
             for (int i = 0; i < 3; i++)
             {
                 if (s.Edge[i]) r.Line(w[i], w[(i + 1) % 3], edgeColor, edgeA, (front ? 1.2f : 0.8f) * lineScale);
                 else if (broken) r.Line(w[i], w[(i + 1) % 3], edgeColor, edgeA * 0.4f, 0.6f * lineScale);
             }
+            r.Dotted = false;
         }
         if (!liquidDrawn)
         {
@@ -3006,7 +3050,7 @@ public sealed partial class ToyScene
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 16) : 0;
             float alpha = OpaqueWater ? 1 : cap ? 0.5f + 0.3f * spec : front ? 0.35f + 0.15f * diffuse : 0.2f;
-            r.FillPolygon(pts, Shade(ShownWater, (cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec), alpha);
+            r.FillPolygon(pts, Shade(ShownWater, Flatten((cap ? 0.75f : 0.45f) + 0.5f * diffuse + spec)), alpha);
             if (cap) r.OutlinePolygon(pts, White, 0.55f, 0.6f);
         }
     }
@@ -3114,6 +3158,9 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Lit colour: scaled by <paramref name="light"/>, washing toward white above 1.</summary>
+    /// <summary>Shading eased toward flat (1) while hiding, so the dark sides don't show on a light backdrop.</summary>
+    private float Flatten(float light) => light + (1 - light) * _blendAmt;
+
     private static Rgb Shade(Rgb c, float light)
     {
         light = Math.Clamp(light, 0, 1.6f);

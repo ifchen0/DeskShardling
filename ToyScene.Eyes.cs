@@ -460,6 +460,7 @@ public sealed partial class ToyScene
             return;
         }
         if (_act == IdleAct.Roll) return;               // the roll drives the pose; righting waits until it's over
+        if (_act == IdleAct.Blend) return;              // hiding: the body holds still, it doesn't turn to look
         // Still lying tilted (let go without a spin, say): gravity tips it onto a face first.
         // A die lies still until the pips have gone.
         if (!_landed || _die > 0) { _faceCalm = 0; return; }

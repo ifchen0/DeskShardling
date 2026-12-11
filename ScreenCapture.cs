@@ -119,6 +119,38 @@ internal sealed class ScreenCapture
         return n < 12 ? 1 : (float)odd / n;
     }
 
+    /// <summary>
+    /// The main colour in the square (screen pixels) outside a circular hole: pixels are grouped by
+    /// colour (each channel cut to 8 levels), and the biggest group's average is returned. Null when
+    /// that group holds less than <paramref name="minShare"/> of the pixels (no clear main colour).
+    /// Text and small icons are a minority, so they drop out instead of greying an average.
+    /// </summary>
+    public Rgb? Dominant(double cx, double cy, double half, double hole, float minShare)
+    {
+        int x0 = Math.Max(Area.X, (int)(cx - half)), x1 = Math.Min(Area.X + Area.Width, (int)(cx + half));
+        int y0 = Math.Max(Area.Y, (int)(cy - half)), y1 = Math.Min(Area.Y + Area.Height, (int)(cy + half));
+        double hole2 = hole * hole;
+        var count = new int[512];
+        var sum = new long[512 * 3];
+        int n = 0;
+        for (int y = Snap(y0, Area.Y); y < y1; y += Step)
+            for (int x = Snap(x0, Area.X); x < x1; x += Step)
+            {
+                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= hole2) continue;
+                int c = Pixel(x, y), r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+                int k = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5);
+                count[k]++;
+                sum[k * 3] += r; sum[k * 3 + 1] += g; sum[k * 3 + 2] += b;
+                n++;
+            }
+        if (n < 12) return null;
+        int best = 0;
+        for (int k = 1; k < 512; k++) if (count[k] > count[best]) best = k;
+        int m = count[best];
+        if (m < minShare * n) return null;
+        return new Rgb((byte)(sum[best * 3] / m), (byte)(sum[best * 3 + 1] / m), (byte)(sum[best * 3 + 2] / m));
+    }
+
     private int Pixel(int x, int y) => _px[(y - Area.Y) / Step * _w + (x - Area.X) / Step];
 
     /// <summary>First coordinate at or after <paramref name="v"/> that lands on a stored pixel.</summary>

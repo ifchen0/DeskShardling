@@ -17,6 +17,11 @@ public sealed class Renderer : IDisposable
     private readonly ID2D1StrokeStyle _roundCaps, _roundJoins;
     private readonly Dictionary<Rgb, ID2D1RadialGradientBrush> _glows = new();
 
+    private ID2D1StrokeStyle? _dotted;                  // built on first use
+
+    /// <summary>Draw plain (square-ended) <see cref="Line"/>s dotted: one line width on, one off.</summary>
+    public bool Dotted { get; set; }
+
     /// <summary>Multiplies every alpha drawn (dimming while asleep).</summary>
     public float Opacity { get; set; } = 1;
 
@@ -63,6 +68,11 @@ public sealed class Renderer : IDisposable
     public void Line(Vector3 a, Vector3 b, Rgb c, float alpha, float width, bool roundCaps = false)
     {
         if (roundCaps) _rt.DrawLine(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y), Brush(c, alpha), width, _roundCaps);
+        else if (Dotted)
+        {
+            _dotted ??= _factory.CreateStrokeStyle(new StrokeStyleProperties { DashStyle = DashStyle.Custom }, new[] { 1f, 1f });
+            _rt.DrawLine(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y), Brush(c, alpha), width, _dotted);
+        }
         else _rt.DrawLine(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y), Brush(c, alpha), width);
     }
 
@@ -190,6 +200,7 @@ public sealed class Renderer : IDisposable
         foreach (var g in _glows.Values) g.Dispose();
         _roundCaps.Dispose();
         _roundJoins.Dispose();
+        _dotted?.Dispose();
         _brush.Dispose();
     }
 }
