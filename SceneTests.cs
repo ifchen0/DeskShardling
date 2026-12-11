@@ -120,6 +120,9 @@ internal static class SceneTests
         private readonly IWICImagingFactory _wic = new();
         private readonly ID2D1Factory _d2d = D2D1.D2D1CreateFactory<ID2D1Factory>();
 
+        /// <summary>The colour behind the scene.</summary>
+        public Color4 Backdrop { get; set; } = new(28 / 255f, 32 / 255f, 38 / 255f, 1);
+
         public byte[] Shoot(ToyScene scene) => Shoot(scene, null, Scale);
 
         /// <summary>Shoot centred on <paramref name="centre"/> (world DIPs; null follows the cube) at <paramref name="scale"/> pixels per DIP.</summary>
@@ -134,7 +137,7 @@ internal static class SceneTests
             using (var renderer = new Renderer(_d2d, rt))
             {
                 rt.BeginDraw();
-                rt.Clear(new Color4(28 / 255f, 32 / 255f, 38 / 255f, 1));
+                rt.Clear(Backdrop);
                 var c = centre ?? scene.ShownCentre;
                 rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(scale) *
                                Matrix3x2.CreateTranslation(w / 2f, h / 2f);
@@ -578,5 +581,42 @@ internal static class SceneTests
             File.WriteAllBytes(Path.Combine(dir, $"frame_{n++:0000}.png"),
                 IconExport.EncodePng(W, H, cam.Shoot(scene, centre, scale, W, H, pointer))));
         Console.WriteLine(FormattableString.Invariant($"{n} frames, scale {scale:0.00}, x {minX:0}..{maxX:0}"));
+    }
+
+    // ---------------------------------------------------------------- water colours
+
+    /// <summary>
+    /// Showcase tables of water colours: the default blue then hues every 30 degrees, the same toy and
+    /// pose in each. One table per backdrop (dark, light) and liquid (see-through, opaque):
+    /// <c>water_dark_clear.png</c> and so on. Run with <c>--water-sheet &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunWaterSheet(string dir)
+    {
+        const int Cols = 6, Rows = 2;
+        Directory.CreateDirectory(dir);
+        var colours = new List<Rgb> { ToyScene.DefaultWater };
+        for (int i = 0; i < Cols * Rows - 1; i++) colours.Add(ToyScene.FromHsv(i * 360f / (Cols * Rows - 1), 0.85f, 1));
+        var backdrops = new[] { ("dark", new Color4(28 / 255f, 32 / 255f, 38 / 255f, 1)), ("light", new Color4(236 / 255f, 239 / 255f, 243 / 255f, 1)) };
+        using var cam = new Camera();
+        int w = Cell * Cols, h = Cell * Rows;
+        foreach (var (backName, backdrop) in backdrops)
+            foreach (bool opaque in new[] { false, true })
+            {
+                cam.Backdrop = backdrop;
+                var px = new byte[w * h * 4];
+                for (int i = 0; i < colours.Count; i++)
+                {
+                    var scene = NewScene(stir: false);
+                    scene.OpaqueWater = opaque;
+                    scene.HideEyes = false;
+                    scene.WaterColor = colours[i];
+                    for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+                    var cell = cam.Shoot(scene, null, 2.6f);
+                    int col = i % Cols, row = i / Cols;
+                    for (int y = 0; y < Cell; y++)
+                        Buffer.BlockCopy(cell, y * Cell * 4, px, ((row * Cell + y) * w + col * Cell) * 4, Cell * 4);
+                }
+                File.WriteAllBytes(Path.Combine(dir, $"water_{backName}_{(opaque ? "opaque" : "clear")}.png"), IconExport.EncodePng(w, h, px));
+            }
     }
 }

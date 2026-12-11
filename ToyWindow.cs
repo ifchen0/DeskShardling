@@ -48,6 +48,11 @@ internal static class Program
             SceneTests.RunHuskGif(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--water-sheet")
+        {
+            SceneTests.RunWaterSheet(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--crack-test")
         {
             SceneTests.RunCracks(args[1]);

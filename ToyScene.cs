@@ -437,7 +437,7 @@ public sealed partial class ToyScene
         (byte)MathF.Round(a.B + (b.B - a.B) * k));
 
     /// <summary>A colour from hue (degrees), saturation and value (0..1).</summary>
-    private static Rgb FromHsv(float h, float s, float v)
+    internal static Rgb FromHsv(float h, float s, float v)
     {
         h = ((h % 360) + 360) % 360 / 60;
         float c = v * s, x = c * (1 - MathF.Abs(h % 2 - 1)), m = v - c;
