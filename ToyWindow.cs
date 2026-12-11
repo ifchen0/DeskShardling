@@ -894,7 +894,8 @@ internal sealed partial class ToyWindow : IDisposable
         private readonly IDCompositionVisual _root, _visual, _bubbleVisual;
         private readonly IDCompositionEffectGroup _bubbleFade;
         private Surface? _small, _wide, _shown, _bubble;
-        private double _wideLastUsed;
+        private double _wideLastUsed, _wideReadyAt;
+        private const double WideSettle = 0.035;   // seconds a new wide surface waits before showing
         private IDWriteFactory? _dwrite;                // created on the first bubble
         // Husks: one still layer each, under the shape, drawn once when it first shows.
         private readonly Dictionary<int, HuskLayer> _huskLayers = new();
@@ -967,12 +968,12 @@ internal sealed partial class ToyWindow : IDisposable
         {
             Surface s;
             Vector2 offset;                            // surface top-left, window client pixels
-            // A swap chain just made can show blank on its first frame: draw into it, but keep what is
-            // on screen (and any husk layer going away) one more frame.
-            bool fresh = false;
+            // A swap chain just made shows blank if put on screen before its first frame has been composed
+            // (seen within one refresh): draw into it, but keep what is on screen (and any husk layer going
+            // away) for a couple of refreshes first. The loop isn't paced by then, so this goes by time.
             if (scene.NeedsWideView)
             {
-                if (_wide == null) { _wide = CreateSurface(virt.Width - 2, virt.Height - 2); fresh = true; }
+                if (_wide == null) { _wide = CreateSurface(virt.Width - 2, virt.Height - 2); _wideReadyAt = t + WideSettle; }
                 _wideLastUsed = t;
                 s = _wide;
                 offset = Vector2.Zero;
@@ -1002,6 +1003,7 @@ internal sealed partial class ToyWindow : IDisposable
             _dc.Target = null;
             s.Swap.Present(1, PresentFlags.None).CheckError();
 
+            bool fresh = s == _wide && t < _wideReadyAt;
             if (!fresh)
             {
                 if (_shown != s) { _visual.SetContent(s.Swap); _shown = s; }

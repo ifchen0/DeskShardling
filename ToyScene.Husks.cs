@@ -164,20 +164,19 @@ public sealed partial class ToyScene
 
         // Once the toy starts to step off it, it fades in fully, however far the toy goes: a short step
         // must not leave it stuck half shown.
-        if (_pendingHusk is { } h)
+        // Once shown it is no longer pending, so a pose taken meanwhile can't leave it half faded in.
+        if (_pendingHusk is { } h && State == ToyState.Intact && !_morph &&
+            Vector2.Distance(DisplayP, h.Center) > 0.45f * (h.Radius + BodyRadius))
         {
-            if (h.Id == 0 && State == ToyState.Intact && !_morph &&
-                Vector2.Distance(DisplayP, h.Center) > 0.45f * (h.Radius + BodyRadius))
-            {
-                h.Id = _nextHuskId++;
-                _husks.Add(h);
-            }
-            if (h.Id != 0)
-            {
-                h.Opacity = MathF.Min(1, h.Opacity + dt / HuskFadeIn);
-                _husksChanged = true;
-                if (h.Revealed) _pendingHusk = null;
-            }
+            h.Id = _nextHuskId++;
+            _husks.Add(h);
+            _pendingHusk = null;
+        }
+        foreach (var k in _husks)
+        {
+            if (k.Revealed) continue;
+            k.Opacity = MathF.Min(1, k.Opacity + dt / HuskFadeIn);
+            _husksChanged = true;
         }
 
         // Touched: by the cursor passing over it, or by the toy running into it.
