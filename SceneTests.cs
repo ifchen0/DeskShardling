@@ -413,7 +413,7 @@ internal static class SceneTests
                 frames.Add(cam.Shoot(scene, home, Scale));
             }
             scene.P = home + new Vector2(200, 0);
-            scene.Step(Dt);
+            for (double t = 0; t < 0.6; t += Dt) scene.Step(Dt);   // fades in
             frames.Add(cam.Shoot(scene, home, Scale));
             // The cursor sweeps in from the left.
             scene.Cursor = home + new Vector2(-60, 0);

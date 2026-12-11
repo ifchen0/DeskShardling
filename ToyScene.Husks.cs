@@ -17,6 +17,7 @@ public sealed class Husk
     /// <summary>0 while the toy still stands in it, 1 once it has stepped clear.</summary>
     public float Opacity { get; internal set; }
     internal bool Revealed => Opacity >= 1;
+    internal bool Cleared;                              // the toy has been off it since it showed
 
     /// <summary>Drawing extent, scene DIPs (the rim included).</summary>
     public Rect Bounds { get; internal set; }
@@ -56,7 +57,9 @@ public sealed class Husk
 public sealed partial class ToyScene
 {
     private const int MaxHusks = 3;
-    private const double HuskChance = 0.3;              // per act that changes the shape's pose
+    private const float HuskFadeIn = 0.5f;              // seconds
+    private const double HuskChance = 0.05;             // per act that changes the shape's pose: a rare sight
+    private const double MorphHuskChance = 0.2;        // per rearrange: the shapes are the best part
 
     private static readonly IdleAct[] HuskActs =
     {
@@ -86,7 +89,7 @@ public sealed partial class ToyScene
 
     private void PlanMorphHusk()
     {
-        _huskAtMorph = HuskRoom && _rng.NextDouble() < HuskChance
+        _huskAtMorph = HuskRoom && _rng.NextDouble() < MorphHuskChance
             ? MorphBurst + MorphAssemble + MorphStagger + Rand(0.3f, 2.5f) : double.NaN;
     }
 
@@ -159,19 +162,20 @@ public sealed partial class ToyScene
             if (HuskRoom) _pendingHusk = CaptureHusk();  // a later pose replaces one not yet left behind
         }
 
-        // Shows as the toy steps off it: from a little apart to fully clear.
-        if (_pendingHusk is { } h && State == ToyState.Intact && !_morph)
+        // Once the toy starts to step off it, it fades in fully, however far the toy goes: a short step
+        // must not leave it stuck half shown.
+        if (_pendingHusk is { } h)
         {
-            float reach = h.Radius + BodyRadius;
-            float show = Math.Clamp((Vector2.Distance(DisplayP, h.Center) - 0.45f * reach) / (0.55f * reach), 0, 1);
-            if (show > 0)
+            if (h.Id == 0 && State == ToyState.Intact && !_morph &&
+                Vector2.Distance(DisplayP, h.Center) > 0.45f * (h.Radius + BodyRadius))
             {
-                if (h.Id == 0)
-                {
-                    h.Id = _nextHuskId++;
-                    _husks.Add(h);
-                }
-                if (show > h.Opacity) { h.Opacity = show; _husksChanged = true; }
+                h.Id = _nextHuskId++;
+                _husks.Add(h);
+            }
+            if (h.Id != 0)
+            {
+                h.Opacity = MathF.Min(1, h.Opacity + dt / HuskFadeIn);
+                _husksChanged = true;
                 if (h.Revealed) _pendingHusk = null;
             }
         }
@@ -184,9 +188,11 @@ public sealed partial class ToyScene
         {
             var k = _husks[i];
             if (!k.Revealed) continue;
+            // The toy only breaks it by coming back: not while still stepping out of it.
+            bool bumped = State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < 0.75f * BodyRadius + 0.6f * k.Radius;
+            if (!bumped) k.Cleared = true;
             if (cursor is { } p && k.Contains(p)) Crumble(k, p, cursorVel);
-            else if (State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < 0.75f * BodyRadius + 0.6f * k.Radius)
-                Crumble(k, DisplayP, Vel);
+            else if (bumped && k.Cleared) Crumble(k, DisplayP, Vel);
         }
     }
 

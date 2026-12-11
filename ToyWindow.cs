@@ -967,9 +967,12 @@ internal sealed partial class ToyWindow : IDisposable
         {
             Surface s;
             Vector2 offset;                            // surface top-left, window client pixels
+            // A swap chain just made can show blank on its first frame: draw into it, but keep what is
+            // on screen (and any husk layer going away) one more frame.
+            bool fresh = false;
             if (scene.NeedsWideView)
             {
-                _wide ??= CreateSurface(virt.Width - 2, virt.Height - 2);
+                if (_wide == null) { _wide = CreateSurface(virt.Width - 2, virt.Height - 2); fresh = true; }
                 _wideLastUsed = t;
                 s = _wide;
                 offset = Vector2.Zero;
@@ -999,19 +1002,25 @@ internal sealed partial class ToyWindow : IDisposable
             _dc.Target = null;
             s.Swap.Present(1, PresentFlags.None).CheckError();
 
-            if (_shown != s) { _visual.SetContent(s.Swap); _shown = s; }
-            _visual.SetOffsetX(offset.X);
-            _visual.SetOffsetY(offset.Y);
-            SyncHusks(scene);
+            if (!fresh)
+            {
+                if (_shown != s) { _visual.SetContent(s.Swap); _shown = s; }
+                _visual.SetOffsetX(offset.X);
+                _visual.SetOffsetY(offset.Y);
+            }
+            SyncHusks(scene, keepGone: fresh);
             _comp.Commit().CheckError();
             _uncommitted = false;
         }
 
-        /// <summary>Give each husk its layer (drawn once), drop the layers of husks gone, follow their fade-in.</summary>
-        private void SyncHusks(ToyScene scene)
+        /// <summary>
+        /// Give each husk its layer (drawn once), drop the layers of husks gone (unless <paramref name="keepGone"/>:
+        /// the shape's own switch to a new surface waits a frame), follow their fade-in.
+        /// </summary>
+        private void SyncHusks(ToyScene scene, bool keepGone)
         {
             var husks = scene.Husks;
-            if (_huskLayers.Count > 0)
+            if (_huskLayers.Count > 0 && !keepGone)
                 foreach (var id in _huskLayers.Keys.Where(id => !husks.Any(h => h.Id == id)).ToList())
                 {
                     _root.RemoveVisual(_huskLayers[id].Visual);
