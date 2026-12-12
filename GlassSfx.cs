@@ -18,19 +18,19 @@ internal static class GlassSfx
 
     private const int MaxVoices = 8;                   // a burst of bounces past this just drops the extras
 
-    // Three knock strengths, picked by impact speed: louder ones also ring a little lower and longer.
-    private static readonly Lazy<short[][]> Knocks = new(() => new[]
-    {
-        MakeKnock(0.06, 1.06, 0.10),
-        MakeKnock(0.11, 1.00, 0.14),
-        MakeKnock(0.18, 0.94, 0.18),
-    });
-    /// <summary>A bounce at <paramref name="speed"/> DIP/s; soft contacts stay silent.</summary>
+    /// <summary>
+    /// A bounce at <paramref name="speed"/> DIP/s. Made fresh each time (well under a millisecond): harder
+    /// knocks are louder and ring a little lower and longer, soft ones just quiet (volume rises faster than
+    /// speed at first, so a gentle touch is still heard), and each is detuned a little, so a run of bounces
+    /// doesn't repeat one sound. Only a near-standstill nudge is skipped: it would be inaudible anyway.
+    /// </summary>
     public static void Knock(float speed)
     {
-        if (!Enabled || speed < 300) return;
-        int i = speed < 900 ? 0 : speed < 2000 ? 1 : 2;
-        Play(Knocks.Value[i]);
+        if (!Enabled || speed < 40) return;
+        double u = Math.Clamp(speed / 3000.0, 0, 1);
+        var rng = new Random(HashCode.Combine((int)speed, Environment.TickCount64));
+        Play(MakeKnock(rng, volume: 0.18 * Math.Pow(u, 0.6), pitch: 1.08 - 0.14 * u + (rng.NextDouble() - 0.5) * 0.06,
+                       length: 0.1 + 0.08 * u));
     }
 
     // Breaks are made fresh each time (a few milliseconds of work, only on a break), every one a little
@@ -189,10 +189,11 @@ internal static class GlassSfx
     }
 
     /// <summary>A short glass tap: a click of noise over a few fast-dying inharmonic partials.</summary>
-    private static short[] MakeKnock(double volume, double pitch, double length)
+    private static short[] MakeKnock(Random rng, double volume, double pitch, double length)
     {
         (double f, double a, double d)[] partials = { (1180, 1.0, 30), (2950, 0.5, 45), (5400, 0.25, 70) };
-        var rng = new Random(7);
+        for (int k = 1; k < partials.Length; k++)       // the upper partials shift a little against the lowest
+            partials[k].f *= 1 + (rng.NextDouble() - 0.5) * 0.04;
         int n = (int)(Rate * length);
         var s = new double[n];
         for (int i = 0; i < n; i++)
