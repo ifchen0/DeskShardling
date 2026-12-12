@@ -1082,6 +1082,21 @@ public sealed partial class ToyScene
             _flash = 0.6; // little glow when whole again
         }
         UpdateHusks(dt);
+        WarmSound();
+    }
+
+    private const float WarmRange = 200;                // DIPs: the cursor this close to the shape or a husk wakes the speakers
+
+    /// <summary>
+    /// A break or a knock may be coming: keep the speakers awake, so it isn't heard late (see
+    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing the shape or a husk, or a drag. Only the user's
+    /// doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
+    /// </summary>
+    private void WarmSound()
+    {
+        bool near = Cursor is { } c && (Vector2.Distance(c, DisplayP) < BodyRadius + WarmRange ||
+                                        _husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange));
+        if (near || Dragging) GlassSfx.KeepWarm();
     }
 
     /// <summary>Turn up again after fading away: assemble at a random spot (the roaming moves it off clutter).</summary>
@@ -2674,6 +2689,9 @@ public sealed partial class ToyScene
         if (Field == null) return;
         var (p, nx, ny) = Field.Confine(P, BodyRadius);
         P = p;
+        // Body velocity only comes from a throw or a click's knock, so every bounce here is the user's doing.
+        float hit = MathF.Max(nx != 0 && Vel.X * nx < 0 ? MathF.Abs(Vel.X) : 0, ny != 0 && Vel.Y * ny < 0 ? MathF.Abs(Vel.Y) : 0);
+        if (hit > 0) GlassSfx.Knock(hit);
         if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); HitGlass(new Vector2(-nx, 0), MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
         if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); HitGlass(new Vector2(0, -ny), MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
     }
@@ -2796,6 +2814,7 @@ public sealed partial class ToyScene
     {
         if (State != ToyState.Intact) return;
         if (byUser) NoteBreak();
+        GlassSfx.Shatter(power + push.Length(), P, push);
         Interrupt();
         _onDesk = false;
         _dropFloor = null;

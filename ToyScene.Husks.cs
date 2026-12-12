@@ -289,8 +289,9 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Break a husk into chips flying on with what touched it.</summary>
-    private void Crumble(Husk h, Vector2 at, Vector2 push)
+    private void Crumble(Husk h, Vector2 at, Vector2 push, bool sound = true)
     {
+        if (sound) GlassSfx.HuskBreak(push.Length(), at, push);
         _husks.Remove(h);
         _husksChanged = true;
         if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
@@ -318,7 +319,7 @@ public sealed partial class ToyScene
     {
         _pendingHusks.Clear();
         _trailLeft = 0;
-        foreach (var h in _husks.ToList()) Crumble(h, h.Center, Vector2.Zero);
+        foreach (var h in _husks.ToList()) Crumble(h, h.Center, Vector2.Zero, sound: false);  // the shape's own break is heard
     }
 
     private void ShiftHusks(Vector2 d)

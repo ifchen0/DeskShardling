@@ -12,7 +12,7 @@ namespace DeskShardling;
 internal sealed partial class ToyWindow
 {
     private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33,
-                      MenuWaterRandom = 34, MenuStayOnScreen = 35;
+                      MenuWaterRandom = 34, MenuStayOnScreen = 35, MenuSounds = 36;
 
     // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
     private static readonly IntPtr CustomSwatches = NewSwatches();
@@ -36,6 +36,7 @@ internal sealed partial class ToyWindow
         AppendMenu(menu, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque water");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING | (_settings.StayOnScreen ? MF_CHECKED : 0), MenuStayOnScreen, "Stay on its screen (drag it to move)");
+        AppendMenu(menu, MF_STRING | (_settings.Sounds ? MF_CHECKED : 0), MenuSounds, "Glass sounds");
     }
 
     /// <summary>Handle a water colour menu command; false if it isn't one.</summary>
@@ -58,6 +59,12 @@ internal sealed partial class ToyWindow
                 _settings.StayOnScreen = !_settings.StayOnScreen;
                 SaveSettings();
                 _scene.StayOnScreen = _settings.StayOnScreen;
+                return true;
+            case MenuSounds:
+                _settings.Sounds = !_settings.Sounds;
+                SaveSettings();
+                GlassSfx.Enabled = _settings.Sounds;
+                if (_settings.Sounds) GlassSfx.Knock(1000); // what it will sound like
                 return true;
             case MenuWaterOpaque:
                 _settings.OpaqueWater = !_settings.OpaqueWater;

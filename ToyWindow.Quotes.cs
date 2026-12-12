@@ -61,6 +61,7 @@ internal sealed partial class ToyWindow
         _scene.SetSize((float)_settings.Size);           // eases to an edited value
         ApplyWater();
         _scene.StayOnScreen = _settings.StayOnScreen;
+        GlassSfx.Enabled = _settings.Sounds;
         ScheduleQuote(t, first: true);
     }
 

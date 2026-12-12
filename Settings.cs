@@ -74,6 +74,9 @@ public sealed class Settings
     /// <summary>Draw the liquid fully opaque instead of see-through.</summary>
     public bool OpaqueWater { get; set; }
 
+    /// <summary>Glass sounds: knocks on bounces, and breaks. Off until turned on: not everyone sits alone.</summary>
+    public bool Sounds { get; set; }
+
     /// <summary>Keep to the monitor it is on; only dragging or summoning it moves it to another (a throw stays on the monitor it was let go on).</summary>
     public bool StayOnScreen { get; set; }
 
