@@ -140,6 +140,7 @@ internal sealed partial class ToyWindow
         bool notes = _settings.UseNotes && _quotes.Count > 0;
         if (notes && Random.Shared.NextDouble() < NoteShare && _quotes.Next() is { } q) return q;
         if (_settings.CheckWeather) Weather.Refresh();
+        if (_settings.CheckHealth) SystemHealth.Refresh();
         return _lines.Next(DateTime.Now) ??(notes ? _quotes.Next() : null);
     }
 

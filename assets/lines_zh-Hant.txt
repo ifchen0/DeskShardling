@@ -765,3 +765,21 @@ cold	★☆☆☆☆ 寒流，手指凍僵，不推薦。
 cold	天冷了，我的水也想結冰，但還在撐。
 winter	我是你的茶杯，冬天只想被你捧著。
 winter	尋找：失蹤的手套，最後現身於去年冬天。
+# System health (hand-written, not from tools/linepack): {app} is the program that crashed.
+crash	{app} 剛剛當掉了，我先替它默哀三秒。
+crash	{app} 摔了一跤，存檔記得多按幾下。
+crash	剛才 {app} 罷工了，你還好嗎？
+crash	{app} 當掉了。我只是個玻璃方塊，扶不動它。
+crash	{app} 剛倒下，要不要順手存個檔？
+powerloss	上次好像突然斷電，你的檔案都還在嗎？
+powerloss	上回關機沒打招呼，我的水差點灑出來。
+powerloss	系統說上次沒正常關機，嚇我一跳。
+powerloss	上次是直接拔電嗎？下次讓我先說再見。
+whea	硬體回報了嚴重錯誤，可能要檢查一下了。
+whea	系統記錄到硬體錯誤，我有點擔心。
+whea	WHEA 報錯了，這不是喝水能解決的。
+whea	機器底層喊了一聲痛，記得看一下事件紀錄。
+disk	磁碟回報了錯誤，重要的檔案先備份吧。
+disk	硬碟好像不太舒服，備份一下比較安心。
+disk	系統說磁碟出錯了，我建議先備份。
+disk	磁碟有錯誤紀錄，先備份，再來煩惱。

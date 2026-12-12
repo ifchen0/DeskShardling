@@ -771,3 +771,21 @@ xmas	雪落在窗外 / 灯串在桌角亮 / 键盘也安静
 xmas	★★★★★ 圣诞灯串一亮，同事都来围观。
 xmas	我是小玻璃方块，也想挂在圣诞树上。
 xmas	我是桌角的灯串，十二月才有名分。
+# System health (hand-written, not from tools/linepack): {app} is the program that crashed.
+crash	{app} 刚刚崩溃了，我先替它默哀三秒。
+crash	{app} 摔了一跤，记得多按几下保存。
+crash	刚才 {app} 罢工了，你还好吗？
+crash	{app} 崩溃了。我只是个玻璃方块，扶不动它。
+crash	{app} 刚倒下，要不要顺手保存一下？
+powerloss	上次好像突然断电，你的文件都还在吗？
+powerloss	上回关机没打招呼，我的水差点洒出来。
+powerloss	系统说上次没正常关机，吓我一跳。
+powerloss	上次是直接拔电吗？下次让我先说再见。
+whea	硬件报告了严重错误，可能要检查一下了。
+whea	系统记录到硬件错误，我有点担心。
+whea	WHEA 报错了，这不是喝水能解决的。
+whea	机器底层喊了一声疼，记得看看事件日志。
+disk	硬盘报告了错误，重要文件先备份吧。
+disk	硬盘好像不太舒服，备份一下比较安心。
+disk	系统说硬盘出错了，我建议先备份。
+disk	硬盘有错误记录，先备份，再来烦恼。

@@ -777,3 +777,21 @@ xmas	Did I buy that gift, or just think about buying it?
 xmas	Snow on the glass / lights blink, one by one / warm tea, quiet desk
 xmas	★★★★☆ Christmas break: wonderful, but ends far too fast.
 xmas	Tiny glass cube here. Want a snow globe? Shake me.
+# System health (hand-written, not from tools/linepack): {app} is the program that crashed.
+crash	{app} just crashed. Three seconds of silence for it.
+crash	{app} tripped and fell. Maybe save twice today.
+crash	{app} just gave up. You doing OK?
+crash	{app} crashed. I'm only a glass cube, I can't help it up.
+crash	{app} went down. Good moment to save your work.
+powerloss	Last shutdown looked sudden. Are your files all there?
+powerloss	Last time it switched off without a goodbye.
+powerloss	Windows says it didn't shut down cleanly last time.
+powerloss	Was the plug pulled last time? I nearly spilled.
+whea	The hardware reported a serious error. Worth a look.
+whea	A hardware error got logged. I'm a little worried.
+whea	WHEA logged an error. Not something water can fix.
+whea	Something deep in the machine said ouch. Check the logs.
+disk	The disk logged errors. Back up what matters.
+disk	The disk seems unwell. A backup would be reassuring.
+disk	Windows says the disk had errors. Backup first?
+disk	Disk errors in the log. Back up first, worry later.
