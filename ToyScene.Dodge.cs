@@ -24,6 +24,12 @@ public sealed partial class ToyScene
     private bool _dodging;
     private double _dodgeCooldown;
 
+    /// <summary>Hopping, gliding or dashing off from the cursor (not vanishing): no roll, so the face stays readable.</summary>
+    private bool Fleeing => _dodging && _roamTarget != null && _travel is Travel.Glide or Travel.Hop;
+
+    /// <summary>The fast scared dash: eyes squeezed shut "&gt; &lt;". A slower glide looks back warily.</summary>
+    private bool Dashing => Fleeing && _roamSpeed >= ScaredDashSpeed;
+
     /// <summary>0 = at ease, 1 = glides away from the cursor, 2 = dashes or vanishes away from it.</summary>
     private int Wariness
     {
@@ -93,6 +99,16 @@ public sealed partial class ToyScene
             if (SetRoamTarget(spot, speed)) return true;
         }
         return false;
+    }
+
+    /// <summary>Set the pose at once (while out of sight), upright and turned toward <paramref name="at"/>.</summary>
+    private void FaceAt(Vector2 at)
+    {
+        (_toYaw, _toPitch) = HeadingToward(at - P);
+        _yaw = _toYaw; _pitch = _toPitch;
+        Q = _uprightQ = Posed(_yaw, _pitch);
+        W = Vector3.Zero;
+        _upright = true;
     }
 
     /// <summary>Shrink away and pop up at a random spot on the same monitor, well clear of the cursor.</summary>

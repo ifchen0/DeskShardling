@@ -2186,6 +2186,7 @@ public sealed partial class ToyScene
             return;
         }
         if (DieWanted || _travel != Travel.Glide) return;   // landed as a die on the way: lies still; tumbling or hopping: stays square
+        if (Fleeing) return;                                // running off: keeps its face (and look back) to the viewer
         // Roll in the travel direction, capped so a fast trip doesn't turn into a blur.
         var roll = new Vector3(dir.Y, -dir.X, 0) * MathF.Min(speed * 0.01f, 3f);
         Q = Integrate(Q, roll, dt);
@@ -2217,6 +2218,7 @@ public sealed partial class ToyScene
             P = end;
             _shrink = VanishMin;
             _idleRot = Quaternion.Identity;
+            if (_dodging && Cursor is { } c) FaceAt(c);   // pops up already turned to keep an eye on the cursor
         }
         double t = _vanishT - VanishOut - VanishGone;
         if (t < 0) return true;

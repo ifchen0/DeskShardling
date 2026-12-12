@@ -508,6 +508,17 @@ public sealed partial class ToyScene
             TurnToHeading(dt);
             return;
         }
+        if (Fleeing && State == ToyState.Intact && _roamTarget is { } runTo)
+        {
+            // Running off: wary, it keeps turning to watch the cursor; scared, it turns toward where it runs.
+            W = Vector3.Zero;
+            if (_upright && MathF.Abs(Quaternion.Dot(Q, _uprightQ)) < 1 - 1e-6f) _upright = false;
+            var watch = !Dashing && Cursor is { } fc ? fc : runTo;
+            (_toYaw, _toPitch) = HeadingToward(watch - P);
+            _faceCalm = 0; _haveHeading = true;
+            TurnToHeading(dt);
+            return;
+        }
         // Floating eyes (a rearrange) keep turning to look: only they show the heading then.
         if (!_eyesFloat && (State != ToyState.Intact || !Calm) || _roamTarget != null)
         {
@@ -652,6 +663,8 @@ public sealed partial class ToyScene
             if (toward is { } at && Vector2.Distance(at, P) is var dist && dist > 0.5f)
                 look = (at - P) / dist * (Edge * 0.12f * MathF.Min(1, dist / BodyRadius));
         }
+        if (Fleeing && !Dashing && Cursor is { } fc && Vector2.Distance(fc, P) is var fd && fd > 0.5f)
+            look = (fc - P) / fd * (Edge * 0.12f);              // looking back at the cursor while it backs off
         if (_nod > 0.02f) look = new Vector2(look.X * 0.5f, Edge * 0.12f);
         if (_working && Calm) look = new Vector2(0, Edge * 0.12f);   // watching the level rise
         if (Vector2.DistanceSquared(look, _eyeLookTarget) > GazeStep * GazeStep || look == Vector2.Zero) _eyeLookTarget = look;
@@ -700,7 +713,7 @@ public sealed partial class ToyScene
             Vector3 V(float x, float y) => Pt(cx + x, cy + y);
             if (_sleep > 0.4f || _drowsy > 0.9f)
                 strokes.Add((V(-hgt * 0.38f, hgt / 2), V(hgt * 0.38f, hgt / 2)));                      // closed, on the eyes' bottom
-            else if (_ouch > 0)
+            else if (_ouch > 0 || Dashing)
             {
                 float k = hgt * 0.4f;                                                                   // > <
                 strokes.Add((V(side * k, -k), V(-side * k * 0.25f, 0)));
@@ -719,7 +732,7 @@ public sealed partial class ToyScene
             }
             else
             {
-                float open = _wide > 0 ? 1.3f : 1f;
+                float open = Fleeing ? 0.5f : _wide > 0 ? 1.3f : 1f;   // backing off: narrowed, wary
                 open *= _skewLook switch
                 {
                     Look.Doubt when side == _skewSide => 1 - 0.5f * skew,          // one eye narrowed
