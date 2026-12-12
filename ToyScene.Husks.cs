@@ -54,10 +54,11 @@ public sealed class Husk
 /// to step out of its own shell. Each husk is drawn once into its own still layer, so it costs nothing
 /// per frame. The cursor passing over it, or the toy bumping into it, breaks it into chips.
 /// Rarely a trip leaves a trail of them instead: one every short step, like a slow-motion exposure.
+/// At most <see cref="MaxHusks"/> stay: each new one past that breaks the oldest as it shows.
 /// </summary>
 public sealed partial class ToyScene
 {
-    private const int MaxHusks = 10;
+    private const int MaxHusks = 10;                    // more than this: the oldest breaks
     private const float HuskFadeIn = 0.5f;              // seconds
     private const double HuskChance = 0.02;             // per act that changes the shape's pose: a rare sight
     private const double MorphHuskChance = 0.1;         // per rearrange: the shapes are the best part
@@ -98,13 +99,13 @@ public sealed partial class ToyScene
     /// <summary>The husks on screen, for the window to give each its own layer.</summary>
     public IReadOnlyList<Husk> Husks => _husks;
 
-    private bool HuskRoom => _husks.Count + _pendingHusks.Count < MaxHusks && !_leaving;
+    private bool HuskRoom => !_leaving;
 
-    /// <summary>At the start of a trip: maybe lay a trail, if there is room for all of it and the way is long enough.</summary>
+    /// <summary>At the start of a trip: maybe lay a trail, if the way is long enough.</summary>
     private void PlanTrail()
     {
         _trailLeft = 0;
-        if (_leaving || _husks.Count + _pendingHusks.Count + TrailCount > MaxHusks || _rng.NextDouble() >= TrailChance) return;
+        if (_leaving || _rng.NextDouble() >= TrailChance) return;
         float len = 0;
         var from = P;
         foreach (var w in _roamPath) { len += Vector2.Distance(from, w); from = w; }
@@ -138,7 +139,7 @@ public sealed partial class ToyScene
         bool released = _huskWasDragging && !Dragging;
         _huskWasDragging = Dragging;
         if (!released || State != ToyState.Intact || Vel.Length() < TrailThrowSpeed || _leaving ||
-            _husks.Count + _pendingHusks.Count + TrailCount > MaxHusks || _rng.NextDouble() >= ThrowTrailChance) return;
+            _rng.NextDouble() >= ThrowTrailChance) return;
         StartTrail(thrown: true);
     }
 
@@ -262,6 +263,7 @@ public sealed partial class ToyScene
             h.Id = _nextHuskId++;
             _husks.Add(h);
             _pendingHusks.RemoveAt(i--);
+            if (_husks.Count > MaxHusks) Crumble(_husks[0], _husks[0].Center, Vector2.Zero);   // full: the oldest goes
         }
         foreach (var k in _husks)
         {
