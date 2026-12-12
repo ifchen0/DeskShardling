@@ -575,12 +575,13 @@ public sealed partial class ToyScene
     private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
 
     /// <summary>Leaving and fully faded: the window can close.</summary>
-    public bool Left => _leaving && (Gone || PoppedOut);
+    public bool Left => _leaving && (Gone || PoppedOut) && _chips.Count == 0;
 
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || Resizing ||
-        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged;
+        SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged ||
+        _chips.Count > 0;                               // a husk's chips fly on even with the shape gone
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -3040,9 +3041,9 @@ public sealed partial class ToyScene
         if ((!broken || _eyesFloat) && !HideEyes) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
         DrawDrops(r);
-        DrawChips(r);
         DrawBubbles(r);
         r.Opacity = 1;
+        DrawChips(r);                                   // a husk's chips aren't the shape's: they don't fade out with its pieces
     }
 
     private static readonly Rgb White = new(255, 255, 255);
