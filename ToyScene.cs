@@ -1003,6 +1003,7 @@ public sealed partial class ToyScene
         Q = Integrate(Q, W, dt);
 
         UpdateSwipe(dt);
+        UpdateDodge(dt);
         UpdateCursorInterest(dt);
         UpdateSleep(dt);
         UpdateNod(dt);
@@ -1943,7 +1944,8 @@ public sealed partial class ToyScene
     private void TryNudge(Vector2 a, Vector2 b, float dt)
     {
         // Right after a throw the cursor is still racing alongside: that's not a swipe.
-        if (_nudgeCooldown > 0 || _sinceDrag < 0.4) return;
+        // Wary: it keeps away from the cursor instead of letting it spin it.
+        if (_nudgeCooldown > 0 || _sinceDrag < 0.4 || Wariness > 0) return;
         var move = b - a;
         float speed = move.Length() / dt;
         if (speed < NudgeSpeed) return;
@@ -2402,7 +2404,7 @@ public sealed partial class ToyScene
         switch (_visit)
         {
             case VisitPhase.None:
-                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || Field == null) return;
+                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || Field == null || Wariness > 0) return;
                 _visitWait -= dt * (0.5 + 1.5 * _boredom); // bored: comes looking for the user sooner
                 if (_visitWait > 0) return;
                 if (Cursor is not { } c) return;
@@ -2720,7 +2722,7 @@ public sealed partial class ToyScene
         float h = Edge / 2 * _size;
         var centre = new Vector3(P, 0);
         _deskPoint = centre + Down * h;                 // the middle of the bottom face
-        Shatter(Vector2.Zero, 140);
+        Shatter(Vector2.Zero, 140, byUser: false);
         _onDesk = true;
         // Where the desk plane crosses the screen plane (z = 0): the line the drops stop at.
         _dropFloor = _deskPoint.Y - Down.Z * _deskPoint.Z / Down.Y;
@@ -2788,10 +2790,11 @@ public sealed partial class ToyScene
 
     // ---------------------------------------------------------------- interaction
 
-    /// <summary>Break into shards. <paramref name="push"/> biases the burst direction.</summary>
-    public void Shatter(Vector2 push, float power)
+    /// <summary>Break into shards. <paramref name="push"/> biases the burst direction; <paramref name="byUser"/> counts toward wariness.</summary>
+    public void Shatter(Vector2 push, float power, bool byUser = true)
     {
         if (State != ToyState.Intact) return;
+        if (byUser) NoteBreak();
         Interrupt();
         _onDesk = false;
         _dropFloor = null;
@@ -2837,6 +2840,7 @@ public sealed partial class ToyScene
     {
         const float Near = 150, Far = 600, Speed = 400;
         if (Field == null) return;
+        if (DodgeClick(cursor)) return;                 // wary: runs off instead of rolling away
         Interrupt();
         EndDie();                                       // starts again below if it rolls off
         Vel = Vector2.Zero;
@@ -2883,7 +2887,7 @@ public sealed partial class ToyScene
             _leaving = true;
             return;
         }
-        if (State == ToyState.Intact) Shatter(Vector2.Zero, 500);
+        if (State == ToyState.Intact) Shatter(Vector2.Zero, 500, byUser: false);
         else
         {
             Interrupt();
