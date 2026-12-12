@@ -481,6 +481,7 @@ internal sealed partial class ToyWindow : IDisposable
             // so a click that lands off the shape is ignored rather than grabbing it from afar.
             case WM_LBUTTONDOWN:
                 var p = FromClient(lParam);
+                if (_slinging) return IntPtr.Zero;      // one button at a time
                 if (_scene.HitTest(p)) OnDown(p, doubleClick: false);
                 else if (BubbleHit(p)) ClickBubble(_clock.Elapsed.TotalSeconds);
                 return IntPtr.Zero;
@@ -492,9 +493,15 @@ internal sealed partial class ToyWindow : IDisposable
                 // (such as "Can't chat right now").
                 return IntPtr.Zero;
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
-            case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
+            case WM_LBUTTONUP: if (!_slinging) OnUp(FromClient(lParam)); return IntPtr.Zero;
+            case WM_RBUTTONDOWN:
+                var r = FromClient(lParam);
+                if (!_pressed && _scene.State == ToyState.Intact && _scene.HitTest(r)) OnSlingDown(r);
+                return IntPtr.Zero;
             case WM_RBUTTONUP:
-                if (BubbleHit(FromClient(lParam))) DismissBubble(_clock.Elapsed.TotalSeconds);   // send the bubble away
+                var u = FromClient(lParam);
+                if (_slinging) { if (OnSlingUp(u)) return IntPtr.Zero; }   // pulled and let go: no menu
+                if (BubbleHit(u)) DismissBubble(_clock.Elapsed.TotalSeconds);   // send the bubble away
                 else ShowMenu();
                 return IntPtr.Zero;
             case WM_TIMER when wParam.ToInt64() == MenuFrameTimer:
@@ -593,6 +600,7 @@ internal sealed partial class ToyWindow : IDisposable
 
     private void OnMove(Vector2 p)
     {
+        if (_slinging) { OnSlingMove(p); return; }
         if (!_pressed) return;
         double t = _clock.Elapsed.TotalSeconds;
 
@@ -1318,7 +1326,7 @@ internal static class Win32
     public const uint WM_TIMER = 0x113;
     public const uint WM_NULL = 0, WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_QUIT = 0x12, WM_MOUSEACTIVATE = 0x21;
     public const uint WM_DISPLAYCHANGE = 0x7E, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
-    public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
+    public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
     public const long SPI_SETWORKAREA = 0x2F;
     public const uint MF_STRING = 0, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
     public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;

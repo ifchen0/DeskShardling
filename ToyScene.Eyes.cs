@@ -499,6 +499,15 @@ public sealed partial class ToyScene
     private void UpdateFace(float dt)
     {
         _turning = false;
+        if (SlingAim is { } aim && State == ToyState.Intact)
+        {
+            // Held in a slingshot: face where it will fly, as if eyeing a target a few cubes away.
+            W = Vector3.Zero;
+            _faceCalm = 0; _haveHeading = true; _sinceLook = 0;
+            (_toYaw, _toPitch) = SlingHeading(aim);
+            TurnToHeading(dt);
+            return;
+        }
         // Floating eyes (a rearrange) keep turning to look: only they show the heading then.
         if (!_eyesFloat && (State != ToyState.Intact || !Calm) || _roamTarget != null)
         {
@@ -570,6 +579,12 @@ public sealed partial class ToyScene
             }
         }
 
+        TurnToHeading(dt);
+    }
+
+    /// <summary>Turn toward the chosen heading: righted first if tilted, then the two angles eased.</summary>
+    private void TurnToHeading(float dt)
+    {
         if (!_upright)
         {
             var target = Posed(_toYaw, _toPitch);

@@ -850,7 +850,7 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything.</summary>
-    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0 || _chips.Count > 0;
+    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0 || _chips.Count > 0 || SlingAim != null;
 
     /// <summary>
     /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
@@ -3063,6 +3063,7 @@ public sealed partial class ToyScene
         DrawBubbles(r);
         r.Opacity = 1;
         DrawChips(r);                                   // a husk's chips aren't the shape's: they don't fade out with its pieces
+        DrawSlingArrow(r);
     }
 
     private static readonly Rgb White = new(255, 255, 255);
