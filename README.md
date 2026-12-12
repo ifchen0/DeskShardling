@@ -11,6 +11,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 
 - Multi-monitor: it moves freely across monitors that touch; outer edges and gaps are walls.
 - Drag and release: throw it, with spin following the drag direction. It slows to a stop with a steady friction rather than drifting on.
+- Slingshot: right-drag from the cube and pull back. It stays put and turns to face the way it will fly, with an arrow through it showing the aim; let go and it shoots off the opposite way, faster the further you pulled (full power at 6 times its radius). Let go back over the cube to call the shot off. A right-click that barely moves still opens the menu.
 - Catch: while it drifts or spins (thrown, knocked, swiped), moving the cursor onto it, or holding the cursor in its way, catches it: it stops dead with a little squash and wide eyes. No click needed. A cursor racing past still counts as a swipe, and the cursor that just let go of a throw does not catch it.
 - Double-click or a very hard wall hit: it shatters into triangular shards (with *Double-click to chat with Claude* on, a double-click opens the [chat](#chat-with-claude) instead, unless the chat is already in view). Usually they reassemble on the spot a second later; sometimes (about 40%) they fade away instead, and 3 to 12 seconds later it turns up again somewhere random (roaming then moves it off any clutter). Nothing is drawn while it is gone; shaking the mouse calls it back at once.
 

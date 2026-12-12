@@ -717,6 +717,7 @@ internal sealed partial class ToyWindow : IDisposable
     private const string HelpText =
         "Play with it\n" +
         "  • Click: it tumbles away.  Drag and let go: throw it.\n" +
+        "  \u2022 Right-drag: pull back and let go to sling it.\n" +
         "  \u2022 Double-click: shatter it (or chat with Claude, if set).\n" +
         "  \u2022 Swipe past fast: spin it.  Mouse wheel: resize.\n" +
         "  \u2022 Lost it? Shake the mouse hard.\n" +
