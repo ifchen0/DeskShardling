@@ -29,7 +29,7 @@ public sealed partial class ToyScene
     // Cracked glass gives way sooner: each held crack lowers the shatter speed, more for a harder one,
     // down to a floor. Fading cracks no longer count. A crack made by this very hit doesn't count (Age 0).
     private const float CrackWeaken = 700;               // from a crack at full strength; half that from the lightest
-    private const float MinShatterSpeed = 1400;
+    private const float MinShatterSpeed = 800;
 
     private float BreakSpeed => MathF.Max(MinShatterSpeed,
         ShatterSpeed - CrackWeaken * _cracks.Where(c => c.Age > 0 && c.Age < CrackHold).Sum(c => 0.5f + 0.5f * c.S));
