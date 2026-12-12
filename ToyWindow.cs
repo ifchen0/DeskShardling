@@ -482,17 +482,21 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_LBUTTONDOWN:
                 var p = FromClient(lParam);
                 if (_scene.HitTest(p)) OnDown(p, doubleClick: false);
-                else if (BubbleHit(p)) ClickBubble(_clock.Elapsed.TotalSeconds);   // click the bubble away
+                else if (BubbleHit(p)) DismissBubble(_clock.Elapsed.TotalSeconds);   // click the bubble away
                 return IntPtr.Zero;
             case WM_LBUTTONDBLCLK:
                 var q = FromClient(lParam);
                 // The second click of a double-click on the shape counts even if it lands just off it.
                 if (_scene.HitTest(q) || _pendingPoke != null) OnDown(q, doubleClick: true);
-                else if (BubbleHit(q)) DoubleClickBubble(_clock.Elapsed.TotalSeconds);
+                else if (BubbleHit(q)) DismissBubble(_clock.Elapsed.TotalSeconds);
                 return IntPtr.Zero;
             case WM_MOUSEMOVE: OnMove(FromClient(lParam)); return IntPtr.Zero;
             case WM_LBUTTONUP: OnUp(FromClient(lParam)); return IntPtr.Zero;
-            case WM_RBUTTONUP: ShowMenu(); return IntPtr.Zero;
+            case WM_RBUTTONUP:
+                // On a bubble that does something (chat about it, open its chat, go to its window): do that.
+                if (BubbleHit(FromClient(lParam)) && BubbleActionable) RightClickBubble(_clock.Elapsed.TotalSeconds);
+                else ShowMenu();
+                return IntPtr.Zero;
             case WM_TIMER when wParam.ToInt64() == MenuFrameTimer:
                 uint wait = Step();                      // composition isn't waited for here: the timer paces it
                 SetTimer(_hwnd, MenuFrameTimer, wait == 0 ? 1 : wait, IntPtr.Zero);

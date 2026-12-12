@@ -5,7 +5,7 @@ namespace DeskShardling;
 /// <summary>
 /// Scheduled prompts (<see cref="ScheduleFile"/>): run one at a time in the background while the chat is
 /// on, the swirl showing meanwhile; each one's outcome waits until the user is here and the bubble is free,
-/// then says its line. A double-click opens that run's chat, to answer what it asks. An outcome stays until
+/// then says its line. A right-click on it opens that run's chat, to answer what it asks. An outcome stays until
 /// its chat is opened: a bubble clicked away or gone otherwise is said again when the user comes back from
 /// being away, or a while later.
 /// </summary>

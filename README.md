@@ -46,7 +46,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Memory liquid: blue liquid inside the cube, filled to the physical memory load. The surface stays level as the cube turns and sloshes when it is pushed, dragged or spun; on shattering it bursts out as falling drops, and the cube refills once whole.
 - Paging fizz: while the machine keeps reading pages back from disk (`\Memory\Pages Input/sec`, 5 s average), small bubbles rise inside the liquid and pop at its surface. None below about 20 pages/s, the most past about 300 pages/s (log scale between); these are the common published rules of thumb, not tuned to one machine. Not shown while asleep or updating.
 - Talking: right-click → Say something and it says a line in a speech bubble. Out of the box it has about 770 lines of its own (Traditional and Simplified Chinese, English) (news flashes, star reviews, forecasts, commit messages… about Mondays, coffee, meetings, reboots), some only when they fit (Monday morning, lunch, winter, Lunar New Year); none repeats until all have been said. Settings → Say things now and then lets it talk by itself, about every 30 or 10 minutes (off at first).
-- Quotes: pick a folder of notes (right-click → Settings → Quotes from my notes) and about half its lines come from them instead: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Rest the cursor on the bubble to keep it up (it goes a moment after the cursor leaves); click it to dismiss it, or with the chat on, double-click it to [talk about it](#chat-with-claude). Nothing is read until a folder is chosen.
+- Quotes: pick a folder of notes (right-click → Settings → Quotes from my notes) and about half its lines come from them instead: a heading with its first line (glossary style), a list item, or a sentence. Code, tables, tables of contents, HTML and front matter are skipped. It stays quiet while you type, while you are away, and while something full-screen, a presentation or Do Not Disturb is on. Rest the cursor on the bubble to keep it up (it goes a moment after the cursor leaves); click it to dismiss it, or with the chat on, right-click it to [talk about it](#chat-with-claude). Nothing is read until a folder is chosen.
 - Claude activity (right-click → Settings → Show Claude activity): for [Claude Code](https://claude.com/claude-code) users, the bubble shows what Claude is doing where you can't see it: background agents step by step, and the main session while its window is hidden or covered. See [Claude Code activity](#claude-code-activity). Grayed out when Claude Code isn't installed.
 - Chat with Claude (right-click → Settings → Double-click to chat with Claude): a small chat window that runs Claude Code underneath, so it has your local files, memory, skills and connectors without opening an editor. See [Chat with Claude](#chat-with-claude). Offered only when Claude Code is installed.
 - Water colour (right-click → Settings, the *Water:* items): the default blue, the Windows accent colour (followed as it changes; a very dark accent is brightened so the water stays visible), random (the idle recolour trick keeps the last colour it shows instead of going back, and water poured out by a break or a Morph, or drained for an update, refills in a new colour), or any colour from the Windows colour dialog. Stored as `WaterColor` in the settings file: `Default`, `Accent`, `Random` or `#RRGGBB`. The speech bubble's dark glass takes a faint tint of the same colour, never bright enough to hurt the white text. **Opaque water** in the same submenu draws the water solid instead of see-through, so a bright pick stays bright on a dark desktop (`OpaqueWater` in the settings file).
@@ -146,7 +146,8 @@ A line stays at least a second and a run of steps updates one bubble in place (e
 within 15 seconds is dropped. *Finished*, and anything that holds the session up until you answer (a
 permission, an MCP server's form, a background session's question), are the exception: they wait until
 they can be shown, steps don't replace them, and they stay up until you are back: you bring the session's window to the front,
-rest the cursor on the bubble (it then goes a moment after the cursor leaves), or click it. Nothing shows while you are away, in Do Not Disturb or a full-screen
+rest the cursor on the bubble (it then goes a moment after the cursor leaves), or click it. Right-click a
+line to switch to that session's window (a line from the chat window opens that chat). Nothing shows while you are away, in Do Not Disturb or a full-screen
 app, or while you drag the cube. If it is lying in pieces, a line brings it back together. Until a
 minute after the last line it counts as at work: quotes and the new-version notice wait, idle tricks
 come a third as often, and it doesn't toss the die.
@@ -177,11 +178,11 @@ With *Double-click to chat with Claude* ticked (right-click → Settings), a dou
 opens a chat window beside it; *Chat with Claude* in the menu does the same. If the chat is already in
 view (shown and at least half uncovered), the double-click shatters the cube as usual.
 
-A double-click on a speech bubble with a quote from your notes, or Claude's remark on one, carries it
+A right-click on a speech bubble with a quote from your notes, or Claude's remark on one, carries it
 on in a new chat: the chat opens with the bubble's line as its first message (a remark under the line it
 was about, the note's name below), and you just reply. Claude gets the line and the note's path with your
 reply, so it can read the note. While Claude is still answering, the bubble only says it can't chat right
-now. Other bubbles are just clicked away.
+now. A left click sends any bubble away; a right-click on a bubble that does nothing opens the menu.
 
 Underneath it runs the Claude Code CLI (`claude`, found on `PATH`) the way the VS Code extension does,
 so it reads your user settings, `CLAUDE.md`, memory, skills, MCP servers and connectors, and can work
