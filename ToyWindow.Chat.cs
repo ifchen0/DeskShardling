@@ -213,23 +213,21 @@ internal sealed partial class ToyWindow
     /// </summary>
     private bool Chattable => ChatEnabled && (_bubble?.Note != null || _bubble?.Key != null) && !_claudeBubble;
 
-    /// <summary>A line about the chat window's own work: a right-click opens that chat.</summary>
+    /// <summary>A line about the chat window's own work: a click opens that chat.</summary>
     private bool FromChat => ChatEnabled && _claudeBubble && _bubble?.ChatSession != null;
 
-    /// <summary>A line about a session's work: a right-click switches to its window.</summary>
+    /// <summary>A line about a session's work: a click switches to its window.</summary>
     private bool Jumpable => _claudeBubble && _bubble?.Jump != null && !FromChat;
 
-    /// <summary>Whether a right-click on the bubble does something with it (else it opens the menu).</summary>
-    private bool BubbleActionable => Chattable || FromChat || Jumpable;
-
     /// <summary>
-    /// A right-click on a quote or a remark opens a new chat that begins with it, said to the user, for them to
+    /// A click on a quote or a remark opens a new chat that begins with it, said to the user, for them to
     /// reply to. While Claude is still at work on the last chat it can't: the bubble says so instead. On a line
     /// about the chat window's work it opens that chat; on one about another session's work, it switches to that session's
-    /// window (when none is found, the bubble just goes). Left and right buttons rather than click and
-    /// double-click: a slow second click used to miss the bubble, already gone, and fall through to the window below.
+    /// window (when none is found, the bubble just goes). Any other bubble is clicked away; a right-click sends any
+    /// bubble away. A single click rather than a double-click: a slow second click used to miss the bubble,
+    /// already gone, and fall through to the window below.
     /// </summary>
-    private void RightClickBubble(double t)
+    private void ClickBubble(double t)
     {
         if (Jumpable && _bubble is { Jump: { } target })
         {
