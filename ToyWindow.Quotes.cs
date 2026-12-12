@@ -307,7 +307,7 @@ internal sealed partial class ToyWindow
     // ------------------------------------------------------------ menu
 
     private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
-                      MenuQuotesToggle = 14, MenuClaudeChime = 15, MenuNotesToggle = 18;
+                      MenuQuotesToggle = 14, MenuNotesToggle = 18;
 
     /// <summary>
     /// The talking group of Settings, two ticks (on when ticked), each with what belongs to it indented and
@@ -350,16 +350,13 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>
-    /// Show Claude activity, in Settings, grayed without Claude Code; under it the chime, grayed while
-    /// the activity isn't shown.
+    /// Show Claude activity, in Settings, grayed without Claude Code. Its chime goes with Sounds.
     /// </summary>
     private void AddClaudeItems(IntPtr menu)
     {
         bool shown = ClaudeHooks.InstalledPath() != null;
         uint claude = !ClaudeHooks.Available ? MF_GRAYED : shown ? MF_CHECKED : 0;
         AppendMenu(menu, MF_STRING | claude, MenuClaude, "Show Claude activity");
-        uint chime = (shown ? 0 : MF_GRAYED) | (_settings.ClaudeChime ? MF_CHECKED : 0);
-        AppendMenu(menu, MF_STRING | chime, MenuClaudeChime, "    Chime when it's my turn");
     }
 
     /// <summary>
@@ -413,11 +410,6 @@ internal sealed partial class ToyWindow
                 return true;
             case MenuClaude:
                 ToggleClaudeHooks(t);
-                return true;
-            case MenuClaudeChime:
-                _settings.ClaudeChime = !_settings.ClaudeChime;
-                SaveSettings();
-                if (_settings.ClaudeChime) Chime.Play();    // what it will sound like
                 return true;
             case MenuSettings:
                 if (!File.Exists(Settings.FilePath)) SaveSettings();

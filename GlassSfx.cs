@@ -13,7 +13,7 @@ namespace DeskShardling;
 internal static class GlassSfx
 {
     private const int Rate = 22050;
-    /// <summary>The Glass sounds setting: off, nothing plays and the speakers are never kept awake.</summary>
+    /// <summary>The Sounds setting: off, nothing plays and the speakers are never kept awake.</summary>
     public static volatile bool Enabled;
 
     private const int MaxVoices = 8;                   // a burst of bounces past this just drops the extras

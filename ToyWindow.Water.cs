@@ -36,7 +36,7 @@ internal sealed partial class ToyWindow
         AppendMenu(menu, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque water");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING | (_settings.StayOnScreen ? MF_CHECKED : 0), MenuStayOnScreen, "Stay on its screen (drag it to move)");
-        AppendMenu(menu, MF_STRING | (_settings.Sounds ? MF_CHECKED : 0), MenuSounds, "Glass sounds");
+        AppendMenu(menu, MF_STRING | (_settings.Sounds ? MF_CHECKED : 0), MenuSounds, "Sounds");
     }
 
     /// <summary>Handle a water colour menu command; false if it isn't one.</summary>

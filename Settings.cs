@@ -36,11 +36,9 @@ public sealed class Settings
     /// </summary>
     public bool ClaudeRemarks { get; set; }
 
-    /// <summary>
-    /// With Claude activity shown: a soft chime when a session waits on the user (a long turn finished,
-    /// a permission or a question) out of their sight. Off until turned on: not everyone sits alone.
-    /// </summary>
-    public bool ClaudeChime { get; set; }
+    /// <summary>The old chime-only switch, now part of <see cref="Sounds"/>: read once to carry it over, never written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ClaudeChime { get; set; }
 
     /// <summary>
     /// Double-click opens a chat with Claude Code (through its CLI, with the user's own settings)
@@ -74,7 +72,10 @@ public sealed class Settings
     /// <summary>Draw the liquid fully opaque instead of see-through.</summary>
     public bool OpaqueWater { get; set; }
 
-    /// <summary>Glass sounds: knocks on bounces, and breaks. Off until turned on: not everyone sits alone.</summary>
+    /// <summary>
+    /// Sounds: glass knocks on bounces and cracks on breaks, and (with Claude activity shown) a soft chime
+    /// when a session waits on the user out of their sight. Off until turned on: not everyone sits alone.
+    /// </summary>
     public bool Sounds { get; set; }
 
     /// <summary>Keep to the monitor it is on; only dragging or summoning it moves it to another (a throw stays on the monitor it was let go on).</summary>
@@ -134,7 +135,10 @@ public sealed class Settings
                 var s = JsonSerializer.Deserialize<Settings>(text, Json) ?? new Settings();
                 // Before UseNotes, turning quotes off was also the way to stop quoting the notes.
                 if (!HasProperty(text, nameof(UseNotes))) s.UseNotes = s.Quotes != QuoteFrequency.Off;
-                return s.Normalized();
+                bool oldChime = s.ClaudeChime != null;
+                s.Normalized();
+                if (oldChime) s.Save();                 // carried over to Sounds: drop the old key for good
+                return s;
             }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
@@ -160,6 +164,8 @@ public sealed class Settings
     {
         Exclude ??= new();
         Exclude.RemoveAll(string.IsNullOrWhiteSpace);
+        if (ClaudeChime == true) Sounds = true;         // whoever wanted the chime wanted sound
+        ClaudeChime = null;
         ScheduleLastRun ??= new();
         ScheduleWaiting ??= new();
         ScheduleWaiting.RemoveAll(w => w == null || string.IsNullOrEmpty(w.Session));

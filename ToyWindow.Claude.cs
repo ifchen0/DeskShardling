@@ -340,7 +340,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private void ChimeFor(double t)
     {
-        if (!_settings.ClaudeChime || t - _lastChime < ChimeGap) return;
+        if (!_settings.Sounds || t - _lastChime < ChimeGap) return;
         if (SHQueryUserNotificationState(out int state) != 0 || state != QUNS_ACCEPTS_NOTIFICATIONS) return;
         _lastChime = t;
         Chime.Play();
