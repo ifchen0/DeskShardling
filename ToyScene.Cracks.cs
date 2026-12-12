@@ -21,9 +21,18 @@ public sealed partial class ToyScene
         // Body space, unscaled, each with the normal of the face it lies on.
         public readonly List<(Vector3 A, Vector3 B, Vector3 N, float W)> Segs = new();
         public double Age;
+        public float S;                                  // how hard the hit was, 0 (just cracked) to 1 (just short of shattering)
     }
 
     private readonly List<Crack> _cracks = new();
+
+    // Cracked glass gives way sooner: each held crack lowers the shatter speed, more for a harder one,
+    // down to a floor. Fading cracks no longer count. A crack made by this very hit doesn't count (Age 0).
+    private const float CrackWeaken = 700;               // from a crack at full strength; half that from the lightest
+    private const float MinShatterSpeed = 1400;
+
+    private float BreakSpeed => MathF.Max(MinShatterSpeed,
+        ShatterSpeed - CrackWeaken * _cracks.Where(c => c.Age > 0 && c.Age < CrackHold).Sum(c => 0.5f + 0.5f * c.S));
 
     private bool CracksFading => _cracks.Any(c => c.Age > CrackHold);
 
@@ -156,7 +165,7 @@ public sealed partial class ToyScene
         if (speed < CrackFrom) return;
         float s = Math.Clamp((speed - CrackFrom) / (ShatterSpeed - CrackFrom), 0, 1);
 
-        var crack = new Crack();
+        var crack = new Crack { S = s };
         // Rays fan out from the spot, aimed into the face: all round from the middle, a narrower fan
         // from a corner. At an edge they carry on round onto the next face, as cracks in glass do.
         int rays = 2 + (int)MathF.Round(4 * s);

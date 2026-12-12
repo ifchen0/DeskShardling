@@ -2754,7 +2754,7 @@ public sealed partial class ToyScene
     {
         if (speed < 200) return;
         _flash = Math.Max(_flash, Math.Min(1, speed / 3000));
-        if (speed > ShatterSpeed && State == ToyState.Intact) Shatter(Vector2.Zero, 500);
+        if (speed > BreakSpeed && State == ToyState.Intact) Shatter(Vector2.Zero, 500);
     }
 
     private void SetState(ToyState s)
