@@ -7,29 +7,28 @@ using System.Xml.Linq;
 namespace DeskShardling;
 
 /// <summary>
-/// Serious trouble in the Windows event logs, for built-in lines tagged crash, powerloss, whea or disk: a
-/// program that crashed in the last day, or an unexpected power loss, a hardware (WHEA) error or a disk error
-/// in the last week. Only a short list of error-level events is read, not the whole log, and nothing leaves
-/// the PC. Read in the background while the toy is about to say a built-in line, at most every half hour.
-/// A tag holds until a line about it has been said; the next newer event brings it back.
+/// Serious trouble in the Windows event logs, for built-in lines tagged powerloss, whea or disk: an unexpected
+/// power loss, a hardware (WHEA) error or a disk error in the last week. Program crashes are left out on
+/// purpose: most are background processes the user never notices. Only these few events are read, not the
+/// whole log, and nothing leaves the PC. Read in the background while the toy is about to say a built-in line,
+/// at most every half hour. A tag holds until a line about it has been said; the next newer event brings it back.
 /// </summary>
 internal static class SystemHealth
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan Day = TimeSpan.FromDays(1), Week = TimeSpan.FromDays(7);
+    private static readonly TimeSpan Week = TimeSpan.FromDays(7);
     private const string Serious = "(Level=1 or Level=2)";  // critical or error
 
     private sealed record Kind(string Tag, string Channel, string Filter, TimeSpan Within);
 
     private static readonly Kind[] Kinds =
     {
-        new("crash", "Application", "Provider[@Name='Application Error'] and EventID=1000", Day),
         new("powerloss", "System", "Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41", Week),
         new("whea", "System", $"Provider[@Name='Microsoft-Windows-WHEA-Logger'] and {Serious}", Week),
         new("disk", "System", $"(Provider[@Name='disk'] or Provider[@Name='Ntfs'] or Provider[@Name='Microsoft-Windows-Ntfs']) and {Serious}", Week),
     };
 
-    /// <summary>The newest matching event: when, and its first data field (the program name for a crash).</summary>
+    /// <summary>The newest matching event: when, and its first data field.</summary>
     internal sealed record Event(DateTime Utc, string? Data);
 
     private static Dictionary<string, Event> _found = new();
@@ -59,15 +58,6 @@ internal static class SystemHealth
                 if (found.TryGetValue(tag, out var e)) { mentioned[tag] = e.Utc; changed = true; }
             if (changed) Save(mentioned);
         }
-    }
-
-    /// <summary><paramref name="text"/> with {app} replaced by the crashed program's name.</summary>
-    public static string Fill(string text)
-    {
-        if (!text.Contains("{app}")) return text;
-        string app = Volatile.Read(ref _found).TryGetValue("crash", out var e) && !string.IsNullOrEmpty(e.Data) ? e.Data : "?";
-        if (app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) app = app[..^4];
-        return text.Replace("{app}", app);
     }
 
     /// <summary>Read the logs in the background if the last read is over half an hour old.</summary>

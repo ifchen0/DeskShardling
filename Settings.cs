@@ -95,8 +95,8 @@ public sealed class Settings
     public bool CheckWeather { get; set; } = true;
 
     /// <summary>
-    /// Read a few serious events from the Windows event logs (program crashes, unexpected power loss, hardware
-    /// and disk errors) for the built-in lines about them; read on the PC only, nothing is sent.
+    /// Read a few serious events from the Windows event logs (unexpected power loss, hardware and disk errors)
+    /// for the built-in lines about them; read on the PC only, nothing is sent.
     /// </summary>
     public bool CheckHealth { get; set; } = true;
 

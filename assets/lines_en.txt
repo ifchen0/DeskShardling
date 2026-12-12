@@ -777,12 +777,7 @@ xmas	Did I buy that gift, or just think about buying it?
 xmas	Snow on the glass / lights blink, one by one / warm tea, quiet desk
 xmas	★★★★☆ Christmas break: wonderful, but ends far too fast.
 xmas	Tiny glass cube here. Want a snow globe? Shake me.
-# System health (hand-written, not from tools/linepack): {app} is the program that crashed.
-crash	{app} just crashed. Three seconds of silence for it.
-crash	{app} tripped and fell. Maybe save twice today.
-crash	{app} just gave up. You doing OK?
-crash	{app} crashed. I'm only a glass cube, I can't help it up.
-crash	{app} went down. Good moment to save your work.
+# System health (hand-written, not from tools/linepack).
 powerloss	Last shutdown looked sudden. Are your files all there?
 powerloss	Last time it switched off without a goodbye.
 powerloss	Windows says it didn't shut down cleanly last time.

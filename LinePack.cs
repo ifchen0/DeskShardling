@@ -8,8 +8,8 @@ namespace DeskShardling;
 /// The toy's own built-in lines (assets\lines_*.txt, made by tools\linepack): something to say with no notes
 /// folder and no Claude. One pack per language, chosen by Windows' display language, loaded on first use.
 /// Some lines are tagged with when they fit (Monday, lunch, winter, Lunar New Year, rain...): those come up
-/// half the time while their moment lasts; the weather ones go by <see cref="Weather"/>, the crash, power-loss,
-/// hardware and disk ones by <see cref="SystemHealth"/> (once per event, {app} filled in). Lines are dealt like a shuffled deck: none comes again until the
+/// half the time while their moment lasts; the weather ones go by <see cref="Weather"/>, the power-loss,
+/// hardware and disk ones by <see cref="SystemHealth"/> (once per event). Lines are dealt like a shuffled deck: none comes again until the
 /// whole pack has been said, and what was said is kept between runs.
 /// </summary>
 internal sealed class LinePack
@@ -43,7 +43,7 @@ internal sealed class LinePack
         _said.Add(Hash(line.Text));
         SaveSaid(_said);
         if (line.Tags.Length > 0) SystemHealth.Said(line.Tags);
-        return new Quote(SystemHealth.Fill(line.Text), Source);
+        return new Quote(line.Text, Source);
     }
 
     /// <summary>Whether a line's tag holds at <paramref name="now"/> (seasons as north of the equator).</summary>
@@ -67,7 +67,7 @@ internal sealed class LinePack
         "rain" => Weather.Rain,
         "hot" => Weather.IsHot(now),
         "cold" => Weather.IsCold(now),
-        "crash" or "powerloss" or "whea" or "disk" => SystemHealth.Fresh(tag),
+        "powerloss" or "whea" or "disk" => SystemHealth.Fresh(tag),
         _ => false,
     };
 
