@@ -153,9 +153,13 @@ public sealed partial class ToyScene
     private const float DiceRollMax = 10f;              // rad/s
     private Vector3 _diceWobble;                        // this trip's tumble off the plain rolling axis
 
-    /// <summary>A click sends it off: tumble across the desk like a thrown die, then land on a face.</summary>
-    private void StartDiceRoll()
+    /// <summary>
+    /// A click sends it off: tumble across the desk like a thrown die, then land on a face. A click's
+    /// throw (<paramref name="click"/>) taps as it goes.
+    /// </summary>
+    private void StartDiceRoll(bool click = true)
     {
+        if (click) GlassSfx.Clack();
         _diceLanding = true;
         _falling = false;
         _dieHold = 0;
@@ -172,7 +176,7 @@ public sealed partial class ToyScene
     /// </summary>
     private void TossDie(bool idle = false)
     {
-        StartDiceRoll();
+        StartDiceRoll(click: !idle);
         _idleToss = idle;
         var up = -Down;
         var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));

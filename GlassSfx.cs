@@ -33,6 +33,17 @@ internal static class GlassSfx
                        length: 0.1 + 0.08 * u));
     }
 
+    /// <summary>
+    /// A click sending it off as a die: one short tap, lower than a bounce, as it leaves. Detuned a little
+    /// each time, so clicking again and again doesn't repeat one sound.
+    /// </summary>
+    public static void Clack()
+    {
+        if (!Enabled) return;
+        var rng = new Random(HashCode.Combine(Environment.TickCount64));
+        Play(MakeKnock(rng, volume: 0.13, pitch: 0.78 + (rng.NextDouble() - 0.5) * 0.08, length: 0.1));
+    }
+
     // Breaks are made fresh each time (a few milliseconds of work, only on a break), every one a little
     // different: how hard it was hit sets pitch and loudness (and for the shape, one piece heard landing or
     // two); the detuning and the pieces' timing are seeded from where, which way and when, so even the same
