@@ -327,8 +327,9 @@ public sealed partial class ToyScene
     private readonly Queue<Vector2> _roamPath = new();  // waypoints up to and including the destination
     private float _roamSpeed = RoamSpeed;
 
-    // How a trip it sets off on by itself gets there: glide, tumble, hop or vanish, picked at random among
-    // the ones it can do from where it is. Visits, summons and click-away trips always glide.
+    // How a trip it sets off on by itself gets there: glide, tumble, hop or vanish, picked at random
+    // (weighted by the trip's length) among the ones it can do from where it is. Visits, summons and
+    // click-away trips always glide.
     private enum Travel { Glide, Tumble, Hop, Vanish }
 
     // Vanishing: swell a touch, then shrink away to nothing while twirling about the vertical; a moment
@@ -2239,18 +2240,35 @@ public sealed partial class ToyScene
         return false;
     }
 
+    // Travel preference by trip length, in cube edges: short trips favour tumbling and hopping (a few
+    // rolls or hops read well), long ones favour vanishing (dozens of rolls drag on). Glide stays at 1.
+    private const float TravelShort = 5, TravelLong = 15;
+
     /// <summary>
     /// Pick how the trip just planned gets there: glide, tumble (only sitting square on a face), hop
-    /// (only with room above) or vanish, equally likely among those it can do.
+    /// (only with room above) or vanish, weighted by the trip's length among those it can do.
     /// </summary>
     private void PickTravel()
     {
-        var ways = new List<Travel> { Travel.Glide };
-        if (_die == 0 && !_diceLanding) ways.Add(Travel.Vanish);
+        float length = 0;
+        var from = P;
+        foreach (var w in _roamPath) { length += Vector2.Distance(from, w); from = w; }
+        // 0 at or below TravelShort edges, 1 at or above TravelLong.
+        float far = Math.Clamp((length / (Edge * _size) - TravelShort) / (TravelLong - TravelShort), 0, 1);
+
+        var ways = new List<(Travel way, float weight)> { (Travel.Glide, 1) };
+        if (_die == 0 && !_diceLanding) ways.Add((Travel.Vanish, 0.2f + 1.8f * far));
         bool square = _upright && _landed && _die == 0 && !_diceLanding && MathF.Abs(_pitch - RestPitch) < 1e-3f;
-        if (square) ways.Add(Travel.Tumble);
-        if (_die == 0 && !_diceLanding && HopHeadroom(P) >= 4) ways.Add(Travel.Hop);
-        _travel = ways[_rng.Next(ways.Count)];
+        if (square) ways.Add((Travel.Tumble, 2f - 1.8f * far));
+        if (_die == 0 && !_diceLanding && HopHeadroom(P) >= 4) ways.Add((Travel.Hop, 1.5f - far));
+        float pick = (float)_rng.NextDouble() * ways.Sum(w => w.weight);
+        _travel = ways[^1].way;
+        foreach (var (way, weight) in ways)
+        {
+            if (pick < weight) { _travel = way; break; }
+            pick -= weight;
+        }
+        System.Diagnostics.Debug.WriteLine($"roam: {length / (Edge * _size):F0} edges -> {_travel}");
         _tumbleFirst = true;
         _tumbleT = _hopT = -1;
         _hopFirst = true;
