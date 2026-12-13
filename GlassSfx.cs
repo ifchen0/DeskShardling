@@ -34,14 +34,17 @@ internal static class GlassSfx
     }
 
     /// <summary>
-    /// A click sending it off as a die: one short tap, lower than a bounce, as it leaves. Detuned a little
-    /// each time, so clicking again and again doesn't repeat one sound.
+    /// A click sending it off as a die: one short tap, like a bounce's, as it leaves. The farther it is
+    /// thrown (<paramref name="distance"/> DIPs, 0 rolled where it stands, up to about 600) the louder, and
+    /// a touch lower and longer. Detuned a little each time, so clicking again and again doesn't repeat one sound.
     /// </summary>
-    public static void Clack()
+    public static void Clack(float distance)
     {
         if (!Enabled) return;
-        var rng = new Random(HashCode.Combine(Environment.TickCount64));
-        Play(MakeKnock(rng, volume: 0.13, pitch: 0.78 + (rng.NextDouble() - 0.5) * 0.08, length: 0.1));
+        double u = Math.Clamp(distance / 600.0, 0, 1);
+        var rng = new Random(HashCode.Combine((int)distance, Environment.TickCount64));
+        Play(MakeKnock(rng, volume: 0.031 + 0.059 * u, pitch: 1.06 - 0.12 * u + (rng.NextDouble() - 0.5) * 0.06,
+                       length: 0.08 + 0.04 * u));
     }
 
     // Breaks are made fresh each time (a few milliseconds of work, only on a break), every one a little

@@ -155,11 +155,12 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// A click sends it off: tumble across the desk like a thrown die, then land on a face. A click's
-    /// throw (<paramref name="click"/>) taps as it goes.
+    /// throw (<paramref name="click"/>) taps as it goes, louder the farther it is off to (call it once the
+    /// destination is set; none, it rolls where it stands).
     /// </summary>
     private void StartDiceRoll(bool click = true)
     {
-        if (click) GlassSfx.Clack();
+        if (click) GlassSfx.Clack(_roamTarget is { } to ? Vector2.Distance(P, to) : 0);
         _diceLanding = true;
         _falling = false;
         _dieHold = 0;
