@@ -552,6 +552,16 @@ public sealed partial class ToyScene
                 _glanceAt = c; _glance = GlanceTime;
                 if (!Eager) PeekLook((float)GlanceTime);   // now and then a doubtful, winking or pleased one
             }
+            else if (_rng.Next(2) == 0 && RandomShownHusk() is { } h)
+            {
+                _glanceAt = h.Center; _glance = GlanceTime;   // one of its old shells
+                switch (_rng.Next(8))                          // mostly a plain look, else sizing it up
+                {
+                    case 0: case 1: Express(Look.Peer, (float)GlanceTime); break;   // peering at it
+                    case 2: LookDoubtful((float)GlanceTime); break;                 // was that me?
+                    case 3: _wide = 0.8f; break;                                    // oh, that's there
+                }
+            }
             else LookOff(Rand(0, MathF.Tau));
         }
         if (!_haveHeading && _faceCalm >= FaceBackAfter)

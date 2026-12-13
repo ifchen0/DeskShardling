@@ -101,6 +101,16 @@ public sealed partial class ToyScene
 
     private bool HuskRoom => !_leaving;
 
+    /// <summary>A fully shown husk picked at random, for an idle peek; null if there is none.</summary>
+    private Husk? RandomShownHusk()
+    {
+        int n = 0;
+        Husk? pick = null;
+        foreach (var h in _husks)
+            if (h.Revealed && _rng.Next(++n) == 0) pick = h;   // reservoir pick, no list
+        return pick;
+    }
+
     /// <summary>At the start of a trip: maybe lay a trail, if the way is long enough.</summary>
     private void PlanTrail()
     {
