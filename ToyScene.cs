@@ -1086,15 +1086,18 @@ public sealed partial class ToyScene
     }
 
     private const float WarmRange = 200;                // DIPs: the cursor this close to the shape or a husk wakes the speakers
+    private const float WarmStill = 3;                  // seconds: a cursor resting longer stops keeping them awake
 
     /// <summary>
     /// A break or a knock may be coming: keep the speakers awake, so it isn't heard late (see
     /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing the shape or a husk, or a drag. Only the user's
     /// doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
+    /// A cursor left resting nearby (the user away, or the shape settling beside it) stops counting after
+    /// <see cref="WarmStill"/> s: a click after that may be heard 0.3-0.4 s late.
     /// </summary>
     private void WarmSound()
     {
-        bool near = Cursor is { } c && (Vector2.Distance(c, DisplayP) < BodyRadius + WarmRange ||
+        bool near = _still < WarmStill && Cursor is { } c && (Vector2.Distance(c, DisplayP) < BodyRadius + WarmRange ||
                                         _husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange));
         if (near || Dragging) GlassSfx.KeepWarm();
     }
