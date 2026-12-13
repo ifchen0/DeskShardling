@@ -127,6 +127,10 @@ internal sealed partial class ToyWindow
     /// </summary>
     private void SayNow(double t)
     {
+#if DEBUG
+        // Debug aid: with DS_LINE set (see LinePack.Next), go straight to the built-in line.
+        if (Environment.GetEnvironmentVariable("DS_LINE") is { Length: > 0 }) { SayQuote(t); return; }
+#endif
         if (SayPick(t)) return;
         if (PicksEnabled && !_picks.Asking && PickGapOver) _refillDue = true;
         SayQuote(t);
@@ -139,6 +143,9 @@ internal sealed partial class ToyWindow
     private Quote? NextLine()
     {
         bool notes = _settings.UseNotes && _quotes.Count > 0;
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("DS_LINE") is { Length: > 0 }) notes = false;
+#endif
         if (notes && Random.Shared.NextDouble() < NoteShare && _quotes.Next() is { } q) return q;
         if (_settings.CheckWeather) Weather.Refresh();
         if (_settings.CheckHealth) SystemHealth.Refresh();

@@ -33,6 +33,9 @@ internal static class Weather
         return http;
     }
 
+    /// <summary>The last reading (raining, °C), for a line's caption; null while unknown.</summary>
+    public static (bool Rain, double Temp)? Reading => Volatile.Read(ref _now) is { } w ? (w.Rain, w.Temp) : null;
+
     /// <summary>Raining now; false while unknown.</summary>
     public static bool Rain => Volatile.Read(ref _now)?.Rain ?? false;
 

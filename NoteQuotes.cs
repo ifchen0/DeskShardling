@@ -10,10 +10,12 @@ namespace DeskShardling;
 /// quote's own text) so what was said can be told apart from what comes next. A line about the chat
 /// window's own work carries that chat's session, to open it from the bubble; one saying a session waits on
 /// the user carries where that session runs, to switch to it from the bubble. A happening read from the
-/// user's Claude Code transcripts carries that transcript's path, for a chat begun from it to look into.
+/// user's Claude Code transcripts carries that transcript's path, for a chat begun from it to look into. A
+/// built-in line that went by something real (the weather, an event-log entry) is Cited: its caption names
+/// that source, and it can be carried on in the chat too.
 /// </summary>
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
-                           string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null);
+                           string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null, bool Cited = false);
 
 /// <summary>Where a Claude Code session runs: its project folder's name, and the app it says it was started from.</summary>
 public sealed record ClaudeTarget(string Project, string? Entrypoint);

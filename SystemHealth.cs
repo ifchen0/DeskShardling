@@ -28,8 +28,21 @@ internal static class SystemHealth
         new("disk", "System", $"(Provider[@Name='disk'] or Provider[@Name='Ntfs'] or Provider[@Name='Microsoft-Windows-Ntfs']) and {Serious}", Week),
     };
 
-    /// <summary>The newest matching event: when, and its first data field.</summary>
-    internal sealed record Event(DateTime Utc, string? Data);
+    /// <summary>The newest matching event: when, its first data field, and its provider and ID (for the caption).</summary>
+    internal sealed record Event(DateTime Utc, string? Data, string? Provider = null, string? Id = null);
+
+    /// <summary>The event behind a line tagged <paramref name="tags"/>, as "Kernel-Power 41 · 12-13 08:10"; null if none.</summary>
+    public static string? Cite(IEnumerable<string> tags)
+    {
+        var found = Volatile.Read(ref _found);
+        foreach (var tag in tags)
+            if (found.TryGetValue(tag, out var e))
+            {
+                string who = (e.Provider ?? tag).Replace("Microsoft-Windows-", "");
+                return $"{who}{(e.Id != null ? " " + e.Id : "")} · {e.Utc.ToLocalTime():MM-dd HH:mm}";
+            }
+        return null;
+    }
 
     private static Dictionary<string, Event> _found = new();
     private static Dictionary<string, DateTime>? _mentioned;
@@ -90,7 +103,7 @@ internal static class SystemHealth
     {
         var lines = new List<string>();
         foreach (var (tag, e) in Scan(TimeSpan.FromDays(30)))
-            lines.Add($"{tag}\t{e.Utc.ToLocalTime():yyyy-MM-dd HH:mm}\t{e.Data}");
+            lines.Add($"{tag}\t{e.Utc.ToLocalTime():yyyy-MM-dd HH:mm}\t{e.Provider} {e.Id}\t{e.Data}");
         if (lines.Count == 0) lines.Add("(none in 30 days)");
         File.WriteAllLines(path, lines);
     }
@@ -126,10 +139,11 @@ internal static class SystemHealth
         {
             XNamespace ns = "http://schemas.microsoft.com/win/2004/08/events/event";
             var root = XElement.Parse(xml);
-            string? time = root.Element(ns + "System")?.Element(ns + "TimeCreated")?.Attribute("SystemTime")?.Value;
+            var sys = root.Element(ns + "System");
+            string? time = sys?.Element(ns + "TimeCreated")?.Attribute("SystemTime")?.Value;
             if (!DateTime.TryParse(time, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var utc)) return null;
             string? data = root.Element(ns + "EventData")?.Element(ns + "Data")?.Value;
-            return new Event(utc, data);
+            return new Event(utc, data, sys?.Element(ns + "Provider")?.Attribute("Name")?.Value, sys?.Element(ns + "EventID")?.Value);
         }
         catch (XmlException) { return null; }
     }

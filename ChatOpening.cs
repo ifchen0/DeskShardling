@@ -9,7 +9,10 @@ namespace DeskShardling;
 /// was read from. It goes to Claude ahead of the user's first message in a tagged block, so the transcript
 /// keeps it and the chat can show it again as the opening line.
 /// </summary>
-internal sealed partial record ChatOpening(string Said, string? About, string? Note, string? From = null, string? Transcript = null)
+/// A built-in line that went by something real (the weather, an event in the Windows event log) has From set
+/// to its caption, naming that source, and BuiltIn set.
+internal sealed partial record ChatOpening(string Said, string? About, string? Note, string? From = null, string? Transcript = null,
+                                           bool BuiltIn = false)
 {
     private const string Open = "<desk-bubble", Close = "</desk-bubble>";
 
@@ -23,6 +26,15 @@ internal sealed partial record ChatOpening(string Said, string? About, string? N
         {
             sb.Append($"{Open} note=\"{Esc(Note)}\">\n");
             sb.Append("What a speech bubble on my desk just showed me; my reply follows.\n");
+        }
+        else if (BuiltIn)
+        {
+            sb.Append($"{Open} line=\"{Esc(From ?? "")}\">\n");
+            sb.Append("One of the desk toy's own built-in lines, shown in a speech bubble on my desk; my reply follows. " +
+                      "It was picked because of the source named above: Open-Meteo is the current weather where my IP " +
+                      "address places me; " +
+                      "Event Viewer is an event in my Windows System event log (provider, event ID, local time), " +
+                      "which you can look up with Get-WinEvent if you need its details.\n");
         }
         else
         {
@@ -57,7 +69,8 @@ internal sealed partial record ChatOpening(string Said, string? About, string? N
         bool note = attr.Groups[1].Value == "note";
         string? transcript = attr.Groups[3].Success ? Unesc(attr.Groups[3].Value) : null;
         var remark = Tagged("your-remark", block);
-        opening = new ChatOpening(remark ?? line, remark != null ? line : null, note ? value : null, note ? null : value, transcript);
+        opening = new ChatOpening(remark ?? line, remark != null ? line : null, note ? value : null, note ? null : value, transcript,
+                                  BuiltIn: attr.Groups[1].Value == "line");
         reply = message[(end + Close.Length)..].Trim();
         return true;
     }
@@ -72,6 +85,6 @@ internal sealed partial record ChatOpening(string Said, string? About, string? N
     private static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
     private static string Unesc(string s) => s.Replace("&quot;", "\"").Replace("&gt;", ">").Replace("&lt;", "<").Replace("&amp;", "&");
 
-    [System.Text.RegularExpressions.GeneratedRegex("^<desk-bubble (note|from)=\"([^\"]*)\"(?: transcript=\"([^\"]*)\")?>")]
+    [System.Text.RegularExpressions.GeneratedRegex("^<desk-bubble (note|from|line)=\"([^\"]*)\"(?: transcript=\"([^\"]*)\")?>")]
     private static partial System.Text.RegularExpressions.Regex SourceAttr();
 }

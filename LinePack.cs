@@ -39,12 +39,42 @@ internal sealed class LinePack
             if (plain.Count == 0) plain = _lines;
         }
         var pool = timely.Count > 0 && Random.Shared.Next(2) == 0 ? timely : plain;
+#if DEBUG
+        // Debug aid: DS_LINE=<tag> makes every line one with that tag, whether it holds or not.
+        if (Environment.GetEnvironmentVariable("DS_LINE") is { Length: > 0 } force &&
+            _lines.Where(l => l.Tags.Contains(force)).ToList() is { Count: > 0 } forced) pool = forced;
+#endif
         var line = pool[Random.Shared.Next(pool.Count)];
         _said.Add(Hash(line.Text));
         SaveSaid(_said);
         if (line.Tags.Length > 0) SystemHealth.Said(line.Tags);
-        return new Quote(line.Text, Source);
+        var (caption, cited) = Caption(line);
+        return new Quote(line.Text, caption, Cited: cited);
     }
+
+    /// <summary>
+    /// Where a line comes from: a weather line names Open-Meteo and the reading it went by (or says it went
+    /// by the month while the weather is unknown, as a "probably"), an event-log line the event; a made-up forecast says it
+    /// isn't the real weather. Cited when a real source is named: such a bubble can be carried on in the chat.
+    /// </summary>
+    private (string Caption, bool Cited) Caption(Line line)
+    {
+        if (line.Tags.Any(t => t is "rain" or "hot" or "cold"))
+            return Weather.Reading is { } w
+                ? ($"Open-Meteo · {(w.Rain ? _words.Rain + " " : "")}{w.Temp.ToString("0", CultureInfo.InvariantCulture)}°C", true)
+                : ($"{Source} · {(line.Tags.Contains("hot") ? _words.ProbablyHot : _words.ProbablyCold)}", false);
+        if (line.Tags.Any(t => t is "powerloss" or "whea" or "disk") && SystemHealth.Cite(line.Tags) is { } ev)
+            return ($"{_words.EventLog} · {ev}", true);
+        return (MadeUpForecast(line) ? $"{Source} · {_words.Joke}" : Source, false);
+    }
+
+    /// <summary>
+    /// An untagged line posing as a weather report: its caption says it isn't the real weather, as
+    /// "Today's forecast: sunny..." could be taken for the real sky.
+    /// </summary>
+    private static bool MadeUpForecast(Line line) =>
+        (line.Text.Contains("天氣") || line.Text.Contains("預報") || line.Text.Contains("天气") || line.Text.Contains("预报") ||
+         line.Text.Contains("forecast", StringComparison.OrdinalIgnoreCase) || line.Text.Contains("weather", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a line's tag holds at <paramref name="now"/> (seasons as north of the equator).</summary>
     internal static bool Holds(string tag, DateTime now) => tag switch
@@ -92,7 +122,25 @@ internal sealed class LinePack
         return n.Contains("Hant") || n.EndsWith("-TW") || n.EndsWith("-HK") || n.EndsWith("-MO") ? "zh-Hant" : "zh-Hans";
     }
 
-    private static List<Line> Load() => Parse(Read(PackName(CultureInfo.CurrentUICulture)) ?? Read("en") ?? "");
+    /// <summary>Caption words in the loaded pack's language.</summary>
+    private sealed record Words(string Rain, string ProbablyHot, string ProbablyCold, string Joke, string EventLog);
+
+    private Words _words = English;
+    private static readonly Words English = new("rain", "probably hot", "probably cold", "made up", "Event Viewer");
+
+    private List<Line> Load()
+    {
+        string pack = PackName(CultureInfo.CurrentUICulture);
+        string? text = Read(pack);
+        if (text == null) { pack = "en"; text = Read(pack); }
+        _words = pack switch
+        {
+            "zh-Hant" => new("下雨", "大概很熱", "大概很冷", "亂報的", "事件檢視器"),
+            "zh-Hans" => new("下雨", "大概很热", "大概很冷", "乱报的", "事件查看器"),
+            _ => English,
+        };
+        return Parse(text ?? "");
+    }
 
     private static string? Read(string pack)
     {

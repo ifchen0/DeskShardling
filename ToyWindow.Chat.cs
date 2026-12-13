@@ -208,10 +208,11 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>
-    /// A bubble that can be carried on in the chat: a quote from the notes or any of Claude's remarks (on a
-    /// note or on a happening), not the toy's own lines, notices or what a session is doing.
+    /// A bubble that can be carried on in the chat: a quote from the notes, any of Claude's remarks (on a
+    /// note or on a happening) or one of the toy's own lines that went by the weather or the event log; not
+    /// the other built-in lines, notices or what a session is doing.
     /// </summary>
-    private bool Chattable => ChatEnabled && (_bubble?.Note != null || _bubble?.Key != null) && !_claudeBubble;
+    private bool Chattable => ChatEnabled && (_bubble?.Note != null || _bubble?.Key != null || _bubble?.Cited == true) && !_claudeBubble;
 
     /// <summary>A line about the chat window's own work: a click opens that chat.</summary>
     private bool FromChat => ChatEnabled && _claudeBubble && _bubble?.ChatSession != null;
@@ -249,6 +250,12 @@ internal sealed partial class ToyWindow
                 return;
             }
             OpenChat(newTopic: true);
+            if (q.Cited)
+            {
+                _chat!.Begin(new ChatOpening(q.Text, null, null, q.Source, BuiltIn: true));
+                DismissBubble(t);
+                return;
+            }
             // A happening has no note: what it was (the caption without "Claude · ") and when.
             string? from = q.Note == null ? $"{q.Source.Replace("Claude · ", "")} · {q.Edited:MM-dd HH:mm}" : null;
             _chat!.Begin(new ChatOpening(q.Text, q.Key, q.Note, from, q.Note == null ? q.Transcript : null));
