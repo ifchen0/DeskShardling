@@ -43,7 +43,7 @@ internal sealed partial class ToyWindow
         {
             var pull = Pull(p);
             _scene.SlingAim = -pull;                    // faces where it will fly
-            _scene.SlingPower = pull.Length() / (SlingMaxPull * _scene.BodyRadius);
+            _scene.SlingPower = Power(pull);
         }
         _wasActive = true;
     }
@@ -56,15 +56,16 @@ internal sealed partial class ToyWindow
         _scene.SlingAim = null;
         if (!_slingPulled) return false;
         _slingPulled = false;
-        if (_scene.HitTest(p))                          // let go over the cube: called off
+        var pull = Pull(p);
+        float power = Power(pull);
+        // Let go over the cube, or too short a pull to show the arrow: called off.
+        if (_scene.HitTest(p) || power <= 0)
         {
             _scene.Dragging = false;
             _scene.Vel = Vector2.Zero;
             return true;
         }
-        var pull = Pull(p);
-        float max = SlingMaxPull * _scene.BodyRadius;
-        _scene.Vel = -pull / max * SlingMaxSpeed;
+        _scene.Vel = -Vector2.Normalize(pull) * power * SlingMaxSpeed;
         _scene.Dragging = false;
         _scene.SlingAim = null;
         _wasActive = true;
@@ -76,5 +77,15 @@ internal sealed partial class ToyWindow
         var d = p - _slingDown;
         float len = d.Length(), max = SlingMaxPull * _scene.BodyRadius;
         return len > max ? d / len * max : d;
+    }
+
+    /// <summary>
+    /// Shot strength 0 .. 1, read off the arrow: the part of the pull past where the arrow starts, so no
+    /// arrow means no shot and the arrow's length is what sets the speed.
+    /// </summary>
+    private float Power(Vector2 pull)
+    {
+        float gap = ToyScene.ArrowGap * _scene.BodyRadius, max = SlingMaxPull * _scene.BodyRadius;
+        return Math.Clamp((pull.Length() - gap) / (max - gap), 0, 1);
     }
 }

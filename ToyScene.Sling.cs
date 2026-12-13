@@ -10,7 +10,7 @@ public sealed partial class ToyScene
     /// <summary>How far it is pulled, 0 .. 1 of the longest pull.</summary>
     public float SlingPower;
 
-    private const float ArrowGap = 1.3f;                // arrow starts this many body radii out
+    internal const float ArrowGap = 1.3f;               // arrow starts this many body radii out
 
     /// <summary>
     /// Facing the shot all the way round: down the screen is toward the viewer, sideways is side on, and up
