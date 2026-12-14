@@ -78,9 +78,11 @@ internal sealed partial class ToyWindow
         });
         w.DeleteRequested += id =>
         {
-            // Not the chat in use: its CLI may still be writing to it (the page offers no button for it).
-            if (id.Length == 0 || id == _chat?.SessionId) return;
-            Refresh(() => ChatTranscript.Delete(ClaudeChat.Folder, id));
+            if (id.Length == 0) return;
+            // The chat in use: start a new one, and move the file once its CLI has quit and stopped writing to it.
+            var stopped = Task.CompletedTask;
+            if (_chat != null && id == _chat.SessionId) { stopped = _chat.NewChat(); _chatCleared = true; }
+            Refresh(() => { stopped.Wait(); ChatTranscript.Delete(ClaudeChat.Folder, id); });
         };
         w.RestoreRequested += id => { if (id.Length > 0) Refresh(() => ChatTranscript.Restore(ClaudeChat.Folder, id)); };
         w.OpenRequested += id =>

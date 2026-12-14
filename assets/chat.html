@@ -74,7 +74,7 @@
   #history .item { padding: 7px 10px; border-radius: 6px; cursor: pointer; border-left: 3px solid transparent;
                    display: flex; align-items: center; gap: 8px; }
   #history .item .text { flex: 1; min-width: 0; }
-  /* To the Recycle Bin, on hover; the chat in use has none. */
+  /* To the Recycle Bin, on hover; for the chat in use it also starts a new one. */
   #history .item .del { width: 28px; height: 28px; flex: none; visibility: hidden; }
   #history .item:hover .del { visibility: visible; }
   #history .item:hover { background: var(--fill); }
@@ -305,7 +305,7 @@
       const b = document.createElement('button'); b.className = 'icon restore'; b.title = 'Restore';
       b.innerHTML = '&#xE7A7;';
       div.append(b);
-    } else if (it.id !== historyData.current) {
+    } else {
       const del = document.createElement('button'); del.className = 'icon del'; del.title = 'Move to the Recycle Bin';
       del.innerHTML = '&#xE74D;';
       div.append(del);

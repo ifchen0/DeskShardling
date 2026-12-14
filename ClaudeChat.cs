@@ -392,8 +392,8 @@ internal sealed class ClaudeChat : IDisposable
         return rows;
     }
 
-    /// <summary>Forget this conversation: the next message starts a new session.</summary>
-    public void NewChat() => Reset(null);
+    /// <summary>Forget this conversation: the next message starts a new session. Done when its CLI has quit.</summary>
+    public Task NewChat() => Reset(null);
 
     /// <summary>Switch to an earlier session from the history: its conversation is shown, the next message continues it.</summary>
     public void Open(string sessionId)
@@ -404,9 +404,9 @@ internal sealed class ClaudeChat : IDisposable
     }
 
     /// <summary>Stop the CLI and clear what belongs to the shown conversation, then switch to <paramref name="sessionId"/>.</summary>
-    private void Reset(string? sessionId)
+    private Task Reset(string? sessionId)
     {
-        Stop();
+        var stopped = Stop();
         Entries.Clear();
         _opening = null;
         ContextUsed = 0;
@@ -414,6 +414,7 @@ internal sealed class ClaudeChat : IDisposable
         UsageChanged = true;
         SessionId = sessionId;
         SessionChanged = Changed = true;
+        return stopped;
     }
 
     /// <summary>
@@ -625,9 +626,9 @@ internal sealed class ClaudeChat : IDisposable
     /// Quit the CLI without holding up the UI thread: closing its input ends an idle one; one still at work
     /// (or not gone within a few seconds) is killed. What it still writes belongs to an old run and is dropped.
     /// </summary>
-    private void Stop(bool wait = false)
+    private Task Stop(bool wait = false)
     {
-        if (_process is not { } p) return;
+        if (_process is not { } p) return Task.CompletedTask;
         bool busy = Busy;
         _process = null;
         _run++;
@@ -638,8 +639,10 @@ internal sealed class ClaudeChat : IDisposable
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             finally { p.Dispose(); }
         }
-        if (wait) Finish(); else Task.Run(Finish);
+        var done = Task.CompletedTask;
+        if (wait) Finish(); else done = Task.Run(Finish);
         Settle();
+        return done;
     }
 
     private void Handle(string line)
