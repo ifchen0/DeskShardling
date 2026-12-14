@@ -14,7 +14,7 @@ namespace DeskShardling;
 /// </summary>
 internal static class IconExport
 {
-    private static readonly int[] IcoSizes = { 16, 24, 32, 48, 64, 256 };
+    private static readonly int[] IcoSizes = { 16, 20, 24, 30, 32, 40, 48, 64, 256 }; // 20/30/40: 125% scaling, unscaled
     private const float Level = 0.55f;               // a fill that shows both glass and liquid
 
     public static void Run(string dir)
@@ -32,20 +32,19 @@ internal static class IconExport
         scene.SetLevelNow(Level);
         scene.Step(1e-3); // settle shard poses onto the body
 
-        // The cube's projection spans about 1.75 edges in its default pose; leave a small margin.
-        float scale = size * 0.9f / (ToyScene.Edge * 1.75f);
+        // No backdrop tile: it blended into a dark taskbar and made the cube look small. The cube fills
+        // the icon instead, with a narrowed dark rim so it still reads on light backgrounds without clipping.
+        float scale = size * 1.02f / (ToyScene.Edge * 1.75f);
 
         using var wic = new IWICImagingFactory();
         using var bmp = wic.CreateBitmap((uint)size, (uint)size, PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
         using var d2d = D2D1.D2D1CreateFactory<ID2D1Factory>();
         using var rt = d2d.CreateWicBitmapRenderTarget(bmp, new RenderTargetProperties(
             new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied)));
-        using (var renderer = new Renderer(d2d, rt))
+        using (var renderer = new Renderer(d2d, rt) { RimScale = 0.5f })
         {
             rt.BeginDraw();
             rt.Clear(new Color4(0, 0, 0, 0));
-            // Dark rounded tile: the glass is drawn for a dark desktop and washes out on light backgrounds.
-            renderer.FillRoundedRect(Vector2.Zero, new Vector2(size), size * 0.2f, new Rgb(28, 32, 38));
             rt.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(size / 2f, size / 2f);
             scene.Draw(renderer);
             rt.EndDraw();

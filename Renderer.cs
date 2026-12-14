@@ -81,6 +81,9 @@ public sealed class Renderer : IDisposable
     // Rim strokes around the outline: widest and faintest first, so the shadow fades outward.
     private static readonly (float Width, float Alpha)[] RimStrokes = { (7f, 0.14f), (4.5f, 0.18f), (2.4f, 0.24f) };
 
+    /// <summary>Extra width factor for <see cref="Rim"/>; the icon export narrows it to fit the cube larger.</summary>
+    public float RimScale { get; set; } = 1;
+
     /// <summary>
     /// A soft dark rim along a closed outline, so the white lines still read on a light background
     /// (on a dark one it doesn't show). <paramref name="scale"/> widens the strokes.
@@ -88,6 +91,7 @@ public sealed class Renderer : IDisposable
     public void Rim(IReadOnlyList<Vector2> outline, float scale, float alpha)
     {
         if (outline.Count < 3) return;
+        scale *= RimScale;
         using var geo = _factory.CreatePathGeometry();
         using (var sink = geo.Open())
         {
