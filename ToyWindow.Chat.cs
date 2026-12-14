@@ -34,14 +34,13 @@ internal sealed partial class ToyWindow
         _loopContext = new LoopContext(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero));
 
     /// <summary>
-    /// Opening the window starts a blank chat (earlier ones are in the history), and so does a new topic from a
-    /// bubble (<paramref name="newTopic"/>) while it is open; never while Claude is still at work on the last one.
+    /// Opening the window picks up the last chat; a new topic from a bubble (<paramref name="newTopic"/>) starts
+    /// a blank one instead (earlier ones are in the history), never while Claude is still at work on the last one.
     /// With a <paramref name="session"/> it shows that chat instead (the caller has checked it may switch).
     /// </summary>
     private void OpenChat(bool newTopic = false, string? session = null)
     {
         _chat ??= new ClaudeChat(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero), _settings.ChatSession);
-        bool isOpen = _chatWindow is { IsOpen: true };
         if (session != null)
         {
             ScheduleOpened(session);
@@ -52,7 +51,7 @@ internal sealed partial class ToyWindow
             }
             else _chat.LoadTranscript();                // shown already, or read back after a restart
         }
-        else if ((!isOpen || newTopic) && !_chat.Busy && !_chat.Waiting && (_chat.SessionId != null || _chat.Entries.Count > 0))
+        else if (newTopic && !_chat.Busy && !_chat.Waiting && (_chat.SessionId != null || _chat.Entries.Count > 0))
         {
             _chat.NewChat();
             _chatCleared = true;
