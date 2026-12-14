@@ -144,6 +144,8 @@
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
 
   function grow() {
+    // An empty box stays one line: Chromium counts a long placeholder in scrollHeight.
+    if (!input.value) { input.style.height = '38px'; input.style.overflowY = 'hidden'; return; }
     input.style.height = 'auto';
     const h = input.scrollHeight + 2;                 // + the border
     input.style.height = Math.max(38, Math.min(h, 200)) + 'px';
