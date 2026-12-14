@@ -14,8 +14,6 @@ namespace DeskShardling;
 /// </summary>
 internal sealed class LinePack
 {
-    private const string Source = "DeskShardling";
-
     private sealed record Line(string Text, string[] Tags);
 
     private List<Line>? _lines;
@@ -53,28 +51,18 @@ internal sealed class LinePack
     }
 
     /// <summary>
-    /// Where a line comes from: a weather line names Open-Meteo and the reading it went by (or says it went
-    /// by the month while the weather is unknown, as a "probably"), an event-log line the event; a made-up forecast says it
-    /// isn't the real weather. Cited when a real source is named: such a bubble can be carried on in the chat.
+    /// Where a line comes from, by feature: a weather line with a reading names Open-Meteo and that reading,
+    /// an event-log line the event; any other line is small talk. Cited when a real source is named: such a
+    /// bubble can be carried on in the chat.
     /// </summary>
     private (string Caption, bool Cited) Caption(Line line)
     {
-        if (line.Tags.Any(t => t is "rain" or "hot" or "cold"))
-            return Weather.Reading is { } w
-                ? ($"Open-Meteo · {(w.Rain ? _words.Rain + " " : "")}{w.Temp.ToString("0", CultureInfo.InvariantCulture)}°C", true)
-                : ($"{Source} · {(line.Tags.Contains("hot") ? _words.ProbablyHot : _words.ProbablyCold)}", false);
+        if (line.Tags.Any(t => t is "rain" or "hot" or "cold") && Weather.Reading is { } w)
+            return ($"Open-Meteo · {(w.Rain ? _words.Rain + " " : "")}{w.Temp.ToString("0", CultureInfo.InvariantCulture)}°C", true);
         if (line.Tags.Any(t => t is "powerloss" or "whea" or "disk") && SystemHealth.Cite(line.Tags) is { } ev)
             return ($"{_words.EventLog} · {ev}", true);
-        return (MadeUpForecast(line) ? $"{Source} · {_words.Joke}" : Source, false);
+        return (_words.Chatter, false);
     }
-
-    /// <summary>
-    /// An untagged line posing as a weather report: its caption says it isn't the real weather, as
-    /// "Today's forecast: sunny..." could be taken for the real sky.
-    /// </summary>
-    private static bool MadeUpForecast(Line line) =>
-        (line.Text.Contains("天氣") || line.Text.Contains("預報") || line.Text.Contains("天气") || line.Text.Contains("预报") ||
-         line.Text.Contains("forecast", StringComparison.OrdinalIgnoreCase) || line.Text.Contains("weather", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a line's tag holds at <paramref name="now"/> (seasons as north of the equator).</summary>
     internal static bool Holds(string tag, DateTime now) => tag switch
@@ -123,10 +111,10 @@ internal sealed class LinePack
     }
 
     /// <summary>Caption words in the loaded pack's language.</summary>
-    private sealed record Words(string Rain, string ProbablyHot, string ProbablyCold, string Joke, string EventLog);
+    private sealed record Words(string Rain, string EventLog, string Chatter);
 
     private Words _words = English;
-    private static readonly Words English = new("rain", "probably hot", "probably cold", "made up", "Event Viewer");
+    private static readonly Words English = new("rain", "Event Viewer", "Small talk");
 
     private List<Line> Load()
     {
@@ -135,8 +123,8 @@ internal sealed class LinePack
         if (text == null) { pack = "en"; text = Read(pack); }
         _words = pack switch
         {
-            "zh-Hant" => new("下雨", "大概很熱", "大概很冷", "亂報的", "事件檢視器"),
-            "zh-Hans" => new("下雨", "大概很热", "大概很冷", "乱报的", "事件查看器"),
+            "zh-Hant" => new("下雨", "事件檢視器", "閒聊"),
+            "zh-Hans" => new("下雨", "事件查看器", "闲聊"),
             _ => English,
         };
         return Parse(text ?? "");
