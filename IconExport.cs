@@ -45,14 +45,103 @@ internal static class IconExport
         {
             rt.BeginDraw();
             rt.Clear(new Color4(0, 0, 0, 0));
-            rt.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(size / 2f, size / 2f);
-            scene.Draw(renderer);
+            if (size <= SimpleMax) DrawSimple(renderer, size);
+            else
+            {
+                rt.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(size / 2f, size / 2f);
+                scene.Draw(renderer);
+            }
             rt.EndDraw();
         }
 
         var px = new byte[size * size * 4];
         bmp.CopyPixels((uint)(size * 4), px);
         return EncodePng(size, px);
+    }
+
+    // Up to this size the toy's own drawing turns to mush: back edges, glints and the soft rim
+    // blur into grey lines. Smaller icons get a flat redraw: front edges only, thick lines, flat liquid.
+    private const int SimpleMax = 40;
+
+    private static void DrawSimple(Renderer r, int size)
+    {
+        var q = ToyScene.RestQ;
+        Vector3 W(float x, float y, float z) => Vector3.Transform(new Vector3(x, y, z), q);
+        var faces = new (Vector3 N, Vector3[] P)[]
+        {
+            (Vector3.UnitX,  new[] { W(1, -1, -1), W(1, 1, -1), W(1, 1, 1), W(1, -1, 1) }),
+            (-Vector3.UnitX, new[] { W(-1, -1, -1), W(-1, -1, 1), W(-1, 1, 1), W(-1, 1, -1) }),
+            (Vector3.UnitY,  new[] { W(-1, 1, -1), W(-1, 1, 1), W(1, 1, 1), W(1, 1, -1) }),
+            (-Vector3.UnitY, new[] { W(-1, -1, -1), W(1, -1, -1), W(1, -1, 1), W(-1, -1, 1) }),
+            (Vector3.UnitZ,  new[] { W(-1, -1, 1), W(1, -1, 1), W(1, 1, 1), W(-1, 1, 1) }),
+            (-Vector3.UnitZ, new[] { W(-1, -1, -1), W(-1, 1, -1), W(1, 1, -1), W(1, -1, -1) }),
+        };
+        var front = faces.Where(f => Vector3.Transform(f.N, q).Z > 0).ToList();
+
+        // Fit the silhouette into the icon, leaving room for the outline.
+        var all = faces.SelectMany(f => f.P).ToList();
+        float minX = all.Min(p => p.X), maxX = all.Max(p => p.X), minY = all.Min(p => p.Y), maxY = all.Max(p => p.Y);
+        float lw = MathF.Max(1.25f, size * 0.055f), pad = lw * 0.5f + 1;
+        float k = (size - 2 * pad) / MathF.Max(maxX - minX, maxY - minY);
+        var mid = new Vector3((minX + maxX) / 2, (minY + maxY) / 2, 0);
+        Vector3 S(Vector3 w) => (w - mid) * k + new Vector3(size / 2f, size / 2f, 0);
+
+        // Liquid: everything below a level plane (screen y grows downward).
+        float level = minY + (maxY - minY) * 0.45f;
+        static List<Vector3> Below(IReadOnlyList<Vector3> poly, float y)
+        {
+            var o = new List<Vector3>();
+            for (int i = 0; i < poly.Count; i++)
+            {
+                var a = poly[i]; var b = poly[(i + 1) % poly.Count];
+                bool ina = a.Y >= y, inb = b.Y >= y;
+                if (ina) o.Add(a);
+                if (ina != inb) o.Add(Vector3.Lerp(a, b, (y - a.Y) / (b.Y - a.Y)));
+            }
+            return o;
+        }
+        var dark = new Rgb(12, 16, 22);
+        var white = new Rgb(255, 255, 255);
+        var hull = Hull.Of(front.SelectMany(f => f.P).Select(S)).Select(v => new Vector3(v, 0)).ToList();
+
+        for (int i = 0; i < hull.Count; i++) r.Line(hull[i], hull[(i + 1) % hull.Count], dark, 0.45f, lw + 1.5f, roundCaps: true);                       // thin dark rim for light backgrounds
+        r.FillPolygon(hull, new Rgb(200, 225, 240), 0.22f);               // glass
+        foreach (var f in front)
+        {
+            float shade = Vector3.Transform(f.N, q).X > 0.3f ? 0.8f : 1f; // the side face a little darker
+            var liq = Below(f.P, level);
+            if (liq.Count >= 3)
+                r.FillPolygon(liq.Select(S).ToList(), new Rgb((byte)(40 * shade), (byte)(90 * shade), (byte)(140 * shade)), 1);
+        }
+        // The liquid surface is edge-on from the front: show it as a bright waterline.
+        foreach (var f in front)
+        {
+            var cut = new List<Vector3>();
+            for (int i = 0; i < 4; i++)
+            {
+                var a = f.P[i]; var b = f.P[(i + 1) % 4];
+                if ((a.Y - level) * (b.Y - level) < 0) cut.Add(Vector3.Lerp(a, b, (level - a.Y) / (b.Y - a.Y)));
+            }
+            if (cut.Count == 2) r.Line(S(cut[0]), S(cut[1]), new Rgb(130, 200, 240), 1, lw * 0.8f);
+        }
+        foreach (var f in front)
+            for (int i = 0; i < 4; i++) r.Line(S(f.P[i]), S(f.P[(i + 1) % 4]), white, 1, lw, roundCaps: true);
+
+        // Eyes: two bold upright bars on the face turned most toward the viewer.
+        var eye = faces.OrderByDescending(f => Vector3.Transform(f.N, q).Z).First();
+        var ec = eye.P.Aggregate(Vector3.Zero, (s, v) => s + v) / 4;
+        Vector3 e1 = eye.P[1] - eye.P[0], e2 = eye.P[3] - eye.P[0];
+        var vert = MathF.Abs(e1.Y) > MathF.Abs(e2.Y) ? e1 : e2;
+        var horiz = vert == e1 ? e2 : e1;
+        if (vert.Y < 0) vert = -vert;
+        foreach (float side in new[] { -0.2f, 0.2f })
+        {
+            var mc = ec + horiz * side + vert * 0.02f;
+            Vector3 a = S(mc - vert * 0.15f), b = S(mc + vert * 0.15f);
+            float ew = MathF.Max(1.5f, (S(vert) - S(Vector3.Zero)).Length() * 0.12f);
+            r.Line(a, b, dark, 0.7f, ew + 1.5f, roundCaps: true);
+            r.Line(a, b, white, 1, ew, roundCaps: true);
+        }
     }
 
     /// <summary>Minimal PNG writer: 8-bit RGBA, no filtering, from premultiplied BGRA pixels.</summary>

@@ -15,7 +15,7 @@ public sealed partial class ToyScene
     // The resting pose, and the face that looks most toward the viewer in it: the face with the eyes.
     // Turned about 34 degrees to the side and tipped about 26 degrees toward the viewer: the eye face
     // looks out with its upright edges upright on screen, and a side and the top still show.
-    private static readonly Quaternion RestQ = Quaternion.Concatenate(
+    internal static readonly Quaternion RestQ = Quaternion.Concatenate(
         Quaternion.CreateFromAxisAngle(Vector3.UnitY, -0.6f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.45f));
     private static readonly Vector3 EyeFace = new[]
     {
