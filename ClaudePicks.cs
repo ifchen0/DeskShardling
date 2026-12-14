@@ -175,9 +175,9 @@ internal sealed class ClaudePicks
             string prompt = Prompt(candidates, notes, history.Said, now);
             var (output, error) = Invoke(prompt);
             List<Quote>? picks = null;
-            List<string> forms = new();
+            List<string> forms = new(), dropped = new();
             string? cost = null;
-            if (output != null) (picks, forms, cost, error) = ParsePicks(output, candidates);
+            if (output != null) (picks, forms, cost, error) = ParsePicks(output, candidates, dropped);
             // The happenings (mail, messages, the user's own requests) stay out of the log: only how many went.
             int cut = prompt.IndexOf("\nHappenings (", StringComparison.Ordinal);
             string logged = cut < 0 ? prompt : prompt[..cut] + $"\n({candidates.Count - notes} happenings, not logged)\n";
@@ -185,6 +185,7 @@ internal sealed class ClaudePicks
                 picks != null ? string.Join("\n", picks.Select((q, i) => (q.Note == null && q.Transcript != null
                                     ? $"[{q.Source}] (happening)" : $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}") +
                                     $"\n    → ({forms[i]}) {q.Text}"))
+                                  + string.Concat(dropped.Select(d => "\ndropped, restates its line: " + d))
                               : output);
             return (picks, error);
         }
@@ -260,6 +261,9 @@ internal sealed class ClaudePicks
         sb.AppendLine("- Quote a short piece in quotation marks (「」 in Chinese or Japanese) only when its exact wording is the point, " +
                       "in at most a third of the remarks, copied exactly and left in its language. Whatever else is said about the " +
                       "line must be true to it. A remark that only restates the line, with nothing of its own, is weak.");
+        sb.AppendLine("- A line may come with its context: the note's title, the heading it is under, the sentences around it. " +
+                      "Read the line by it (what problem, which part, why), but remark on the line itself; the context is not " +
+                      "shown either. Skip a line that leaves nothing to say rather than restate it.");
         sb.AppendLine("- Beyond these lines you know nothing about the owner: don't guess at their life or mood, and don't tease how " +
                       "they wrote their notes more than once. Lines marked \"recent\" come from notes edited in the last two weeks: " +
                       "favour them a little.");
@@ -279,6 +283,7 @@ internal sealed class ClaudePicks
         {
             var (q, recent) = candidates[i];
             sb.AppendLine($"{i + 1}. {(recent ? "[recent] " : "")}({q.Source}) {q.Text.Replace('\n', ' ')}");
+            if (NoteQuotes.Context(q) is { } context) sb.AppendLine($"   context: {context}");
         }
         if (events)
         {
@@ -302,9 +307,11 @@ internal sealed class ClaudePicks
     /// <summary>
     /// The CLI's JSON envelope, then the JSON array in its result text: each pick its remark alone, keyed by
     /// the quote, with the form it was written in (for the log). Past <see cref="MaxPerForm"/> of one form,
-    /// the rest of that form are dropped.
+    /// the rest of that form are dropped, and so is a remark that only restates its line (to
+    /// <paramref name="dropped"/>, for the log).
     /// </summary>
-    private static (List<Quote>? picks, List<string> forms, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates)
+    private static (List<Quote>? picks, List<string> forms, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates,
+                                                                                                  List<string> dropped)
     {
         var forms = new List<string>();
         var (text, cost, error) = Result(output);
@@ -325,10 +332,11 @@ internal sealed class ClaudePicks
                 if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
                     continue;
                 string form = Str(item, "form", 20);
+                var q = candidates[i - 1].q;
+                if (Restates(say, q.Text)) { dropped.Add($"[{q.Source}] ({form}) {say}"); continue; }
                 int count = perForm.GetValueOrDefault(form);
                 if (count >= MaxPerForm) continue;
                 perForm[form] = count + 1;
-                var q = candidates[i - 1].q;
                 picks.Add(q with { Text = say, Key = q.Text });
                 forms.Add(form.Length > 0 ? form : "?");
             }
@@ -418,6 +426,26 @@ internal sealed class ClaudePicks
             else doc.Dispose();
         }
         return empty;
+    }
+
+    private const double RestateShare = 0.7;
+
+    /// <summary>
+    /// Whether a remark mostly repeats its line: at least <see cref="RestateShare"/> of its two-character
+    /// runs (letters and digits only, case ignored) are found in the line too. In past rounds those at 0.75
+    /// and up were all the line reworded ("BIOS 收手啦。" on "屬於 CPLD / 背板範圍，BIOS 收手。"), under 0.7
+    /// mostly had something of their own. A remark too short to judge is kept.
+    /// </summary>
+    internal static bool Restates(string remark, string line)
+    {
+        static string Bare(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        string r = Bare(remark), l = Bare(line);
+        if (r.Length < 3) return false;
+        var runs = new HashSet<string>();
+        for (int i = 0; i + 1 < l.Length; i++) runs.Add(l.Substring(i, 2));
+        int hit = 0;
+        for (int i = 0; i + 1 < r.Length; i++) if (runs.Contains(r.Substring(i, 2))) hit++;
+        return hit >= RestateShare * (r.Length - 1);
     }
 
     private static string Str(JsonElement o, string name, int max)

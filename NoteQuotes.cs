@@ -178,7 +178,37 @@ public sealed partial class NoteQuotes
         return false;
     }
 
-    private static void Extract(string text, string file, DateTime edited, List<Quote> list)
+    /// <summary>
+    /// What surrounds a quote in its note, for Claude to read the line by: the note's title, the whole
+    /// heading it sits under (the caption's is cut short), and the sentences just before and after it under
+    /// that heading. A lone line out of a debug report ("BIOS stops here.") left nothing to say but itself.
+    /// Null for a line not from a note, or no longer in it.
+    /// </summary>
+    public static string? Context(Quote q)
+    {
+        if (q.Note == null) return null;
+        string text;
+        try { text = File.ReadAllText(q.Note); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        var trace = new List<(string s, string? section)>();
+        Extract(text, "", default, new List<Quote>(), trace);
+        string line = q.Text.Split('\n')[^1];       // a glossary quote is its heading, then this sentence
+        int i = trace.FindIndex(t => t.s == line);
+        if (i < 0) return null;
+        string? section = trace[i].section;
+        var parts = new List<string>();
+        var title = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("# "));
+        if (title != null && Clean(title.TrimStart('#')) is { Length: > 0 } t && t != section) parts.Add($"note title: {Shorten(t, 80)}");
+        if (section != null) parts.Add($"section: {Shorten(section, 80)}");
+        bool Near(int j) => j >= 0 && j < trace.Count && trace[j].section == section;
+        var before = Enumerable.Range(i - 2, 2).Where(Near).Select(j => Shorten(trace[j].s, 100)).ToList();
+        if (before.Count > 0) parts.Add("before: " + string.Join(" ", before));
+        if (Near(i + 1)) parts.Add("after: " + Shorten(trace[i + 1].s, 100));
+        return parts.Count > 0 ? string.Join(" | ", parts) : null;
+    }
+
+    /// <param name="trace">When given, every sentence in the note, quotable or not, with the heading it is under.</param>
+    private static void Extract(string text, string file, DateTime edited, List<Quote> list, List<(string, string?)>? trace = null)
     {
         string? section = null;                         // nearest heading, for the caption
         string? term = null;                            // heading still waiting for its first paragraph
@@ -193,6 +223,7 @@ public sealed partial class NoteQuotes
             string body = Clean(para.ToString());
             para.Clear();
             if (body.Length == 0) return;
+            if (trace != null) foreach (var s in Sentences(body)) trace.Add((s, section));
 
             if (term != null)
             {

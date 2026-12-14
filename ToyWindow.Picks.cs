@@ -104,9 +104,10 @@ internal sealed partial class ToyWindow
 
     /// <summary>
     /// The sample a request picks from. Lines under 30 wide (15 CJK characters: mostly a bare acronym and its
-    /// expansion) were almost never picked, so they don't take up places in it.
+    /// expansion) were almost never picked, so they don't take up places in it. Few lines, each sent with its
+    /// context: 40 bare lines brought remarks that only restated the line they had nothing to add to.
     /// </summary>
-    internal static List<(Quote q, bool recent)> PickCandidates(NoteQuotes quotes) => quotes.Candidates(recent: 12, total: 40, minWidth: 30);
+    internal static List<(Quote q, bool recent)> PickCandidates(NoteQuotes quotes) => quotes.Candidates(recent: 8, total: 16, minWidth: 30);
 
     /// <summary>
     /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a
