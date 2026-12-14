@@ -65,7 +65,10 @@ internal sealed partial class ToyWindow
             _scene.Vel = Vector2.Zero;
             return true;
         }
-        _scene.Vel = -Vector2.Normalize(pull) * power * SlingMaxSpeed;
+        var v = -Vector2.Normalize(pull) * power * SlingMaxSpeed;
+        _scene.Vel = v;
+        // Rolls in the direction of flight, as a left-drag throw does (same spin per speed).
+        _scene.W = new Vector3(v.Y, -v.X, 0) * 0.006f;
         _scene.Dragging = false;
         _scene.SlingAim = null;
         _wasActive = true;
