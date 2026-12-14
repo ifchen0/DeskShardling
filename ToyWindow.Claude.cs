@@ -587,7 +587,7 @@ internal sealed partial class ToyWindow
         var q = new Quote(text, caption, ChatSession: chat, Jump: jump);
         if (!inPlace)
         {
-            ShowQuote(q, t);
+            ShowQuote(q, t, quiet: true);
             if (_bubble != q) return;
         }
         else

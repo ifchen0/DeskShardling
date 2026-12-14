@@ -153,12 +153,13 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>Put <paramref name="q"/> up in a bubble; false if it couldn't be shown (no graphics right now).</summary>
-    private bool ShowQuote(Quote q, double t, bool recalled = false)
+    private bool ShowQuote(Quote q, double t, bool recalled = false, bool quiet = false)
     {
         if (_gfx == null) return false;
         try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor); }
         catch (SharpGenException) { return false; }
         if (!recalled) _scene.Speak();                  // a little hop as it starts talking
+        if (!recalled && !quiet) GlassSfx.Mutter();     // and a soft tap with it; Claude lines have their own chime
         _lastFaded = null;
         _bubble = q;
         _bubbleClosing = false;

@@ -47,6 +47,17 @@ internal static class GlassSfx
                        length: 0.08 + 0.04 * u));
     }
 
+    /// <summary>
+    /// A bubble popping out: one soft tap, as a gentle bounce sounds, quiet enough to pass as the shape
+    /// muttering to itself. Detuned a little each time.
+    /// </summary>
+    public static void Mutter()
+    {
+        if (!Enabled) return;
+        var rng = new Random(Environment.TickCount);
+        Play(MakeKnock(rng, volume: 0.035, pitch: 1.0 + (rng.NextDouble() - 0.5) * 0.08, length: 0.09));
+    }
+
     // Breaks are made fresh each time (a few milliseconds of work, only on a break), every one a little
     // different: how hard it was hit sets pitch and loudness (and for the shape, one piece heard landing or
     // two); the detuning and the pieces' timing are seeded from where, which way and when, so even the same
