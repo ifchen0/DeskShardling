@@ -38,6 +38,11 @@ internal static class Program
             SceneTests.RunEyes(args[1]);
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--husk-visit-test")
+        {
+            SceneTests.RunHuskVisit();
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--toss-test")
         {
             SceneTests.RunToss(args[1]);

@@ -417,6 +417,32 @@ internal static class SceneTests
     /// husk, then the cursor sweeping over it. Prints each flight's time and where it came down.
     /// Run with <c>--toss-test &lt;dir&gt;</c>.
     /// </summary>
+    /// <summary>With many husks about, a wander goes to an old one and breaks it: prints the husks before and after.</summary>
+    public static void RunHuskVisit()
+    {
+        var field = new Playfield(new[] { new Rect(0, 0, 1200, 800), new Rect(1200, 300, 1200, 800) });
+        foreach (int seed in new[] { 3, 11, 29 })
+        {
+            var s = NewScene(stir: false);
+            s.Field = field; s.P = new Vector2(900, 450); s.OpaqueWater = false; s.HideEyes = false;
+            s.StayOnScreen = Environment.GetEnvironmentVariable("DS_TOSS_STAY") != null;
+            for (double t = 0; t < 3; t += Dt) s.Step(Dt);
+            s.Reseed(seed);
+            foreach (var at in new Vector2[] { new(1500, 500), new(400, 600), new(300, 250), new(700, 700), new(1600, 800),
+                                               new(1000, 200), new(1300, 650), new(520, 380) })
+                s.TestPlaceHusk(at);
+            var before = s.Husks.Select(h => h.Center).ToList();
+            s.TestWanderNow();
+            s.PlanRoam(Array.Empty<Rect>(), (_, _) => 0f);
+            bool went = s.TestRoaming;
+            double time = 0;
+            for (; time < 30 && s.TestRoaming; time += Dt) s.Step(Dt);
+            var gone = before.Where(c => !s.Husks.Any(h => Vector2.Distance(h.Center, c) < 1)).ToList();
+            Console.WriteLine(FormattableString.Invariant(
+                $"seed {seed}: went={went}, {time:0.0} s, husks {before.Count} -> {s.Husks.Count}, broke {string.Join(" ", gone.Select(c => $"({c.X:0},{c.Y:0})"))}, cube at ({s.P.X:0},{s.P.Y:0})"));
+        }
+    }
+
     public static void RunToss(string dir)
     {
         Directory.CreateDirectory(dir);
@@ -441,6 +467,7 @@ internal static class SceneTests
                 for (double t = 0; t < 3; t += Dt) s.Step(Dt);
                 s.Reseed(seed);
                 s.Cursor = cursorAt;
+                s.StayOnScreen = Environment.GetEnvironmentVariable("DS_TOSS_STAY") != null;   // kept to its own monitor
                 // DS_TOSS_HUSKS=<n>: that many husks already lying about (8 or more: junk goes for an old one).
                 int lying = int.TryParse(Environment.GetEnvironmentVariable("DS_TOSS_HUSKS"), out int nh) ? nh : 0;
                 foreach (var at in new Vector2[] { new(400, 600), new(1500, 500), new(300, 250), new(700, 700), new(1600, 800),
@@ -466,7 +493,6 @@ internal static class SceneTests
             var heights = new List<float>();
             int tries = ToyScene.TossTries;
             bool aimed = ToyScene.TossAimed;
-            bool targeted = ToyScene.TossTargeted;
             int husksBefore = probe.Husks.Count;
             ToyScene.TossTouchLog.Clear();
             ToyScene.LogTouches = true;
@@ -501,7 +527,7 @@ internal static class SceneTests
             var slowAt = speeds.Select((v, i) => (v, i)).Where(x => x.i < speeds.Count * 3 / 4 && x.v < 25).Select(x => x.i).ToList();
             if (slowAt.Count > 0) Console.WriteLine($"  slow (<25 DIPs/s on screen) steps: {slowAt.Count}, first at {slowAt[0] * Dt:0.00} s");
             if (ToyScene.TossTouchLog.Count > 0) Console.WriteLine("  floor touches: " + string.Join(" ", ToyScene.TossTouchLog.Where((_, i) => i % 10 == 0).Select(t => FormattableString.Invariant($"({t.X:0},{t.Y:0})"))));
-            string aimNote = (husksBefore > 0 ? $" husks {husksBefore} -> {probe.Husks.Count}" : "") + (targeted ? " at a husk" : aimed ? FormattableString.Invariant($" aimed, rests {Vector2.Distance(rest, cursorAt!.Value):0} DIPs from the cursor") : "");
+            string aimNote = (husksBefore > 0 ? $" husks {husksBefore} -> {probe.Husks.Count}" : "") + (aimed ? FormattableString.Invariant($" aimed, rests {Vector2.Distance(rest, cursorAt!.Value):0} DIPs from the cursor") : "");
             Console.WriteLine(FormattableString.Invariant(
                 $"seed {seed}: tries {tries}{aimNote}, thrown={thrown}, rests after {end:0.0} s at ({rest.X:0},{rest.Y:0}), flew {way:0} DIPs, top {top:0} DIPs up, {peaks} swoop(s), quickest turn {turn * 180 / MathF.PI:0} deg/step"));
             var mid = new Vector2(1200, 550);

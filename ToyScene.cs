@@ -254,6 +254,8 @@ public sealed partial class ToyScene
     internal bool Acting => _act != IdleAct.None || State != ToyState.Intact;
     internal void Reseed(int seed) => _rng = new Random(seed);
     internal void TestAct(string name) => StartAct(Enum.Parse<IdleAct>(name));
+    internal void TestWanderNow() => _wanderAt = 0;
+    internal bool TestRoaming => _roamTarget != null;
     internal static string[] ActNames => RandomActs.Select(a => a.ToString()).ToArray();
     internal void TestLook(string name, float seconds) { _skew = 0; Express(Enum.Parse<Look>(name), seconds); }
     internal static string[] LookNames => Enum.GetNames<Look>();
@@ -323,6 +325,7 @@ public sealed partial class ToyScene
     private const float WanderNear = 120, WanderFar = 600;      // DIPs: how far such a drift goes
     // Share of wanders that go to another monitor (never with StayOnScreen: the field is then just one).
     private const double CrossWanderChance = 0.2;
+    private const int HuskVisitFrom = MaxHusks - 2;     // husks lying about from which a wander goes to break an old one
     private double _wanderAt = double.PositiveInfinity;
     private const float QuietLevel = 0.02f;             // max busyness for a spot to count as empty
     private Vector2? _roamTarget;                        // final destination
@@ -2069,6 +2072,25 @@ public sealed partial class ToyScene
             return;
         }
 
+        if (wander && _husks.Count >= HuskVisitFrom)
+        {
+            // Many husks about: wander over to an old one and bump it to bits, tidying up after itself
+            // (the oldest it can reach that lies on a plain spot, not right beside it). Kept to its screen,
+            // those thrown onto another stay there.
+            foreach (var h in _husks.Where(h => h.Revealed && h.Cleared && Vector2.Distance(h.Center, P) > 2 * BodyRadius &&
+                                                Vector2.DistanceSquared(Field.Confine(h.Center, 0).p, h.Center) < 0.01f))
+            {
+                var c = Field.Confine(h.Center, m).p;
+                if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+                System.Diagnostics.Debug.WriteLine("roam: off to break an old husk");
+                _trailLeft = 0;                         // no trail of new husks on the way to tidy up
+                _wanderAt = double.PositiveInfinity;
+                _settleRectsOnArrival = layout.ToList();
+                PickTravel();
+                return;
+            }
+        }
+
         if (herePlain && Field.Areas.Count > 1 && _rng.NextDouble() < CrossWanderChance)
         {
             // Now and then a plain spot on another monitor instead, anywhere on it (not just the nearest,
@@ -2132,6 +2154,10 @@ public sealed partial class ToyScene
         // here and must not keep pushing it back. Bored, it moves on sooner.
         if (double.IsPositiveInfinity(_wanderAt))
             _wanderAt = _time + Rand((float)WanderMin, (float)WanderMax) * (1.3f - 0.6f * _boredom);
+#if DEBUG
+        // Debug aid: DS_WANDER_GAP=<seconds> settled before wandering.
+        if (double.TryParse(Environment.GetEnvironmentVariable("DS_WANDER_GAP"), out double gap)) _wanderAt = Math.Min(_wanderAt, _time + gap);
+#endif
     }
 
     private static bool SameRects(List<Rect>? a, IReadOnlyList<Rect> b)
