@@ -37,6 +37,8 @@ public sealed partial class ToyScene
     private const float TossTurnRate = 14f;             // per second: the drawn body follows its way this fast
     private const float TossNearMin = 40f, TossNearMax = 150f;   // DIPs from the cursor an aimed throw comes to rest
     private const int TossAimTries = 60, TossTries_ = 90;          // aimed tries first, then any way at all
+    private const int TossTargetFrom = MaxHusks - 2;    // husks lying about from which junk is thrown at an old one
+    private const float TossTargetFar = 4f;             // body radii a target must lie from the cube (else it's just a drop)
 
     // Glass junk instead: a small copy of a Morph shape, lobbed, tumbling, bouncing a few times and sliding to a stop.
     private const float JunkScale = 0.55f;              // against the Morph shape at full size
@@ -61,10 +63,13 @@ public sealed partial class ToyScene
         public PlaneFace[]? Faces;                      // junk: its shape, about its centre, DIPs at size 1
         public int Seed, Bounces;
         public float Knocked;                           // the hardest bounce since last asked (DIPs/s into the floor)
+        public Husk? Target;                            // junk: the husk it is thrown at, breaking both where it first comes down
+        public bool Hit;                                // junk: it has come down on its target
+        public List<Vector2>? Touches;                  // junk in play (not a trial run): where it met the floor since last asked
 
         public Flyer Clone() => new()
         {
-            X = X, V = V, Up = Up, Drop = Drop, Area = Area, Junk = Junk, Rot = Rot, Spin = Spin, Faces = Faces, Seed = Seed, Lift0 = Lift0, Roll0 = Roll0, Wobble = Wobble, WobbleRate = WobbleRate, WobblePhase = WobblePhase,
+            X = X, V = V, Up = Up, Drop = Drop, Area = Area, Junk = Junk, Rot = Rot, Spin = Spin, Faces = Faces, Seed = Seed, Target = Target, Lift0 = Lift0, Roll0 = Roll0, Wobble = Wobble, WobbleRate = WobbleRate, WobblePhase = WobblePhase,
         };
     }
 
@@ -145,7 +150,12 @@ public sealed partial class ToyScene
         var aim = Cursor is { } cur && Vector2.DistanceSquared(field.Confine(cur, 0).p, cur) < 0.01f &&
                   Vector2.Distance(cur, P) > TossClear * BodyRadius + TossNearMin ? cur : (Vector2?)null;
         float aimHeading = aim is { } a ? MathF.Atan2((a.Y - P.Y) / DepthToScreen, a.X - P.X) : 0;
-        if (kind == 0 ? _rng.Next(2) == 0 : kind == 2) return PlanJunk(lift, field, aim, aimHeading);
+        // With many husks about, junk goes for an old one a fair way off instead, clearing it away (and
+        // the one lying most over it) rather than the oldest just breaking when a new one comes.
+        var target = _husks.Count >= TossTargetFrom
+            ? _husks.Where(h => h.Revealed && Vector2.Distance(h.Center, P) > TossTargetFar * BodyRadius).Take(3).ToList()
+            : [];
+        if (kind == 0 ? _rng.Next(2) == 0 : kind == 2) return PlanJunk(lift, field, aim, aimHeading, target);
         float reach = FlyerViewRadius * _size / MaxSize;
         for (int i = 0; i < 60; i++)
         {
@@ -180,30 +190,53 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Plan a piece of glass junk, lobbed: a steeper throw, tumbling, on the same kind of lower floor.</summary>
-    private bool PlanJunk(float lift, Playfield field, Vector2? aim, float aimHeading)
+    private bool PlanJunk(float lift, Playfield field, Vector2? aim, float aimHeading, List<Husk> targets)
     {
         if (JunkFaces() is not { } faces) return false;
         float reach = faces.Max(fc => MathF.Max(fc.A.Length(), MathF.Max(fc.B.Length(), fc.C.Length()))) * _size + 8;
         float boost = 1;
-        for (int i = 0; i < TossTries_; i++)
+        int targetTries = targets.Count * TossAimTries / 2;
+        for (int i = 0; i < targetTries + TossTries_; i++)
         {
-            bool aimed = aim != null && i < TossAimTries;
-            float heading = aimed ? aimHeading + Rand(-0.25f, 0.25f) : Rand(0, MathF.Tau), pitch = Rand(0.3f, 0.9f);
+            // The oldest targets first, then the cursor, then anywhere.
+            var target = i < targetTries ? targets[i / (TossAimTries / 2)] : null;
+            if (target != null && i % (TossAimTries / 2) == 0) boost = 1;
+            int k = i - targetTries;
+            bool aimed = target != null || aim != null && k >= 0 && k < TossAimTries;
+            if (k == 0) boost = 1;
+            var goal = target?.Center ?? aim ?? P;
+            float goalHeading = target != null ? MathF.Atan2((goal.Y - P.Y) / DepthToScreen, goal.X - P.X) : aimHeading;
+            float heading = aimed ? goalHeading + Rand(-0.25f, 0.25f) : Rand(0, MathF.Tau), pitch = Rand(0.3f, 0.9f);
             float speed = Rand(170, 300) * (aimed ? boost : 1);
+            float drop = Rand(TossDropMin, TossDropMax) * _size;
+            var from = DeskOf(P, Edge * 0.6f * _size + lift);
+            if (target != null)
+            {
+                // A husk is small: worked out rather than tried. With no lift it falls in a plain arc; it
+                // comes down on its floor (drop below) where it shows over the husk's centre.
+                var ground = target.Center - new Vector2(Down.X, Down.Y) * drop;
+                float dx = ground.X - from.X, dz = ground.Y / DepthToScreen - from.Z, range = MathF.Sqrt(dx * dx + dz * dz);
+                float fall = drop - from.Y + range * MathF.Tan(pitch);      // how far it must come down from its top, as if thrown flat
+                if (fall <= 0) continue;
+                heading = MathF.Atan2(dz, dx);
+                speed = MathF.Sqrt(TossGravity * range * range / (2 * MathF.Cos(pitch) * MathF.Cos(pitch) * fall));
+                if (speed is < 100 or > 450) continue;
+            }
             var dir = new Vector3(MathF.Cos(heading) * MathF.Cos(pitch), -MathF.Sin(pitch), MathF.Sin(heading) * MathF.Cos(pitch));
             var axis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) + new Vector3(0.01f, 0, 0));
             var f = new Flyer
             {
-                X = DeskOf(P, Edge * 0.6f * _size + lift),
+                X = from,
                 V = dir * speed,
                 Junk = true,
                 Faces = faces,
                 Rot = Quaternion.CreateFromAxisAngle(axis, Rand(0, MathF.Tau)),
                 Spin = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) + new Vector3(0, 0, 0.01f)) * Rand(5, 12),
                 Seed = _rng.Next(),
-                Drop = Rand(TossDropMin, TossDropMax) * _size,
+                Drop = drop,
+                Target = target,
             };
-            if (!TryThrow(f, reach, field, i, aimed ? aim : null, ref boost)) continue;
+            if (!TryThrow(f, reach, field, i, target == null && aimed ? goal : null, ref boost)) continue;
             var flat = new Vector2(dir.X, dir.Z * DepthToScreen);
             _tossDir = flat.LengthSquared() > 1e-6f ? Vector2.Normalize(flat) : Vector2.UnitX;
             return true;
@@ -235,17 +268,29 @@ public sealed partial class ToyScene
                 if (near is { } c && Vector2.Distance(seen, c) < reach) fits = false;         // not through the cursor
             }
             var rest = SeenOf(sim.X);
-            if (near is { } n && sim.Landed)
+            if (f.Target is { } t)
+            {
+                // Thrown at a husk: it must come down on it (well inside, not just grazing its edge).
+                float got = Vector2.Distance(rest, P), want = Vector2.Distance(t.Center, P);
+                if (sim.Landed && got > 1) boost = Math.Clamp(boost * Math.Clamp(MathF.Sqrt(want / got), 0.75f, 1.35f), 0.5f, 2.5f);
+                if (!fits || !sim.Hit || Vector2.Distance(rest, t.Center) > 0.5f * t.Radius) return false;
+            }
+            else if (near is { } n && sim.Landed)
             {
                 float want = Vector2.Distance(n, P), got = Vector2.Distance(rest, P);
                 if (got > 1) boost = Math.Clamp(boost * Math.Clamp(MathF.Sqrt(want / got), 0.75f, 1.35f), 0.5f, 2.5f);
                 float d = Vector2.Distance(rest, n);
                 if (d < TossNearMin || d > TossNearMax) return false;
             }
-            if (!fits || !sim.Landed || Vector2.Distance(rest, P) < TossClear * BodyRadius) return false;
-            if (_husks.Any(h => Vector2.Distance(h.Center, rest) < h.Radius + reach)) return false;
+            if (f.Target == null)
+            {
+                if (!fits || !sim.Landed || Vector2.Distance(rest, P) < TossClear * BodyRadius) return false;
+                // A plane comes to rest clear of the husks; junk may come down among them, breaking what it lands on.
+                if (!f.Junk && _husks.Any(h => Vector2.Distance(h.Center, rest) < h.Radius + reach)) return false;
+            }
             TossTries = tried + 1;
             TossAimed = near != null;
+            TossTargeted = f.Target != null;
             LandedFlyerId = -1;
             float pad = reach + 20;                     // and a little for where the act has it when it lets go
             f.Area = new Rect(lo.X - pad, lo.Y - pad, hi.X - lo.X + 2 * pad, hi.Y - lo.Y + 2 * pad);
@@ -255,6 +300,9 @@ public sealed partial class ToyScene
     }
 
     internal static int TossTries;                      // test: throws tried before one fitted (-1: none did)
+    internal static readonly List<Vector2> TossTouchLog = [];   // test: where junk met the floor (with LogTouches)
+    internal static bool LogTouches;
+    internal static bool TossTargeted;                  // test: the last throw planned was at a husk
     internal static bool TossAimed;                     // test: the last throw planned was aimed at the cursor
     internal static int TossKind;                       // test: 0 either, 1 plane, 2 glass junk
 
@@ -297,6 +345,7 @@ public sealed partial class ToyScene
         // fits the screens and its layer); the difference from where it really leaves only shows, and
         // fades out over the first moments.
         f.Shift0 = DeskOf(P, Edge * 0.6f * _size + MathF.Max(0, -_idleOff.Y / MathF.Abs(Down.Y))) - f.X;
+        if (f.Junk) f.Touches = [];
         _flyer = f;
         _flyerFresh = true;
     }
@@ -368,6 +417,7 @@ public sealed partial class ToyScene
             f.Spin *= MathF.Exp(-TossSlide * 1.5f * dt);
         }
         f.X += f.V * dt;
+        if (f.Landed && f.Touches != null && f.V.LengthSquared() > 16) f.Touches.Add(SeenOf(f.X));   // sliding along the floor
         float turn = f.Spin.Length();
         if (turn > 1e-4f) f.Rot = Quaternion.Normalize(Quaternion.Concatenate(f.Rot, Quaternion.CreateFromAxisAngle(f.Spin / turn, turn * dt)));
         if (!f.Landed && f.X.Y >= f.Drop && f.V.Y > 0)
@@ -375,6 +425,8 @@ public sealed partial class ToyScene
             f.X.Y = f.Drop;
             float into = f.V.Y;
             f.Knocked = MathF.Max(f.Knocked, into);
+            f.Touches?.Add(SeenOf(f.X));
+            if (f.Target != null) { f.Hit = f.Landed = true; return true; }   // down on its target: both break
             if (into > JunkSettle)
             {
                 // Up again, slower along the floor, its tumble knocked about a bit.
@@ -396,9 +448,24 @@ public sealed partial class ToyScene
     {
         if (_flyer == null) { _flyerHusk = null; return; }
         bool rest = StepFlyer(_flyer, dt);
+        if (_flyer.Hit) { BreakOnTarget(_flyer); return; }
+        if (_flyer.Touches is { Count: > 0 } touches)
+        {
+            // Coming down on a husk (a bounce, or sliding over one) breaks it, as a touch does; the junk goes on.
+            var push = new Vector2(_flyer.V.X, _flyer.V.Z * DepthToScreen);
+            if (LogTouches) TossTouchLog.AddRange(touches);
+            foreach (var p in touches)
+                foreach (var hit in _husks.Where(k => k.Revealed && k.Contains(p)).ToList()) Crumble(hit, p, push);
+            touches.Clear();
+        }
         if (_flyer.Knocked > 0) { GlassSfx.Knock(_flyer.Knocked * 2); _flyer.Knocked = 0; }   // a small piece: a light tap
         _flyerHusk = FlyerAsHusk(_flyer, dt);
         if (!rest) return;
+        if (_flyer.Junk)
+        {
+            var at = SeenOf(_flyer.X);
+            foreach (var under in _husks.Where(k => k.Revealed && k.Contains(at)).ToList()) Crumble(under, at, Vector2.Zero);
+        }
         var h = _flyerHusk;
         _flyer = null;
         _flyerHusk = null;
@@ -481,6 +548,30 @@ public sealed partial class ToyScene
         _flyerHusk = null;
         LandedFlyerId = -1;
         Crumble(h, at, cursorVel + seenVel);
+    }
+
+    /// <summary>
+    /// Junk down on the husk it was thrown at: both break, and the husk lying most over that one too
+    /// (overlapping, it would look hit as well), but no more. Gone already (touched, or the oldest
+    /// making room): the junk just breaks where it comes down.
+    /// </summary>
+    private void BreakOnTarget(Flyer f)
+    {
+        var at = SeenOf(f.X);
+        var push = new Vector2(f.V.X, f.V.Z * DepthToScreen) + new Vector2(Down.X, Down.Y) * f.V.Y;
+        var h = _flyerHusk;
+        _flyer = null;
+        _flyerHusk = null;
+        LandedFlyerId = -1;
+        bool onIt = f.Target is { } t0 && _husks.Contains(t0);
+        if (onIt && f.Target is { } t)
+        {
+            var also = _husks.Where(o => o != t && Vector2.Distance(o.Center, t.Center) < 0.5f * (o.Radius + t.Radius))
+                             .OrderBy(o => Vector2.Distance(o.Center, t.Center)).FirstOrDefault();
+            Crumble(t, at, push);
+            if (also != null) Crumble(also, at, push, sound: false);
+        }
+        if (h != null) Crumble(h, at, push, sound: !onIt);   // one sound for the lot
     }
 
     /// <summary>Leaving: a plane still in the air breaks with the rest.</summary>

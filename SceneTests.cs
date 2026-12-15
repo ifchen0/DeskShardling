@@ -441,6 +441,14 @@ internal static class SceneTests
                 for (double t = 0; t < 3; t += Dt) s.Step(Dt);
                 s.Reseed(seed);
                 s.Cursor = cursorAt;
+                // DS_TOSS_HUSKS=<n>: that many husks already lying about (8 or more: junk goes for an old one).
+                int lying = int.TryParse(Environment.GetEnvironmentVariable("DS_TOSS_HUSKS"), out int nh) ? nh : 0;
+                foreach (var at in new Vector2[] { new(400, 600), new(1500, 500), new(300, 250), new(700, 700), new(1600, 800),
+                                                   new(1000, 200), new(1300, 650), new(520, 380), new(1150, 450), new(650, 480) }.Take(lying))
+                    s.TestPlaceHusk(at);
+                // DS_TOSS_AT=x,y;x,y: husks at those spots as well (in the way of a throw, say).
+                foreach (var spot in (Environment.GetEnvironmentVariable("DS_TOSS_AT") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    if (spot.Split(',') is [var sx, var sy]) s.TestPlaceHusk(new Vector2(float.Parse(sx), float.Parse(sy)));
                 s.TestAct("Toss");
                 return s;
             }
@@ -458,6 +466,10 @@ internal static class SceneTests
             var heights = new List<float>();
             int tries = ToyScene.TossTries;
             bool aimed = ToyScene.TossAimed;
+            bool targeted = ToyScene.TossTargeted;
+            int husksBefore = probe.Husks.Count;
+            ToyScene.TossTouchLog.Clear();
+            ToyScene.LogTouches = true;
             var jitter = Environment.GetEnvironmentVariable("DS_TOSS_JITTER") != null ? new Random(seed) : null;   // uneven frames, as on screen
             while (end < 30 && (!thrown || probe.FlyerHusk != null))
             {
@@ -488,7 +500,8 @@ internal static class SceneTests
             Console.WriteLine(FormattableString.Invariant($"  screen speed min {speeds.Take(speeds.Count * 3 / 4).DefaultIfEmpty().Min():0} max {speeds.DefaultIfEmpty().Max():0}, biggest step change {jerk:0} DIPs/s"));
             var slowAt = speeds.Select((v, i) => (v, i)).Where(x => x.i < speeds.Count * 3 / 4 && x.v < 25).Select(x => x.i).ToList();
             if (slowAt.Count > 0) Console.WriteLine($"  slow (<25 DIPs/s on screen) steps: {slowAt.Count}, first at {slowAt[0] * Dt:0.00} s");
-            string aimNote = aimed ? FormattableString.Invariant($" aimed, rests {Vector2.Distance(rest, cursorAt!.Value):0} DIPs from the cursor") : "";
+            if (ToyScene.TossTouchLog.Count > 0) Console.WriteLine("  floor touches: " + string.Join(" ", ToyScene.TossTouchLog.Where((_, i) => i % 10 == 0).Select(t => FormattableString.Invariant($"({t.X:0},{t.Y:0})"))));
+            string aimNote = (husksBefore > 0 ? $" husks {husksBefore} -> {probe.Husks.Count}" : "") + (targeted ? " at a husk" : aimed ? FormattableString.Invariant($" aimed, rests {Vector2.Distance(rest, cursorAt!.Value):0} DIPs from the cursor") : "");
             Console.WriteLine(FormattableString.Invariant(
                 $"seed {seed}: tries {tries}{aimNote}, thrown={thrown}, rests after {end:0.0} s at ({rest.X:0},{rest.Y:0}), flew {way:0} DIPs, top {top:0} DIPs up, {peaks} swoop(s), quickest turn {turn * 180 / MathF.PI:0} deg/step"));
             var mid = new Vector2(1200, 550);

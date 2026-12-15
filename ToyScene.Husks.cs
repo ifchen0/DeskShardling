@@ -343,6 +343,18 @@ public sealed partial class ToyScene
     }
 
     /// <summary>For the husk test: start an act that surely leaves a husk halfway through.</summary>
+    /// <summary>Test: lay a husk of the cube as it stands now, centred on <paramref name="at"/>.</summary>
+    internal void TestPlaceHusk(Vector2 at)
+    {
+        var h = CaptureHusk();
+        h.Move(at - h.Center);
+        h.Id = _nextHuskId++;
+        h.Opacity = 1;
+        h.Cleared = true;
+        _husks.Add(h);
+        _husksChanged = true;
+    }
+
     internal void TestHuskAct(string name)
     {
         StartAct(Enum.Parse<IdleAct>(name));
