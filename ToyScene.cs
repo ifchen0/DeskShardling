@@ -326,6 +326,8 @@ public sealed partial class ToyScene
     private const float WanderNear = 120, WanderFar = 600;      // DIPs: how far such a drift goes
     // Share of wanders that go to another monitor (never with StayOnScreen: the field is then just one).
     private const double CrossWanderChance = 0.2;
+    private const double CrossToCursorShare = 0.8;      // of those, with the cursor on another monitor: go to that one
+    private const double CrossToCursorBored = 0.3;      // added to the chance at full boredom when the cursor is elsewhere
     private const int HuskVisitFrom = MaxHusks - 2;     // husks lying about from which a wander goes to break an old one
     private double _wanderAt = double.PositiveInfinity;
     private const float QuietLevel = 0.02f;             // max busyness for a spot to count as empty
@@ -2092,11 +2094,15 @@ public sealed partial class ToyScene
             }
         }
 
-        if (herePlain && Field.Areas.Count > 1 && _rng.NextDouble() < CrossWanderChance)
+        // The monitor the cursor is on, if not this one: where the user is looking.
+        int cursorArea = Field.Areas.Count > 1 && Cursor is { } cu && Field.AreaFor(cu) is var ca && ca != home ? ca : -1;
+        double crossChance = CrossWanderChance + (cursorArea >= 0 ? CrossToCursorBored * _boredom : 0);
+        if (herePlain && Field.Areas.Count > 1 && _rng.NextDouble() < crossChance)
         {
             // Now and then a plain spot on another monitor instead, anywhere on it (not just the nearest,
-            // as when escaping a busy spot).
-            foreach (var c in Enumerable.Range(0, Field.Areas.Count).Where(k => k != home)
+            // as when escaping a busy spot). Mostly the cursor's monitor, so it turns up where the user is.
+            bool toCursor = cursorArea >= 0 && _rng.NextDouble() < CrossToCursorShare;
+            foreach (var c in Enumerable.Range(0, Field.Areas.Count).Where(k => toCursor ? k == cursorArea : k != home)
                          .SelectMany(k => Grid(Field.Areas[k])).OrderBy(_ => _rng.Next()).Take(40))
             {
                 if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
