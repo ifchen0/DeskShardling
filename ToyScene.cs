@@ -145,11 +145,12 @@ public sealed partial class ToyScene
     }
     private float _energy = DayEnergy();
 
-    /// <summary>Lively acts a little likelier in the afternoon, quiet ones late at night; the rest as is.</summary>
-    private static float ActWeight(IdleAct a, float energy) => a switch
+    /// <summary>Lively acts a little likelier in the afternoon, quiet ones late at night; tossing only once bored; the rest as is.</summary>
+    private static float ActWeight(IdleAct a, float energy, float boredom) => a switch
     {
         IdleAct.Hop or IdleAct.Spin or IdleAct.Roll or IdleAct.Jiggle or IdleAct.Shiver => 0.7f + 0.6f * energy,
         IdleAct.Doze or IdleAct.Shrink or IdleAct.Stretch or IdleAct.LookAround => 1.3f - 0.6f * energy,
+        IdleAct.Toss => 1.2f * MathF.Max(0, boredom - 0.5f), // a bid for attention: none until half bored (a few minutes alone), up to 0.6
         _ => 1,
     };
 
@@ -162,11 +163,11 @@ public sealed partial class ToyScene
 #endif
         _energy = DayEnergy();
         float total = allowDie ? 1 : 0;
-        foreach (var a in RandomActs) total += ActWeight(a, _energy);
+        foreach (var a in RandomActs) total += ActWeight(a, _energy, _boredom);
         float r = (float)_rng.NextDouble() * total;
         foreach (var a in RandomActs)
-            if ((r -= ActWeight(a, _energy)) < 0) return a;
-        return allowDie ? null : RandomActs[^1];
+            if ((r -= ActWeight(a, _energy, _boredom)) < 0) return a;
+        return allowDie ? null : RandomActs[0];
     }
     private const float LookRange = 180f;               // cursor distance (DIPs) that draws attention
 
