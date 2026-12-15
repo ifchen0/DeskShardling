@@ -414,7 +414,7 @@ public sealed partial class ToyScene
                 foreach (var hit in _husks.Where(k => k.Revealed && k.Contains(p)).ToList()) Crumble(hit, p, push);
             touches.Clear();
         }
-        if (_flyer.Knocked > 0) { GlassSfx.Knock(_flyer.Knocked * 2); _flyer.Knocked = 0; }   // a small piece: a light tap
+        if (_flyer.Knocked > 0) { GlassSfx.Knock(_flyer.Knocked * 2, _flyer.X.X); _flyer.Knocked = 0; }   // a small piece: a light tap
         _flyerHusk = FlyerAsHusk(_flyer, dt);
         if (!rest) return;
         if (_flyer.Junk)

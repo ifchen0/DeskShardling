@@ -2772,7 +2772,7 @@ public sealed partial class ToyScene
         P = p;
         // Body velocity only comes from a throw or a click's knock, so every bounce here is the user's doing.
         float hit = MathF.Max(nx != 0 && Vel.X * nx < 0 ? MathF.Abs(Vel.X) : 0, ny != 0 && Vel.Y * ny < 0 ? MathF.Abs(Vel.Y) : 0);
-        if (hit > 0) GlassSfx.Knock(hit);
+        if (hit > 0) GlassSfx.Knock(hit, P.X);
         if (nx != 0 && Vel.X * nx < 0) { Impact(Vector2.UnitX, MathF.Abs(Vel.X)); HitGlass(new Vector2(-nx, 0), MathF.Abs(Vel.X)); Bounce(ref Vel.X, Vel.Y, 0.8f); }
         if (ny != 0 && Vel.Y * ny < 0) { Impact(Vector2.UnitY, MathF.Abs(Vel.Y)); HitGlass(new Vector2(0, -ny), MathF.Abs(Vel.Y)); Bounce(ref Vel.Y, Vel.X, 0.8f); }
     }

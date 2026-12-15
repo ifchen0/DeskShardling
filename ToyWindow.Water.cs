@@ -64,7 +64,7 @@ internal sealed partial class ToyWindow
                 _settings.Sounds = !_settings.Sounds;
                 SaveSettings();
                 GlassSfx.Enabled = _settings.Sounds;
-                if (_settings.Sounds) GlassSfx.Knock(1000); // what it will sound like
+                if (_settings.Sounds) GlassSfx.Knock(1000, _scene.P.X); // what it will sound like
                 return true;
             case MenuWaterOpaque:
                 _settings.OpaqueWater = !_settings.OpaqueWater;

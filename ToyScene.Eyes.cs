@@ -161,7 +161,7 @@ public sealed partial class ToyScene
     /// </summary>
     private void StartDiceRoll(bool click = true)
     {
-        if (click) GlassSfx.Clack(_roamTarget is { } to ? Vector2.Distance(P, to) : 0);
+        if (click) GlassSfx.Clack(_roamTarget is { } to ? Vector2.Distance(P, to) : 0, P.X);
         _diceLanding = true;
         _falling = false;
         _dieHold = 0;

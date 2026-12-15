@@ -768,7 +768,10 @@ internal sealed partial class ToyWindow : IDisposable
     private void BuildField()
     {
         var areas = Monitors.WorkAreas().Select(FromPx).ToList();
-        if (areas.Count > 0) _scene.Field = new Playfield(areas);
+        if (areas.Count == 0) return;
+        _scene.Field = new Playfield(areas);
+        GlassSfx.SpanLeft = (float)areas.Min(a => a.Left);
+        GlassSfx.SpanRight = (float)areas.Max(a => a.Right);
     }
 
     private void ResetPosition()

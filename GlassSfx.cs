@@ -19,18 +19,40 @@ internal static class GlassSfx
     private const int MaxVoices = 8;                   // a burst of bounces past this just drops the extras
 
     /// <summary>
+    /// Left and right edge of all monitors together (scene DIPs): a sound is panned by where across them it
+    /// happens, so with monitors side by side one on the left is heard on the left. Windows can't tell where
+    /// the speakers stand, so this assumes one pair in front of the lot.
+    /// </summary>
+    public static volatile float SpanLeft, SpanRight;
+    private const double MaxPan = 0.75;                 // never all in one ear: hard panning is jarring on headphones
+    private const double MaxLag = 0.00065;              // s: how much later the far ear hears a sound all to one side
+
+    /// <summary>
+    /// Pan for a sound at <paramref name="x"/>: left and right gains (equal power, 1 each in the middle) and
+    /// how many samples the far ear lags (positive: the left one, for a sound on the right). Loudness alone sounds as if inside the
+    /// head on headphones; a real sound off to one side also reaches the far ear a little later.
+    /// </summary>
+    private static (double l, double r, int lag) Pan(float x)
+    {
+        float w = SpanRight - SpanLeft;
+        double p = w > 0 ? Math.Clamp((x - SpanLeft) / w * 2 - 1, -1, 1) * MaxPan : 0;
+        double a = (p + 1) * Math.PI / 4;
+        return (Math.Sqrt(2) * Math.Cos(a), Math.Sqrt(2) * Math.Sin(a), (int)Math.Round(p * MaxLag * Rate));
+    }
+
+    /// <summary>
     /// A bounce at <paramref name="speed"/> DIP/s. Made fresh each time (well under a millisecond): harder
     /// knocks are louder and ring a little lower and longer, soft ones just quiet (volume rises faster than
     /// speed at first, so a gentle touch is still heard), and each is detuned a little, so a run of bounces
     /// doesn't repeat one sound. Only a near-standstill nudge is skipped: it would be inaudible anyway.
     /// </summary>
-    public static void Knock(float speed)
+    public static void Knock(float speed, float x)
     {
         if (!Enabled || speed < 40) return;
         double u = Math.Clamp(speed / 3000.0, 0, 1);
         var rng = new Random(HashCode.Combine((int)speed, Environment.TickCount64));
         Play(MakeKnock(rng, volume: 0.18 * Math.Pow(u, 0.6), pitch: 1.08 - 0.14 * u + (rng.NextDouble() - 0.5) * 0.06,
-                       length: 0.1 + 0.08 * u));
+                       length: 0.1 + 0.08 * u), x);
     }
 
     /// <summary>
@@ -38,24 +60,24 @@ internal static class GlassSfx
     /// thrown (<paramref name="distance"/> DIPs, 0 rolled where it stands, up to about 600) the louder, and
     /// a touch lower and longer. Detuned a little each time, so clicking again and again doesn't repeat one sound.
     /// </summary>
-    public static void Clack(float distance)
+    public static void Clack(float distance, float x)
     {
         if (!Enabled) return;
         double u = Math.Clamp(distance / 600.0, 0, 1);
         var rng = new Random(HashCode.Combine((int)distance, Environment.TickCount64));
         Play(MakeKnock(rng, volume: 0.031 + 0.059 * u, pitch: 1.06 - 0.12 * u + (rng.NextDouble() - 0.5) * 0.06,
-                       length: 0.08 + 0.04 * u));
+                       length: 0.08 + 0.04 * u), x);
     }
 
     /// <summary>
     /// A bubble popping out: one soft tap, as a gentle bounce sounds, quiet enough to pass as the shape
     /// muttering to itself. Detuned a little each time.
     /// </summary>
-    public static void Mutter()
+    public static void Mutter(float x)
     {
         if (!Enabled) return;
         var rng = new Random(Environment.TickCount);
-        Play(MakeKnock(rng, volume: 0.035, pitch: 1.0 + (rng.NextDouble() - 0.5) * 0.08, length: 0.09));
+        Play(MakeKnock(rng, volume: 0.035, pitch: 1.0 + (rng.NextDouble() - 0.5) * 0.08, length: 0.09), x);
     }
 
     // Breaks are made fresh each time (a few milliseconds of work, only on a break), every one a little
@@ -70,7 +92,7 @@ internal static class GlassSfx
         double u = Math.Clamp((force - 140) / 1000.0, 0, 1);
         var rng = new Random(Seed(at, push));
         Play(MakeBreak(rng, pitch: 1.1 - 0.18 * u + (rng.NextDouble() - 0.5) * 0.08, volume: 0.1 + 0.08 * u,
-                       tinkles: u < 0.5 ? 1 : 2, length: 0.45 + 0.1 * u));
+                       tinkles: u < 0.5 ? 1 : 2, length: 0.45 + 0.1 * u), at.X);
     }
 
     /// <summary>
@@ -83,7 +105,7 @@ internal static class GlassSfx
         double u = Math.Clamp(speed / 2000.0, 0, 1);
         var rng = new Random(Seed(at, push));
         Play(MakeBreak(rng, pitch: 1.36 - 0.14 * u + (rng.NextDouble() - 0.5) * 0.1, volume: 0.06 + 0.05 * u,
-                       tinkles: 0, length: 0.25));
+                       tinkles: 0, length: 0.25), at.X);
     }
 
     private static int Seed(Vector2 at, Vector2 push) =>
@@ -96,14 +118,32 @@ internal static class GlassSfx
     /// no other sound has played for a while (the speakers wake up), which would stall the frame. The sound
     /// is late by as much; with other audio playing it is not. The samples and header are copied to
     /// unmanaged memory (the device reads them while playing); a timer a little past the sound's end stops,
-    /// closes and frees it all.
+    /// closes and frees it all. Mono <paramref name="mono"/> goes out as stereo, panned to <paramref name="x"/>.
     /// </summary>
-    private static void Play(short[] pcm)
+    private static void Play(short[] mono, float x)
     {
         if (Interlocked.Increment(ref _voices) > MaxVoices) { Interlocked.Decrement(ref _voices); return; }
-        Task.Run(() => Start(pcm));
+        var (l, r, lag) = Pan(x);
+        Task.Run(() => Start(Stereo(mono, l, r, lag)));
     }
 
+    /// <summary>
+    /// Interleaved stereo from <paramref name="mono"/>: each side scaled by its gain, the far side starting
+    /// |<paramref name="lag"/>| samples late (left when positive); the sound runs that much longer.
+    /// </summary>
+    private static short[] Stereo(short[] mono, double l, double r, int lag)
+    {
+        int dl = Math.Max(0, lag), dr = Math.Max(0, -lag), n = mono.Length + Math.Abs(lag);
+        var pcm = new short[n * 2];
+        for (int i = 0; i < mono.Length; i++)
+        {
+            pcm[2 * (i + dl)] = (short)Math.Clamp(Math.Round(mono[i] * l), short.MinValue, short.MaxValue);
+            pcm[2 * (i + dr) + 1] = (short)Math.Clamp(Math.Round(mono[i] * r), short.MinValue, short.MaxValue);
+        }
+        return pcm;
+    }
+
+    /// <summary>Plays 16-bit stereo <paramref name="pcm"/> (left and right interleaved).</summary>
     private static void Start(short[] pcm)
     {
         IntPtr hwo = IntPtr.Zero, data = IntPtr.Zero, hdr = IntPtr.Zero;
@@ -112,7 +152,7 @@ internal static class GlassSfx
         {
             var fmt = new WaveFormat
             {
-                Tag = 1, Channels = 1, SamplesPerSec = Rate, AvgBytesPerSec = Rate * 2, BlockAlign = 2, BitsPerSample = 16,
+                Tag = 1, Channels = 2, SamplesPerSec = Rate, AvgBytesPerSec = Rate * 4, BlockAlign = 4, BitsPerSample = 16,
             };
             if (waveOutOpen(out hwo, WaveMapper, ref fmt, IntPtr.Zero, IntPtr.Zero, CallbackNull) != 0) { hwo = IntPtr.Zero; throw new IOException(); }
             data = Marshal.AllocHGlobal(pcm.Length * 2);
@@ -127,7 +167,7 @@ internal static class GlassSfx
             return;
         }
         var (h, d, b) = (hwo, data, hdr);
-        Task.Delay(pcm.Length * 1000 / Rate + 150).ContinueWith(_ => Close(h, b, d, hdrSize));
+        Task.Delay(pcm.Length / 2 * 1000 / Rate + 150).ContinueWith(_ => Close(h, b, d, hdrSize));
     }
 
     // ---------------------------------------------------------------- keeping the speakers awake

@@ -159,7 +159,7 @@ internal sealed partial class ToyWindow
         try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor); }
         catch (SharpGenException) { return false; }
         if (!recalled) _scene.Speak();                  // a little hop as it starts talking
-        if (!recalled && !quiet) GlassSfx.Mutter();     // and a soft tap with it; Claude lines have their own chime
+        if (!recalled && !quiet) GlassSfx.Mutter(_scene.P.X);     // and a soft tap with it; Claude lines have their own chime
         _lastFaded = null;
         _bubble = q;
         _bubbleClosing = false;
