@@ -38,6 +38,11 @@ internal static class Program
             SceneTests.RunEyes(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--toss-test")
+        {
+            SceneTests.RunToss(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--husk-test")
         {
             SceneTests.RunHusks(args[1]);
@@ -995,6 +1000,14 @@ internal sealed partial class ToyWindow : IDisposable
         private IDWriteFactory? _dwrite;                // created on the first bubble
         // Husks: one still layer each, under the shape, drawn once when it first shows.
         private readonly Dictionary<int, HuskLayer> _huskLayers = new();
+        // A thrown paper plane: its own small layer, drawn each frame and moved along with it.
+        private Surface? _flyerSurface;
+        private IDCompositionVisual? _flyerVisual;
+        private Vector2 _flyerOffset;                  // its layer's top-left, client pixels
+        private Rect _flyerArea;                       // the flight it was made for, DIPs
+        private int _flyerPendingId = -1;              // a landed plane's husk, kept hidden till its layer has been composed
+        private double _flyerHandoffAt;
+        private const double FlyerHandoff = 0.05;      // seconds
 
         private sealed class HuskLayer : IDisposable
         {
@@ -1106,6 +1119,7 @@ internal sealed partial class ToyWindow : IDisposable
                 _visual.SetOffsetX(offset.X);
                 _visual.SetOffsetY(offset.Y);
             }
+            SyncFlyer(scene, t, keepGone: fresh);                           // before the husks: a plane that landed swaps layers in one commit
             SyncHusks(scene, keepGone: fresh);
             _comp.Commit().CheckError();
             _uncommitted = false;
@@ -1154,12 +1168,70 @@ internal sealed partial class ToyWindow : IDisposable
                     layer = new HuskLayer { Visual = visual, Fade = fade, Surface = s };
                     _huskLayers[h.Id] = layer;
                 }
-                if (layer.Opacity != h.Opacity)
+                float opacity = h.Id == _flyerPendingId ? 0 : h.Opacity;
+                if (layer.Opacity != opacity)
                 {
-                    layer.Fade.SetOpacity(h.Opacity);
-                    layer.Opacity = h.Opacity;
+                    layer.Fade.SetOpacity(opacity);
+                    layer.Opacity = opacity;
                 }
             }
+        }
+
+        /// <summary>
+        /// The thrown plane's layer. It covers the whole flight (known before the throw) and never moves:
+        /// a new frame and a move of a layer don't always reach the screen in the same refresh, and when
+        /// they don't the plane shows a step off. It is made when the throw is planned, so it has been
+        /// composed by the time the plane leaves. Once landed, the husk's own layer takes over after it
+        /// has been composed too (hidden till then), else the plane would blink out.
+        /// </summary>
+        private void SyncFlyer(ToyScene scene, double t, bool keepGone)
+        {
+            var area = scene.FlyerArea;
+            if (area is { } a && (_flyerSurface == null || _flyerArea != a))
+            {
+                DropFlyer();
+                _flyerOffset = new Vector2(MathF.Floor((float)a.X * _scale - 1), MathF.Floor((float)a.Y * _scale - 1));
+                int w = Math.Max(1, (int)MathF.Ceiling((float)a.Right * _scale - 1 - _flyerOffset.X));
+                int ht = Math.Max(1, (int)MathF.Ceiling((float)a.Bottom * _scale - 1 - _flyerOffset.Y));
+                _flyerSurface = CreateSurface(w, ht);
+                _comp.CreateVisual(out _flyerVisual).CheckError();
+                _flyerVisual.SetContent(_flyerSurface.Swap);
+                _flyerVisual.SetOffsetX(_flyerOffset.X);
+                _flyerVisual.SetOffsetY(_flyerOffset.Y);
+                _root.AddVisual(_flyerVisual, false, _visual);  // under the shape, over the husks
+                _flyerArea = a;
+                DrawFlyer(scene, null);
+            }
+            if (scene.FlyerHusk is { } h) { DrawFlyer(scene, h); return; }
+            if (_flyerVisual == null || area != null || keepGone) return;   // keepGone: broken, its chips not on screen yet
+            if (scene.Husks.Any(x => x.Id == scene.LandedFlyerId))
+            {
+                if (_flyerPendingId != scene.LandedFlyerId) { _flyerPendingId = scene.LandedFlyerId; _flyerHandoffAt = t + FlyerHandoff; return; }
+                if (t < _flyerHandoffAt) return;
+            }
+            _flyerPendingId = -1;
+            DropFlyer();
+        }
+
+        private void DropFlyer()
+        {
+            if (_flyerVisual != null) { _root.RemoveVisual(_flyerVisual); _flyerVisual.Dispose(); _flyerVisual = null; }
+            _flyerSurface?.Dispose();
+            _flyerSurface = null;
+        }
+
+        /// <summary>Draw <paramref name="h"/> (or nothing) on the plane's layer.</summary>
+        private void DrawFlyer(ToyScene scene, Husk? h)
+        {
+            var s = _flyerSurface!;
+            _dc.Target = s.Bitmap;
+            _dc.BeginDraw();
+            _dc.Clear(new Color4(0, 0, 0, 0));
+            _dc.Transform = Matrix3x2.CreateTranslation(-(_flyerOffset.X + 1) / _scale, -(_flyerOffset.Y + 1) / _scale);
+            if (h != null) scene.DrawHusk(_renderer, h);
+            _dc.EndDraw().CheckError();
+            _dc.Target = null;
+            s.Swap.Present(0, PresentFlags.None).CheckError();
         }
 
         /// <summary>Apply bubble moves / fades that no shape repaint has committed this frame.</summary>
@@ -1295,6 +1367,8 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _small?.Dispose();
             _wide?.Dispose();
+            _flyerVisual?.Dispose();
+            _flyerSurface?.Dispose();
             foreach (var l in _huskLayers.Values) l.Dispose();
             HideBubble();
             _dwrite?.Dispose();

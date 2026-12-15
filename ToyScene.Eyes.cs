@@ -680,6 +680,10 @@ public sealed partial class ToyScene
         }
         if (Fleeing && !Dashing && Cursor is { } fc && Vector2.Distance(fc, P) is var fd && fd > 0.5f)
             look = (fc - P) / fd * (Edge * 0.12f);              // looking back at the cursor while it backs off
+        // Tossing a plane: eyes on the way it goes, then on the plane till it is down.
+        if (_tossNext != null) look = _tossDir * (Edge * 0.12f);
+        else if (FlyerSeen is { } fs && Calm && _roamTarget == null && Vector2.Distance(fs, P) > 1)
+            look = Vector2.Normalize(fs - P) * (Edge * 0.12f);
         if (_nod > 0.02f) look = new Vector2(look.X * 0.5f, Edge * 0.12f);
         if (_working && Calm) look = new Vector2(0, Edge * 0.12f);   // watching the level rise
         if (Vector2.DistanceSquared(look, _eyeLookTarget) > GazeStep * GazeStep || look == Vector2.Zero) _eyeLookTarget = look;

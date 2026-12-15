@@ -125,14 +125,14 @@ public sealed partial class ToyScene
 
     // Idle behaviour: occasional small acts.
     // They are display-only offsets layered on top of the physics pose (P, Q).
-    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles, Morph, Blend }
+    private enum IdleAct { None, Spin, Hop, Shiver, Glint, Stretch, Recolour, Shrink, LookAround, Slosh, Jiggle, Doze, Roll, Bubbles, Morph, Blend, Toss }
 
     /// <summary>The acts picked at random when idle, weighted by the hour (Stretch also follows waking up).</summary>
     private static readonly IdleAct[] RandomActs =
     {
         IdleAct.Spin, IdleAct.Hop, IdleAct.Shiver, IdleAct.Glint, IdleAct.Recolour, IdleAct.Shrink,
         IdleAct.LookAround, IdleAct.Slosh, IdleAct.Jiggle, IdleAct.Doze, IdleAct.Roll, IdleAct.Bubbles,
-        IdleAct.Stretch, IdleAct.Morph, IdleAct.Blend,
+        IdleAct.Stretch, IdleAct.Morph, IdleAct.Blend, IdleAct.Toss,
     };
 
     // How lively the hour is: 1 mid-afternoon, 0 in the small hours, smooth in between. It only leans
@@ -584,6 +584,7 @@ public sealed partial class ToyScene
         !Calm || (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None ||
         _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged ||
+        _flyer != null ||                               // a thrown plane flies on whatever the shape does
         _chips.Count > 0;                               // a husk's chips fly on even with the shape gone
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
@@ -861,7 +862,7 @@ public sealed partial class ToyScene
     /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
     /// </summary>
     public bool FullRate =>
-        State != ToyState.Intact || Dragging || _drops.Count > 0 || _chips.Count > 0 || _roamTarget != null ||
+        State != ToyState.Intact || Dragging || _drops.Count > 0 || _chips.Count > 0 || _roamTarget != null || _flyer != null ||
         (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 && !Hidden || _bubbles.Count > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
 
@@ -1085,6 +1086,7 @@ public sealed partial class ToyScene
             _flash = 0.6; // little glow when whole again
         }
         UpdateHusks(dt);
+        UpdateFlyer(dt);
         WarmSound();
     }
 
@@ -1144,6 +1146,7 @@ public sealed partial class ToyScene
         _hopFrom += d; _hopTo += d;
         _visitHome += d; _visitCursor += d;
         _morphHome += d;
+        ShiftFlyer(d);
         _glanceAt += d;
         _settledAt = new Vector2(float.NaN);            // laid out again on the next check
         foreach (var s in _shards) { s.Pos += d3; s.FromPos += d3; }
@@ -1337,6 +1340,7 @@ public sealed partial class ToyScene
         }
 
         CheckHuskMoment(u);
+        CheckTossMoment(u);
 
         if (u >= 1)
         {
@@ -1376,6 +1380,9 @@ public sealed partial class ToyScene
         if (_act == IdleAct.Hop && MathF.Min(Edge * 1.3f * _size, headroom) < 4) _act = IdleAct.Spin;
         if (_act == IdleAct.Roll && !StartRoll()) _act = IdleAct.Spin;      // no room, or not sitting square
         if (_act == IdleAct.Bubbles && LiquidSolid() == null) _act = IdleAct.Glint;   // nothing to bubble
+        // A toss rides on a hop or a spin (set up below, then fitted for the throw in StartToss).
+        bool toss = _act == IdleAct.Toss;
+        if (toss) _act = MathF.Min(Edge * 1.3f * _size, headroom) >= 12 && _rng.Next(3) != 0 ? IdleAct.Hop : IdleAct.Spin;
         if (_act == IdleAct.Blend)
         {
             if (SampleBackdrop?.Invoke(P, BodyRadius) is { } bg) _blendTo = bg;
@@ -1489,6 +1496,7 @@ public sealed partial class ToyScene
                 _actDur = 0.8;
                 break;
         }
+        if (toss) StartToss(headroom, calm);
     }
 
     /// <summary>A hop, two hops (the second lower), or a hop with a turn in the air.</summary>
@@ -1892,6 +1900,7 @@ public sealed partial class ToyScene
     private void ClearIdleOffsets()
     {
         _act = IdleAct.None;
+        _tossNext = null;                               // a toss cut short before the fling throws nothing
         _huskAtU = float.NaN;
         FoldActSquash();
         _idleOff = Vector2.Zero;

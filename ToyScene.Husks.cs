@@ -296,6 +296,7 @@ public sealed partial class ToyScene
             if (cursor is { } p && k.Contains(p)) Crumble(k, p, cursorVel);
             else if (bumped && k.Cleared) Crumble(k, DisplayP, Vel);
         }
+        if (cursor is { } q && _flyerHusk is { } fh && fh.Contains(q)) BreakFlyer(q, cursorVel);   // caught in the air
     }
 
     /// <summary>Break a husk into chips flying on with what touched it.</summary>
@@ -329,6 +330,7 @@ public sealed partial class ToyScene
     {
         _pendingHusks.Clear();
         _trailLeft = 0;
+        CrumbleFlyer();
         foreach (var h in _husks.ToList()) Crumble(h, h.Center, Vector2.Zero, sound: false);  // the shape's own break is heard
     }
 

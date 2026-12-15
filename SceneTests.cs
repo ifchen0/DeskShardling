@@ -126,10 +126,14 @@ internal static class SceneTests
         public byte[] Shoot(ToyScene scene) => Shoot(scene, null, Scale);
 
         /// <summary>Shoot centred on <paramref name="centre"/> (world DIPs; null follows the cube) at <paramref name="scale"/> pixels per DIP.</summary>
-        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale) => Shoot(scene, centre, scale, Cell, Cell, null);
+        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale, IReadOnlyList<List<Vector2>>? lines = null) =>
+            Shoot(scene, centre, scale, Cell, Cell, null, lines);
 
-        /// <summary>As above at <paramref name="w"/> x <paramref name="h"/> pixels, with an arrow drawn at <paramref name="pointer"/> if given.</summary>
-        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale, int w, int h, Vector2? pointer)
+        /// <summary>
+        /// As above at <paramref name="w"/> x <paramref name="h"/> pixels, with an arrow drawn at <paramref name="pointer"/>
+        /// and lines along <paramref name="lines"/> (monitor edges, a route) if given.
+        /// </summary>
+        public byte[] Shoot(ToyScene scene, Vector2? centre, float scale, int w, int h, Vector2? pointer, IReadOnlyList<List<Vector2>>? lines = null)
         {
             using var bmp = _wic.CreateBitmap((uint)w, (uint)h, PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
             using var rt = _d2d.CreateWicBitmapRenderTarget(bmp, new RenderTargetProperties(
@@ -141,6 +145,9 @@ internal static class SceneTests
                 var c = centre ?? scene.ShownCentre;
                 rt.Transform = Matrix3x2.CreateTranslation(-c) * Matrix3x2.CreateScale(scale) *
                                Matrix3x2.CreateTranslation(w / 2f, h / 2f);
+                foreach (var line in lines ?? [])
+                    for (int i = 1; i < line.Count; i++)
+                        renderer.Line(new Vector3(line[i - 1], 0), new Vector3(line[i], 0), new Rgb(255, 200, 80), 0.6f, 1.5f / scale);
                 // Their own layers, under the shape; the app fades a new one in on its composition layer.
                 foreach (var k in scene.Husks)
                 {
@@ -155,6 +162,7 @@ internal static class SceneTests
                     scene.DrawHusk(renderer, k);
                     rt.PopLayer();
                 }
+                if (scene.FlyerHusk is { } flyer) scene.DrawHusk(renderer, flyer);   // a thrown plane, on its own layer in the app
                 scene.Draw(renderer);
                 if (pointer is Vector2 at)
                 {
@@ -400,6 +408,100 @@ internal static class SceneTests
             WriteSheet(Path.Combine(dir, $"bounce_{name}.png"), rows.ToArray());
         }
         File.WriteAllLines(Path.Combine(dir, "bounce.csv"), lines);
+    }
+
+    // ---------------------------------------------------------------- toss test
+
+    /// <summary>
+    /// A row per seed: the cube tossing a paper plane, shot from a fixed spot until the plane rests as a
+    /// husk, then the cursor sweeping over it. Prints each flight's time and where it came down.
+    /// Run with <c>--toss-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunToss(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var rows = new List<List<byte[]>>();
+        using var cam = new Camera();
+        // Two monitors, the second lower down: flights may cross, never through the gap.
+        var mons = new[] { new Rect(0, 0, 1200, 800), new Rect(1200, 300, 1200, 800) };
+        var field = new Playfield(mons);
+        foreach (int seed in new[] { 3, 11, 29, 41, 53, 67 })
+        {
+            var home = new Vector2(900, 450);
+            ToyScene Toss()
+            {
+                var s = NewScene(stir: false);
+                s.Field = field; s.P = home; s.OpaqueWater = false; s.HideEyes = false;
+                for (double t = 0; t < 3; t += Dt) s.Step(Dt);
+                s.Reseed(seed);
+                s.TestAct("Toss");
+                return s;
+            }
+            var scene = Toss();
+            // Probe run: how long until it rests, where, and the sharpest turn on its way (over 0.1 s).
+            var probe = Toss();
+            double end = 0;
+            bool thrown = false;
+            var track = new List<Vector2>();
+            float way = 0, top = 0, turn = 0;
+            var seenTrack = new List<Vector2>();
+            (double w, double h) areaSize = default;
+            float outside = float.MinValue, shift = 0;
+            int peaks = 0;
+            var heights = new List<float>();
+            int tries = ToyScene.TossTries;
+            var jitter = Environment.GetEnvironmentVariable("DS_TOSS_JITTER") != null ? new Random(seed) : null;   // uneven frames, as on screen
+            while (end < 30 && (!thrown || probe.FlyerHusk != null))
+            {
+                double sdt = jitter != null ? jitter.NextDouble() * (1 / 30.0 - 1 / 144.0) + 1 / 144.0 : Dt; probe.Step(sdt); end += sdt;
+                thrown |= probe.FlyerHusk != null;
+                if (probe.FlyerHusk != null) turn = MathF.Max(turn, probe.FlyerTurn);
+                if (probe.FlyerSeenAt is { } fq) seenTrack.Add(fq);
+                shift = MathF.Max(shift, probe.FlyerShift);
+                if (probe.FlyerHusk is { } fb && probe.FlyerArea is { } ar)
+                {
+                    areaSize = (ar.Width, ar.Height);
+                    var bb = fb.Bounds;
+                    outside = MathF.Max(outside, (float)Math.Max(Math.Max(ar.X - bb.X, bb.Right - ar.Right), Math.Max(ar.Y - bb.Y, bb.Bottom - ar.Bottom)));
+                }
+                if (probe.FlyerGround is not { } g) continue;
+                if (track.Count > 0) way += Vector2.Distance(track[^1], g);
+                track.Add(g);
+                heights.Add(probe.FlyerHeight);
+                top = MathF.Max(top, probe.FlyerHeight);
+                if (heights.Count >= 3 && heights[^2] > heights[^3] && heights[^2] >= heights[^1] && heights[^2] > 5) peaks++;
+            }
+            var rest = probe.Husks.Count > 0 ? probe.Husks[^1].Center : home;
+            // On-screen speed per step (DIPs/s) and its sharpest change between steps.
+            var sp = seenTrack.Zip(seenTrack.Skip(1), (a, b) => (b - a) / (float)Dt).ToList();
+            float jerk = sp.Zip(sp.Skip(1), (a, b) => (b - a).Length()).DefaultIfEmpty().Max();
+            var speeds = sp.Select(v => v.Length()).ToList();
+            Console.WriteLine(FormattableString.Invariant($"  layer {areaSize.w:0}x{areaSize.h:0} DIPs, drawn past its edge by {outside:0} DIPs (<= 0: inside), start off plan by {shift:0} DIPs"));
+            Console.WriteLine(FormattableString.Invariant($"  screen speed min {speeds.Take(speeds.Count * 3 / 4).DefaultIfEmpty().Min():0} max {speeds.DefaultIfEmpty().Max():0}, biggest step change {jerk:0} DIPs/s"));
+            var slowAt = speeds.Select((v, i) => (v, i)).Where(x => x.i < speeds.Count * 3 / 4 && x.v < 25).Select(x => x.i).ToList();
+            if (slowAt.Count > 0) Console.WriteLine($"  slow (<25 DIPs/s on screen) steps: {slowAt.Count}, first at {slowAt[0] * Dt:0.00} s");
+            Console.WriteLine(FormattableString.Invariant(
+                $"seed {seed}: tries {tries}, thrown={thrown}, rests after {end:0.0} s at ({rest.X:0},{rest.Y:0}), flew {way:0} DIPs, top {top:0} DIPs up, {peaks} swoop(s), quickest turn {turn * 180 / MathF.PI:0} deg/step"));
+            var mid = new Vector2(1200, 550);
+            float scale = 0.9f * Cell / 2400;
+            var outlines = mons.Select(m => new List<Vector2>
+            {
+                new((float)m.Left, (float)m.Top), new((float)m.Right, (float)m.Top),
+                new((float)m.Right, (float)m.Bottom), new((float)m.Left, (float)m.Bottom), new((float)m.Left, (float)m.Top),
+            }).ToList();
+            var trail = new List<Vector2>();
+            var frames = new List<byte[]>();
+            double time = 0;
+            for (int i = 0; i < Columns - 1; i++)
+            {
+                double at = (end + 0.3) * i / (Columns - 2);
+                for (; time < at - 1e-9; time += Dt) { scene.Step(Dt); if (scene.FlyerHusk is { } fh) trail.Add(fh.Center); }
+                frames.Add(cam.Shoot(scene, mid, scale, outlines.Append(trail.ToList()).ToList()));
+            }
+            frames.Add(cam.Shoot(scene, rest, 3f));     // the plane up close
+            rows.Add(frames);
+        }
+        WriteSheet(Path.Combine(dir, "toss.png"), rows.ToArray());
     }
 
     // ---------------------------------------------------------------- husk test
