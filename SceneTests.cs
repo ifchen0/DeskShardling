@@ -428,6 +428,8 @@ internal static class SceneTests
             s.StayOnScreen = Environment.GetEnvironmentVariable("DS_TOSS_STAY") != null;
             for (double t = 0; t < 3; t += Dt) s.Step(Dt);
             s.Reseed(seed);
+            // DS_VISIT_EDGE: the oldest lies at a screen's edge, too near to stand on: it should be passed over.
+            if (Environment.GetEnvironmentVariable("DS_VISIT_EDGE") != null) s.TestPlaceHusk(new Vector2(4, 400));
             foreach (var at in new Vector2[] { new(1500, 500), new(400, 600), new(300, 250), new(700, 700), new(1600, 800),
                                                new(1000, 200), new(1300, 650), new(520, 380) })
                 s.TestPlaceHusk(at);
@@ -450,7 +452,9 @@ internal static class SceneTests
         var rows = new List<List<byte[]>>();
         using var cam = new Camera();
         // Two monitors, the second lower down: flights may cross, never through the gap.
-        var mons = new[] { new Rect(0, 0, 1200, 800), new Rect(1200, 300, 1200, 800) };
+        var mons = Environment.GetEnvironmentVariable("DS_TOSS_SMALL") != null
+            ? new[] { new Rect(400, 100, 900, 600) }                   // one small screen: many trial flights fail
+            : new[] { new Rect(0, 0, 1200, 800), new Rect(1200, 300, 1200, 800) };
         var field = new Playfield(mons);
         // Where the cursor is for each throw (null: none on screen), aimed at, across the monitors too.
         var cursors = new Vector2?[] { new(500, 300), new(1500, 650), new(300, 650), new(1100, 150), new(1900, 900), null };
@@ -460,6 +464,7 @@ internal static class SceneTests
             int seed = seeds[si];
             var cursorAt = cursors[si];
             var home = new Vector2(900, 450);
+            double planMs = 0;
             ToyScene Toss()
             {
                 var s = NewScene(stir: false);
@@ -476,7 +481,9 @@ internal static class SceneTests
                 // DS_TOSS_AT=x,y;x,y: husks at those spots as well (in the way of a throw, say).
                 foreach (var spot in (Environment.GetEnvironmentVariable("DS_TOSS_AT") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
                     if (spot.Split(',') is [var sx, var sy]) s.TestPlaceHusk(new Vector2(float.Parse(sx), float.Parse(sy)));
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 s.TestAct("Toss");
+                planMs = sw.Elapsed.TotalMilliseconds;
                 return s;
             }
             var scene = Toss();
@@ -492,6 +499,8 @@ internal static class SceneTests
             int peaks = 0;
             var heights = new List<float>();
             int tries = ToyScene.TossTries;
+            double flightMs = 0, flightMax = 0;
+            int flightSteps = 0;
             bool aimed = ToyScene.TossAimed;
             int husksBefore = probe.Husks.Count;
             ToyScene.TossTouchLog.Clear();
@@ -499,7 +508,10 @@ internal static class SceneTests
             var jitter = Environment.GetEnvironmentVariable("DS_TOSS_JITTER") != null ? new Random(seed) : null;   // uneven frames, as on screen
             while (end < 30 && (!thrown || probe.FlyerHusk != null))
             {
-                double sdt = jitter != null ? jitter.NextDouble() * (1 / 30.0 - 1 / 144.0) + 1 / 144.0 : Dt; probe.Step(sdt); end += sdt;
+                double sdt = jitter != null ? jitter.NextDouble() * (1 / 30.0 - 1 / 144.0) + 1 / 144.0 : Dt;
+                var stepWatch = System.Diagnostics.Stopwatch.StartNew();
+                probe.Step(sdt); end += sdt;
+                if (probe.FlyerHusk != null) { flightMs += stepWatch.Elapsed.TotalMilliseconds; flightSteps++; flightMax = Math.Max(flightMax, stepWatch.Elapsed.TotalMilliseconds); }
                 thrown |= probe.FlyerHusk != null;
                 if (probe.FlyerHusk != null) turn = MathF.Max(turn, probe.FlyerTurn);
                 if (probe.FlyerSeenAt is { } fq) seenTrack.Add(fq);
@@ -527,6 +539,7 @@ internal static class SceneTests
             var slowAt = speeds.Select((v, i) => (v, i)).Where(x => x.i < speeds.Count * 3 / 4 && x.v < 25).Select(x => x.i).ToList();
             if (slowAt.Count > 0) Console.WriteLine($"  slow (<25 DIPs/s on screen) steps: {slowAt.Count}, first at {slowAt[0] * Dt:0.00} s");
             if (ToyScene.TossTouchLog.Count > 0) Console.WriteLine("  floor touches: " + string.Join(" ", ToyScene.TossTouchLog.Where((_, i) => i % 10 == 0).Select(t => FormattableString.Invariant($"({t.X:0},{t.Y:0})"))));
+            Console.WriteLine(FormattableString.Invariant($"  plan {planMs:0.0} ms (tries {tries}); flight step avg {flightMs / Math.Max(1, flightSteps):0.000} ms, max {flightMax:0.00} ms over {flightSteps} steps"));
             string aimNote = (husksBefore > 0 ? $" husks {husksBefore} -> {probe.Husks.Count}" : "") + (aimed ? FormattableString.Invariant($" aimed, rests {Vector2.Distance(rest, cursorAt!.Value):0} DIPs from the cursor") : "");
             Console.WriteLine(FormattableString.Invariant(
                 $"seed {seed}: tries {tries}{aimNote}, thrown={thrown}, rests after {end:0.0} s at ({rest.X:0},{rest.Y:0}), flew {way:0} DIPs, top {top:0} DIPs up, {peaks} swoop(s), quickest turn {turn * 180 / MathF.PI:0} deg/step"));

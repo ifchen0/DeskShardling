@@ -291,13 +291,16 @@ public sealed partial class ToyScene
             var k = _husks[i];
             if (!k.Revealed) continue;
             // The toy only breaks it by coming back: not while still stepping out of it.
-            bool bumped = State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < 0.75f * BodyRadius + 0.6f * k.Radius;
+            bool bumped = State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < HuskBumpReach(k);
             if (!bumped) k.Cleared = true;
             if (cursor is { } p && k.Contains(p)) Crumble(k, p, cursorVel);
             else if (bumped && k.Cleared) Crumble(k, DisplayP, Vel);
         }
         if (cursor is { } q && _flyerHusk is { } fh && fh.Contains(q)) BreakFlyer(q, cursorVel);   // caught in the air
     }
+
+    /// <summary>How near the toy's centre must come to a husk's to bump it.</summary>
+    private float HuskBumpReach(Husk h) => 0.75f * BodyRadius + 0.6f * h.Radius;
 
     /// <summary>Break a husk into chips flying on with what touched it.</summary>
     private void Crumble(Husk h, Vector2 at, Vector2 push, bool sound = true)
@@ -342,7 +345,6 @@ public sealed partial class ToyScene
         _husksChanged = true;
     }
 
-    /// <summary>For the husk test: start an act that surely leaves a husk halfway through.</summary>
     /// <summary>Test: lay a husk of the cube as it stands now, centred on <paramref name="at"/>.</summary>
     internal void TestPlaceHusk(Vector2 at)
     {
@@ -355,6 +357,7 @@ public sealed partial class ToyScene
         _husksChanged = true;
     }
 
+    /// <summary>For the husk test: start an act that surely leaves a husk halfway through.</summary>
     internal void TestHuskAct(string name)
     {
         StartAct(Enum.Parse<IdleAct>(name));

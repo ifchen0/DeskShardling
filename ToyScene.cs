@@ -2076,12 +2076,12 @@ public sealed partial class ToyScene
         {
             // Many husks about: wander over to an old one and bump it to bits, tidying up after itself
             // (the oldest it can reach that lies on a plain spot, not right beside it). Kept to its screen,
-            // those thrown onto another stay there.
+            // those thrown onto another stay there; one too near an edge to stand on is left alone too.
             foreach (var h in _husks.Where(h => h.Revealed && h.Cleared && Vector2.Distance(h.Center, P) > 2 * BodyRadius &&
                                                 Vector2.DistanceSquared(Field.Confine(h.Center, 0).p, h.Center) < 0.01f))
             {
                 var c = Field.Confine(h.Center, m).p;
-                if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+                if (Vector2.Distance(c, h.Center) >= HuskBumpReach(h) || Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
                 System.Diagnostics.Debug.WriteLine("roam: off to break an old husk");
                 _trailLeft = 0;                         // no trail of new husks on the way to tidy up
                 _wanderAt = double.PositiveInfinity;

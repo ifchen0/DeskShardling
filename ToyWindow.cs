@@ -1208,18 +1208,24 @@ internal sealed partial class ToyWindow : IDisposable
                 DrawFlyer(scene, null);
             }
             if (scene.FlyerHusk is { } h) { DrawFlyer(scene, h); return; }
-            if (_flyerVisual == null || area != null || keepGone) return;   // keepGone: broken, its chips not on screen yet
+            if (_flyerVisual == null || area != null) return;
             if (scene.Husks.Any(x => x.Id == scene.LandedFlyerId))
             {
+                // Hide the husk's own layer from the frame it is made (it is made after this, in SyncHusks).
                 if (_flyerPendingId != scene.LandedFlyerId) { _flyerPendingId = scene.LandedFlyerId; _flyerHandoffAt = t + FlyerHandoff; return; }
                 if (t < _flyerHandoffAt) return;
             }
-            _flyerPendingId = -1;
+            if (keepGone) return;                       // broken: its chips not on screen yet
             DropFlyer();
         }
 
+        /// <summary>
+        /// Drop the plane's layer, and with it any hold on a landed husk's own layer, which shows in the
+        /// same commit (were the scene to go still before the handoff, a new throw ends it here).
+        /// </summary>
         private void DropFlyer()
         {
+            _flyerPendingId = -1;
             if (_flyerVisual != null) { _root.RemoveVisual(_flyerVisual); _flyerVisual.Dispose(); _flyerVisual = null; }
             _flyerSurface?.Dispose();
             _flyerSurface = null;
