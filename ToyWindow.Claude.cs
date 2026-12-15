@@ -225,8 +225,10 @@ internal sealed partial class ToyWindow
                 if (announce && !ClaudeOnScreen(project, t))
                 {
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
-                          project, t, stickyFor: StickyKey(project), jump: Target(e, session, project));
-                    if (running == 0) ChimeFor(t);      // with work still running it isn't the user's turn yet: the last Stop chimes
+                          project, t, stickyFor: running == 0 ? StickyKey(project) : null, jump: Target(e, session, project));
+                    // With work still running it isn't the user's turn yet: a passing line, no chime; the last Stop
+                    // brings the sticky "your turn" with its chime.
+                    if (running == 0) ChimeFor(t);
                 }
                 break;
             }
