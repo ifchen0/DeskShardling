@@ -226,7 +226,7 @@ internal sealed partial class ToyWindow
                 {
                     Queue(running > 0 ? $"Finished; {running} background agent{(running > 1 ? "s" : "")} still at work." : "Finished. Your turn.",
                           project, t, stickyFor: StickyKey(project), jump: Target(e, session, project));
-                    ChimeFor(t);
+                    if (running == 0) ChimeFor(t);      // with work still running it isn't the user's turn yet: the last Stop chimes
                 }
                 break;
             }
