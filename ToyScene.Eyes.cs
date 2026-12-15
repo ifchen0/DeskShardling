@@ -131,6 +131,7 @@ public sealed partial class ToyScene
     private const float BoredMove = LookRange * 0.5f;   // DIPs the cursor must travel to win it back
     private const float TurnLimit = 4 * MathF.PI;       // rad turned following it before it gets bored
     private const float StareLimit = 60f;               // seconds following it before it gets bored anyway
+    private const float BoredomWatched = 1f / 30;       // per second of following the cursor: a 10 s pass-by eases it like a click
     private Vector2 _stillAt;                           // where the cursor last counted as moving
     private float _still;                               // seconds the cursor has stayed put
     private float _stare;                               // seconds spent following it this time
@@ -379,7 +380,11 @@ public sealed partial class ToyScene
             if (Vector2.Distance(c, _boredAt) > BoredMove) { _bored = false; _stare = _turned = 0; }
             return;
         }
-        if (_still < StillAfter) _stare += dt;
+        if (_still < StillAfter)
+        {
+            _stare += dt;
+            _boredom = MathF.Max(0, _boredom - BoredomWatched * dt);   // a cursor worth watching is company too
+        }
         if (_turned >= TurnLimit || _stare >= StareLimit)
         {
             _bored = true; _boredAt = c;
