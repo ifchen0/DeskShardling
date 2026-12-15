@@ -35,6 +35,14 @@ public sealed partial class ToyScene
     private const float TossSlide = 6f;                 // per second, the slide on the desk dying out
     private const float TossDropMin = 30f, TossDropMax = 90f;    // DIPs at size 1: its floor below the cube's
     private const float TossTurnRate = 14f;             // per second: the drawn body follows its way this fast
+    private const float TossNearMin = 40f, TossNearMax = 150f;   // DIPs from the cursor an aimed throw comes to rest
+    private const int TossAimTries = 60, TossTries_ = 90;          // aimed tries first, then any way at all
+
+    // Glass junk instead: a small copy of a Morph shape, lobbed, tumbling, bouncing a few times and sliding to a stop.
+    private const float JunkScale = 0.55f;              // against the Morph shape at full size
+    private const float JunkBounce = 0.45f;             // of its speed into the floor it keeps, up again
+    private const float JunkScuff = 0.75f;              // of its speed along the floor it keeps at a bounce
+    private const float JunkSettle = 70f;               // DIPs/s into the floor below which it stays down
 
     private sealed class Flyer
     {
@@ -47,10 +55,16 @@ public sealed partial class ToyScene
         public float Pending;                           // seconds not yet stepped (it steps in fixed steps)
         public double Age;
         public bool Landed;
+        public bool Junk;                               // glass junk, not a plane: no lift, it tumbles and bounces
+        public Quaternion Rot = Quaternion.Identity;    // junk: its turn (desk frame)
+        public Vector3 Spin;                            // junk: its tumbling, axis times rad/s (desk frame)
+        public PlaneFace[]? Faces;                      // junk: its shape, about its centre, DIPs at size 1
+        public int Seed, Bounces;
+        public float Knocked;                           // the hardest bounce since last asked (DIPs/s into the floor)
 
         public Flyer Clone() => new()
         {
-            X = X, V = V, Up = Up, Drop = Drop, Area = Area, Lift0 = Lift0, Roll0 = Roll0, Wobble = Wobble, WobbleRate = WobbleRate, WobblePhase = WobblePhase,
+            X = X, V = V, Up = Up, Drop = Drop, Area = Area, Junk = Junk, Rot = Rot, Spin = Spin, Faces = Faces, Seed = Seed, Lift0 = Lift0, Roll0 = Roll0, Wobble = Wobble, WobbleRate = WobbleRate, WobblePhase = WobblePhase,
         };
     }
 
@@ -73,7 +87,7 @@ public sealed partial class ToyScene
     public static float FlyerViewRadius => PlaneFaces().Max(f => MathF.Max(f.A.Length(), MathF.Max(f.B.Length(), f.C.Length()))) *
                                            TossScale * MaxSize + 8;
 
-    private readonly record struct PlaneFace(Vector3 A, Vector3 B, Vector3 C, Vector3 Out);
+    private readonly record struct PlaneFace(Vector3 A, Vector3 B, Vector3 C, Vector3 Out, bool BC = true);   // BC: draw that side
 
     /// <summary>
     /// A classic dart, nose along +X, +Y down, about its centre, in DIPs at size 1: each wing a long
@@ -94,6 +108,19 @@ public sealed partial class ToyScene
         return faces.Select(f => new PlaneFace(f.A - c, f.B - c, f.C - c, f.Out)).ToArray();
     }
 
+    /// <summary>
+    /// A piece of glass junk: one of the shapes the cube's own pieces make in a Morph act (see
+    /// <see cref="MorphShapes"/>), small, about its centre, DIPs at size 1. Drawn like the cube's pieces:
+    /// the two legs of each triangle as lines, not the long side. Null if none could be grown.
+    /// </summary>
+    private PlaneFace[]? JunkFaces()
+    {
+        if (MorphShapes.Generate(_rng) is not { } tris) return null;
+        var c = tris.Aggregate(Vector3.Zero, (a, t) => a + t.Centroid) / tris.Count;
+        return tris.Select(t => new PlaneFace((t.A - c) * JunkScale, (t.B - c) * JunkScale, (t.C - c) * JunkScale,
+                                              t.Centroid - c, BC: false)).ToArray();
+    }
+
     // The desk frame and the screen: the view's tilt takes desk depth z to screen y (and height up the screen).
     private static readonly Quaternion DeskTilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, RestPitch);
     private static readonly float DepthToScreen = -MathF.Sin(RestPitch);
@@ -107,6 +134,18 @@ public sealed partial class ToyScene
     {
         if (_flyer != null || !HuskRoom || Field == null || State != ToyState.Intact) return false;
         var field = Field;                              // every monitor (just this one with StayOnScreen)
+        int kind = TossKind;
+#if DEBUG
+        // Debug aid: DS_TOSS_KIND=plane|junk throws only that.
+        if (kind == 0) kind = Environment.GetEnvironmentVariable("DS_TOSS_KIND") switch { "plane" => 1, "junk" => 2, _ => 0 };
+#endif
+        // Junk is thrown toward the cursor, to be seen (and heard: it lands with taps), coming to rest
+        // near it but not on it, and never flying through it. With no cursor on a screen it goes any way.
+        // A plane goes its own way: it is there to be watched, its curving flight can't aim well anyway.
+        var aim = Cursor is { } cur && Vector2.DistanceSquared(field.Confine(cur, 0).p, cur) < 0.01f &&
+                  Vector2.Distance(cur, P) > TossClear * BodyRadius + TossNearMin ? cur : (Vector2?)null;
+        float aimHeading = aim is { } a ? MathF.Atan2((a.Y - P.Y) / DepthToScreen, a.X - P.X) : 0;
+        if (kind == 0 ? _rng.Next(2) == 0 : kind == 2) return PlanJunk(lift, field, aim, aimHeading);
         float reach = FlyerViewRadius * _size / MaxSize;
         for (int i = 0; i < 60; i++)
         {
@@ -130,27 +169,8 @@ public sealed partial class ToyScene
                 Drop = Rand(TossDropMin, TossDropMax) * _size,
             };
             f.Up = Vector3.Normalize(-Vector3.UnitY - Vector3.Dot(-Vector3.UnitY, dir) * dir);
-            // Fly it through first: on screen all the way, landing clear.
-            var sim = f.Clone();
-            bool fits = true;
-            var lo = SeenOf(sim.X);
-            var hi = lo;
-            for (int k = 0; k < 60 * 20 && fits; k++)
-            {
-                if (StepFlyerOnce(sim)) break;
-                var seen = SeenOf(sim.X);
-                lo = Vector2.Min(lo, seen);
-                hi = Vector2.Max(hi, seen);
-                fits = Vector2.DistanceSquared(field.Confine(seen, reach).p, seen) < 0.01f;   // all of it on a screen, not in a gap
-            }
-            var rest = SeenOf(sim.X);
-            if (!fits || !sim.Landed || Vector2.Distance(rest, P) < TossClear * BodyRadius) continue;
-            if (_husks.Any(h => Vector2.Distance(h.Center, rest) < h.Radius + reach)) continue;
-            TossTries = i + 1;
-            LandedFlyerId = -1;
-            float pad = reach + 20;                     // and a little for where the act has it when it lets go
-            f.Area = new Rect(lo.X - pad, lo.Y - pad, hi.X - lo.X + 2 * pad, hi.Y - lo.Y + 2 * pad);
-            _tossNext = f;
+            float boost = 1;
+            if (!TryThrow(f, reach, field, i, null, ref boost)) continue;
             var flat = new Vector2(dir.X, dir.Z * DepthToScreen);
             _tossDir = flat.LengthSquared() > 1e-6f ? Vector2.Normalize(flat) : Vector2.UnitX;
             return true;
@@ -159,7 +179,84 @@ public sealed partial class ToyScene
         return false;
     }
 
+    /// <summary>Plan a piece of glass junk, lobbed: a steeper throw, tumbling, on the same kind of lower floor.</summary>
+    private bool PlanJunk(float lift, Playfield field, Vector2? aim, float aimHeading)
+    {
+        if (JunkFaces() is not { } faces) return false;
+        float reach = faces.Max(fc => MathF.Max(fc.A.Length(), MathF.Max(fc.B.Length(), fc.C.Length()))) * _size + 8;
+        float boost = 1;
+        for (int i = 0; i < TossTries_; i++)
+        {
+            bool aimed = aim != null && i < TossAimTries;
+            float heading = aimed ? aimHeading + Rand(-0.25f, 0.25f) : Rand(0, MathF.Tau), pitch = Rand(0.3f, 0.9f);
+            float speed = Rand(170, 300) * (aimed ? boost : 1);
+            var dir = new Vector3(MathF.Cos(heading) * MathF.Cos(pitch), -MathF.Sin(pitch), MathF.Sin(heading) * MathF.Cos(pitch));
+            var axis = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) + new Vector3(0.01f, 0, 0));
+            var f = new Flyer
+            {
+                X = DeskOf(P, Edge * 0.6f * _size + lift),
+                V = dir * speed,
+                Junk = true,
+                Faces = faces,
+                Rot = Quaternion.CreateFromAxisAngle(axis, Rand(0, MathF.Tau)),
+                Spin = Vector3.Normalize(new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) + new Vector3(0, 0, 0.01f)) * Rand(5, 12),
+                Seed = _rng.Next(),
+                Drop = Rand(TossDropMin, TossDropMax) * _size,
+            };
+            if (!TryThrow(f, reach, field, i, aimed ? aim : null, ref boost)) continue;
+            var flat = new Vector2(dir.X, dir.Z * DepthToScreen);
+            _tossDir = flat.LengthSquared() > 1e-6f ? Vector2.Normalize(flat) : Vector2.UnitX;
+            return true;
+        }
+        TossTries = -1;
+        return false;
+    }
+
+    /// <summary>
+    /// Fly a throw through first: on screen all the way (across monitors, never through a gap), landing
+    /// clear of the cube and the husks. If it does, it is the next throw, with the area it will show in.
+    /// Aimed at <paramref name="near"/>: it must also come to rest near it without passing through it;
+    /// <paramref name="boost"/> learns from a throw that falls short or flies past.
+    /// </summary>
+    private bool TryThrow(Flyer f, float reach, Playfield field, int tried, Vector2? near, ref float boost)
+    {
+        {
+            var sim = f.Clone();
+            bool fits = true;
+            var lo = SeenOf(sim.X);
+            var hi = lo;
+            for (int k = 0; k < 20 / FlyerStep && fits; k++)
+            {
+                if (StepFlyerOnce(sim)) break;
+                var seen = SeenOf(sim.X);
+                lo = Vector2.Min(lo, seen);
+                hi = Vector2.Max(hi, seen);
+                fits = Vector2.DistanceSquared(field.Confine(seen, reach).p, seen) < 0.01f;   // all of it on a screen, not in a gap
+                if (near is { } c && Vector2.Distance(seen, c) < reach) fits = false;         // not through the cursor
+            }
+            var rest = SeenOf(sim.X);
+            if (near is { } n && sim.Landed)
+            {
+                float want = Vector2.Distance(n, P), got = Vector2.Distance(rest, P);
+                if (got > 1) boost = Math.Clamp(boost * Math.Clamp(MathF.Sqrt(want / got), 0.75f, 1.35f), 0.5f, 2.5f);
+                float d = Vector2.Distance(rest, n);
+                if (d < TossNearMin || d > TossNearMax) return false;
+            }
+            if (!fits || !sim.Landed || Vector2.Distance(rest, P) < TossClear * BodyRadius) return false;
+            if (_husks.Any(h => Vector2.Distance(h.Center, rest) < h.Radius + reach)) return false;
+            TossTries = tried + 1;
+            TossAimed = near != null;
+            LandedFlyerId = -1;
+            float pad = reach + 20;                     // and a little for where the act has it when it lets go
+            f.Area = new Rect(lo.X - pad, lo.Y - pad, hi.X - lo.X + 2 * pad, hi.Y - lo.Y + 2 * pad);
+            _tossNext = f;
+            return true;
+        }
+    }
+
     internal static int TossTries;                      // test: throws tried before one fitted (-1: none did)
+    internal static bool TossAimed;                     // test: the last throw planned was aimed at the cursor
+    internal static int TossKind;                       // test: 0 either, 1 plane, 2 glass junk
 
     /// <summary>
     /// Fit the hop or spin just set up (see <see cref="StartAct"/>) for throwing: a plain hop lets go at
@@ -221,6 +318,7 @@ public sealed partial class ToyScene
     {
         const float dt = FlyerStep;
         f.Age += dt;
+        if (f.Junk) return StepJunk(f);
         var up = -Vector3.UnitY;
         if (!f.Landed)
         {
@@ -259,11 +357,46 @@ public sealed partial class ToyScene
         return f.V.Length() < 4 && Vector3.Dot(f.Up, up) > 0.999f;
     }
 
+    /// <summary>One fixed step of glass junk: falling and tumbling, bouncing off the floor, then sliding to a stop.</summary>
+    private static bool StepJunk(Flyer f)
+    {
+        const float dt = FlyerStep;
+        if (!f.Landed) f.V.Y += TossGravity * dt;
+        else
+        {
+            f.V *= MathF.Exp(-TossSlide * dt);
+            f.Spin *= MathF.Exp(-TossSlide * 1.5f * dt);
+        }
+        f.X += f.V * dt;
+        float turn = f.Spin.Length();
+        if (turn > 1e-4f) f.Rot = Quaternion.Normalize(Quaternion.Concatenate(f.Rot, Quaternion.CreateFromAxisAngle(f.Spin / turn, turn * dt)));
+        if (!f.Landed && f.X.Y >= f.Drop && f.V.Y > 0)
+        {
+            f.X.Y = f.Drop;
+            float into = f.V.Y;
+            f.Knocked = MathF.Max(f.Knocked, into);
+            if (into > JunkSettle)
+            {
+                // Up again, slower along the floor, its tumble knocked about a bit.
+                var rng = new Random(f.Seed + ++f.Bounces);
+                f.V = new Vector3(f.V.X * JunkScuff, -into * JunkBounce, f.V.Z * JunkScuff);
+                f.Spin = f.Spin * 0.6f + new Vector3((float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f) * 8;
+            }
+            else
+            {
+                f.V = new Vector3(f.V.X, 0, f.V.Z);
+                f.Landed = true;
+            }
+        }
+        return f.Landed && f.V.Length() < 4 && f.Spin.Length() < 0.3f;
+    }
+
     /// <summary>Once per step, after the husks: fly the plane on; at rest it becomes a husk.</summary>
     private void UpdateFlyer(float dt)
     {
         if (_flyer == null) { _flyerHusk = null; return; }
         bool rest = StepFlyer(_flyer, dt);
+        if (_flyer.Knocked > 0) { GlassSfx.Knock(_flyer.Knocked * 2); _flyer.Knocked = 0; }   // a small piece: a light tap
         _flyerHusk = FlyerAsHusk(_flyer, dt);
         if (!rest) return;
         var h = _flyerHusk;
@@ -289,7 +422,7 @@ public sealed partial class ToyScene
     private Husk FlyerAsHusk(Flyer f, float dt)
     {
         float grow = 0.3f + 0.7f * Smooth(0, (float)TossGrow, (float)f.Age);
-        float scale = TossScale * _size * grow;
+        float scale = (f.Junk ? _size : TossScale * _size) * grow;
         if (f.V.LengthSquared() > 1) _flyerNose = Vector3.Normalize(f.V);
         var fwd = _flyerNose;
         var up = Vector3.Normalize(f.Up - Vector3.Dot(f.Up, fwd) * fwd);
@@ -306,11 +439,11 @@ public sealed partial class ToyScene
         else _flyerBody = Quaternion.Normalize(Quaternion.Slerp(_flyerBody, body, 1 - MathF.Exp(-TossTurnRate * dt)));
         FlyerTurn = 2 * MathF.Acos(MathF.Min(1, MathF.Abs(Quaternion.Dot(_flyerBody, _flyerBodyLast))));
         _flyerBodyLast = _flyerBody;
-        var q = Quaternion.Concatenate(_flyerBody, DeskTilt);
+        var q = Quaternion.Concatenate(f.Junk ? f.Rot : _flyerBody, DeskTilt);
         var centre = Vector3.Transform(f.X + f.Shift0 * (1 - Smooth(0, FlyerShiftFade, (float)f.Age)), DeskTilt);
         var tint = Tints[_hueIndex];
         var tris = new List<(Husk.Tri t, float z)>();
-        foreach (var face in PlaneFaces())
+        foreach (var face in f.Faces ?? PlaneFaces())
         {
             var w = new[] { face.A, face.B, face.C }.Select(v => centre + Vector3.Transform(v * scale, q)).ToArray();
             var n = Vector3.Normalize(Vector3.Cross(w[1] - w[0], w[2] - w[0]));
@@ -318,7 +451,7 @@ public sealed partial class ToyScene
             bool front = n.Z > 0;
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = front ? MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 24) : 0;
-            tris.Add((new Husk.Tri(w, n, [true, true, true], Shade(tint, 0.15f + 0.6f * diffuse + spec), front ? 0.12f + 0.28f * diffuse : 0.07f, front),
+            tris.Add((new Husk.Tri(w, n, [true, face.BC, true], Shade(tint, 0.15f + 0.6f * diffuse + spec), front ? 0.12f + 0.28f * diffuse : 0.07f, front),
                       (w[0].Z + w[1].Z + w[2].Z) / 3));
         }
         var all = tris.SelectMany(t => t.t.W).ToList();

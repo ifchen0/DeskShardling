@@ -420,13 +420,19 @@ internal static class SceneTests
     public static void RunToss(string dir)
     {
         Directory.CreateDirectory(dir);
+        ToyScene.TossKind = Environment.GetEnvironmentVariable("DS_TOSS_KIND") switch { "plane" => 1, "junk" => 2, _ => 0 };
         var rows = new List<List<byte[]>>();
         using var cam = new Camera();
         // Two monitors, the second lower down: flights may cross, never through the gap.
         var mons = new[] { new Rect(0, 0, 1200, 800), new Rect(1200, 300, 1200, 800) };
         var field = new Playfield(mons);
-        foreach (int seed in new[] { 3, 11, 29, 41, 53, 67 })
+        // Where the cursor is for each throw (null: none on screen), aimed at, across the monitors too.
+        var cursors = new Vector2?[] { new(500, 300), new(1500, 650), new(300, 650), new(1100, 150), new(1900, 900), null };
+        var seeds = new[] { 3, 11, 29, 41, 53, 67 };
+        for (int si = 0; si < seeds.Length; si++)
         {
+            int seed = seeds[si];
+            var cursorAt = cursors[si];
             var home = new Vector2(900, 450);
             ToyScene Toss()
             {
@@ -434,6 +440,7 @@ internal static class SceneTests
                 s.Field = field; s.P = home; s.OpaqueWater = false; s.HideEyes = false;
                 for (double t = 0; t < 3; t += Dt) s.Step(Dt);
                 s.Reseed(seed);
+                s.Cursor = cursorAt;
                 s.TestAct("Toss");
                 return s;
             }
@@ -450,6 +457,7 @@ internal static class SceneTests
             int peaks = 0;
             var heights = new List<float>();
             int tries = ToyScene.TossTries;
+            bool aimed = ToyScene.TossAimed;
             var jitter = Environment.GetEnvironmentVariable("DS_TOSS_JITTER") != null ? new Random(seed) : null;   // uneven frames, as on screen
             while (end < 30 && (!thrown || probe.FlyerHusk != null))
             {
@@ -480,8 +488,9 @@ internal static class SceneTests
             Console.WriteLine(FormattableString.Invariant($"  screen speed min {speeds.Take(speeds.Count * 3 / 4).DefaultIfEmpty().Min():0} max {speeds.DefaultIfEmpty().Max():0}, biggest step change {jerk:0} DIPs/s"));
             var slowAt = speeds.Select((v, i) => (v, i)).Where(x => x.i < speeds.Count * 3 / 4 && x.v < 25).Select(x => x.i).ToList();
             if (slowAt.Count > 0) Console.WriteLine($"  slow (<25 DIPs/s on screen) steps: {slowAt.Count}, first at {slowAt[0] * Dt:0.00} s");
+            string aimNote = aimed ? FormattableString.Invariant($" aimed, rests {Vector2.Distance(rest, cursorAt!.Value):0} DIPs from the cursor") : "";
             Console.WriteLine(FormattableString.Invariant(
-                $"seed {seed}: tries {tries}, thrown={thrown}, rests after {end:0.0} s at ({rest.X:0},{rest.Y:0}), flew {way:0} DIPs, top {top:0} DIPs up, {peaks} swoop(s), quickest turn {turn * 180 / MathF.PI:0} deg/step"));
+                $"seed {seed}: tries {tries}{aimNote}, thrown={thrown}, rests after {end:0.0} s at ({rest.X:0},{rest.Y:0}), flew {way:0} DIPs, top {top:0} DIPs up, {peaks} swoop(s), quickest turn {turn * 180 / MathF.PI:0} deg/step"));
             var mid = new Vector2(1200, 550);
             float scale = 0.9f * Cell / 2400;
             var outlines = mons.Select(m => new List<Vector2>

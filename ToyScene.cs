@@ -1362,6 +1362,10 @@ public sealed partial class ToyScene
             _shrink = 1;
             if (landed) _squashVel += 3f;               // landing squash
             _idleWait = Rand(15, 40);
+#if DEBUG
+            // Debug aid: DS_ACT_GAP=<seconds> between idle acts (with DS_ACT, a demo of one act).
+            if (double.TryParse(Environment.GetEnvironmentVariable("DS_ACT_GAP"), out double gap)) _idleWait = gap;
+#endif
         }
     }
 
