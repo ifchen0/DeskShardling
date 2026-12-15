@@ -321,6 +321,8 @@ public sealed partial class ToyScene
     private const double RecheckInterval = 30;          // seconds before re-judging a settled spot
     private const double WanderMin = 120, WanderMax = 300;      // seconds settled before drifting to another spot
     private const float WanderNear = 120, WanderFar = 600;      // DIPs: how far such a drift goes
+    // Share of wanders that go to another monitor (never with StayOnScreen: the field is then just one).
+    private const double CrossWanderChance = 0.2;
     private double _wanderAt = double.PositiveInfinity;
     private const float QuietLevel = 0.02f;             // max busyness for a spot to count as empty
     private Vector2? _roamTarget;                        // final destination
@@ -2052,6 +2054,22 @@ public sealed partial class ToyScene
         {
             Settle(layout.ToList());                    // already on a plain spot: stay
             return;
+        }
+
+        if (herePlain && Field.Areas.Count > 1 && _rng.NextDouble() < CrossWanderChance)
+        {
+            // Now and then a plain spot on another monitor instead, anywhere on it (not just the nearest,
+            // as when escaping a busy spot).
+            foreach (var c in Enumerable.Range(0, Field.Areas.Count).Where(k => k != home)
+                         .SelectMany(k => Grid(Field.Areas[k])).OrderBy(_ => _rng.Next()).Take(40))
+            {
+                if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+                System.Diagnostics.Debug.WriteLine("roam: wandering to another monitor");
+                _wanderAt = double.PositiveInfinity;
+                _settleRectsOnArrival = layout.ToList();
+                PickTravel();
+                return;
+            }
         }
 
         if (herePlain)
