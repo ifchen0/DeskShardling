@@ -30,7 +30,7 @@ internal sealed partial class ToyWindow
 
     private readonly ClaudePicks _picks = new();
     private bool _picksDue = true;                      // starting up counts as coming back
-    private bool _refillDue;                            // the stock ran out (or the option was turned on): fill it
+    private bool _refillDue;                            // the stock is empty (said out, a failed request, the option turned on): fill it
     private bool _eagerOnArrival;                       // the request was for coming back: offer what it brings
     private bool _picksEager;                           // offering the stock: peek at the cursor, say when it's near
     private bool _picksPending;                         // picks waiting to be heard when the cursor comes near
@@ -54,6 +54,7 @@ internal sealed partial class ToyWindow
         {
             if (_eagerOnArrival) _picksEager = arrival.ok;
             _eagerOnArrival = false;
+            if (!arrival.ok) _refillDue = true;         // tried again once RefillGap is over
         }
         if (!_picks.HasPending) _picksEager = false;
         _picksPending = PicksEnabled && _picksEager;
@@ -72,6 +73,7 @@ internal sealed partial class ToyWindow
                 _refillDue = false;
                 AskPicks();
             }
+            else _refillDue = true;                     // emptied just before the toy was restarted: the refill is still owed
         }
         else if (_refillDue && DateTime.Now - _picks.LastTried >= RefillGap)   // a run asked for line by line is soon over
         {
