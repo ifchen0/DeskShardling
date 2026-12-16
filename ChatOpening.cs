@@ -44,10 +44,11 @@ internal sealed partial record ChatOpening(string Said, string? About, string? N
                       "(read from my own Claude Code sessions); my reply follows.\n");
             if (Transcript != null)
                 sb.Append("The session it came from is in the transcript file named above (JSON lines, often large): " +
-                          "search it for the line rather than reading it whole, if you need what led up to it.\n");
+                          "search it for the matter rather than reading it whole, if you need what led up to it.\n");
         }
         if (About != null)
-            sb.Append($"<note-line>{Esc(About)}</note-line>\n<your-remark>{Esc(Said)}</your-remark>\n");
+            sb.Append("The note-line says what the remark is about; it may be a summary rather than words from the source.\n" +
+                      $"<note-line>{Esc(About)}</note-line>\n<your-remark>{Esc(Said)}</your-remark>\n");
         else sb.Append($"<note-line>{Esc(Said)}</note-line>\n");
         sb.Append(Close);
         return sb.ToString();

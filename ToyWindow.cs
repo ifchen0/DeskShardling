@@ -95,21 +95,12 @@ internal static class Program
             File.WriteAllLines(args[2], quotes.Select(q => $"[{q.Source}] {q.Text.Replace("\n", " ⏎ ")}"));
             return 0;
         }
-        // Check what the transcripts yield: a sample of the last few days' happenings, written to a text file.
-        if (args.Length >= 2 && args[0] == "--dump-events")
-        {
-            File.WriteAllLines(args[1], TranscriptEvents.Sample(DateTime.Now).Select(q => $"{q.Edited:MM-dd HH:mm} [{q.Source}] {q.Text}"));
-            return 0;
-        }
-        // Try Claude's remarks on the notes folder from the settings, without the toy: results to a text file.
+        // Try a run of Claude's remarks with the settings as they are, without the toy: results to a text file.
         if (args.Length >= 2 && args[0] == "--ask-picks")
         {
             var s = Settings.Load();
-            var notes = new NoteQuotes();
-            notes.SetSource(s.NotesFolder, s.Exclude);
-            while (notes.Scanning) Thread.Sleep(50);
-            var (picks, error) = ClaudePicks.Run(ToyWindow.PickCandidates(notes), DateTime.Now);
-            File.WriteAllLines(args[1], (picks ?? new()).Select(q => $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}\n    → {q.Text}")
+            var (picks, error) = ClaudePicks.Run(s.UseNotes ? s.NotesFolder : null, s.Exclude.ToArray(), DateTime.Now);
+            File.WriteAllLines(args[1], (picks ?? new()).Select(q => $"[{q.Source}] {q.Title}\n    {q.Key}\n    {q.Excerpt?.Replace("\n", "\n    ")}\n    → {q.Text}")
                                         .Append(error == null ? "" : $"error: {error}"));
             return 0;
         }
@@ -327,7 +318,8 @@ internal sealed partial class ToyWindow : IDisposable
         ChatTick(t);
         ScheduleTick(t);
         PicksNear(t);
-        bool bubbleMoving = UpdateBubble(t);
+        bool bubbleMoving = UpdatePanel(t);
+        bubbleMoving |= UpdateBubble(t);
 
         // Repaint only when something changed; in-place idle changes at a lower rate.
         bool active = _scene.IsActive;
@@ -456,6 +448,7 @@ internal sealed partial class ToyWindow : IDisposable
             // shortly; the reset may still be in progress.
             try { _gfx.Dispose(); } catch (SharpGenException) { }
             _gfx = null;
+            _panel = null;
             _bubble = null;                             // its surface went with the device
             _gfxRetryAt = t + 0.5;
             return false;
@@ -992,7 +985,7 @@ internal sealed partial class ToyWindow : IDisposable
     /// shape (moved by the visual's offset, so position and content change together), and one covering
     /// the window, created only while pieces fly and freed a few seconds after.
     /// </summary>
-    private sealed class Graphics : IDisposable
+    private sealed partial class Graphics : IDisposable
     {
         private readonly float _scale;
         private readonly ID3D11Device _d3d;
@@ -1064,6 +1057,7 @@ internal sealed partial class ToyWindow : IDisposable
             _bubbleVisual.SetEffect(_bubbleFade);
             _root.AddVisual(_visual, true, null);
             _root.AddVisual(_bubbleVisual, true, _visual);
+            AddPanelVisual();
             _target.SetRoot(_root);
             _comp.Commit();
         }
@@ -1293,13 +1287,14 @@ internal sealed partial class ToyWindow : IDisposable
             _hiddenBrush = _renderer.NewBrush(new Rgb(0, 0, 0), 0);
             _textBrush = _renderer.NewBrush(new Rgb(240, 243, 247), 1);
             _bodyLayout.SetDrawingEffect(_hiddenBrush, new TextRange(0, (uint)q.Text.Length));
-            _captionLayout = _dwrite.CreateTextLayout(q.Source, captionFormat, BubbleMaxText, 100);
+            // A remark whose source is up in the panel needs no caption.
+            if (q.Title == null) _captionLayout = _dwrite.CreateTextLayout(q.Source, captionFormat, BubbleMaxText, 100);
 
             var bm = _bodyLayout.Metrics;
-            var cm = _captionLayout.Metrics;
+            var (cw, ch) = _captionLayout?.Metrics is { } cm ? (cm.Width, BubbleGapText + cm.Height) : (0f, 0f);
             _bodyHeight = bm.Height;
-            _bubbleBox = new Vector2(MathF.Ceiling(MathF.Max(bm.Width, cm.Width) + 2 * BubblePad),
-                                     MathF.Ceiling(bm.Height + BubbleGapText + cm.Height + 2 * BubblePad));
+            _bubbleBox = new Vector2(MathF.Ceiling(MathF.Max(bm.Width, cw) + 2 * BubblePad),
+                                     MathF.Ceiling(bm.Height + ch + 2 * BubblePad));
             _bubbleTint = tint;
             _bubble = CreateSurface((int)MathF.Ceiling(_bubbleBox.X * _scale), (int)MathF.Ceiling((_bubbleBox.Y + BubbleTail) * _scale));
             _bubbleDrawn = (-1, false, float.NaN, false);
@@ -1317,7 +1312,7 @@ internal sealed partial class ToyWindow : IDisposable
         /// </summary>
         public void DrawBubble(int chars, bool caption, float tailX, bool tailDown)
         {
-            if (_bubble == null || _bodyLayout == null || _captionLayout == null) return;
+            if (_bubble == null || _bodyLayout == null) return;
             if (_bubbleDrawn == (chars, caption, tailX, tailDown)) return;
             if (chars > _bubbleDrawn.chars && chars > 0) _bodyLayout.SetDrawingEffect(_textBrush, new TextRange(0, (uint)chars));
             else if (chars < _bubbleDrawn.chars && chars < _bodyLength)     // shown again from fewer (the thinking dots)
@@ -1335,7 +1330,7 @@ internal sealed partial class ToyWindow : IDisposable
             _renderer.SpeechBubble(new Rect(0.5, top + 0.5, _bubbleBox.X - 1, _bubbleBox.Y - 1), 10, tailX, BubbleTail - 0.5f, tailDown,
                                    new Rgb(20, 24, 30), 0.80f, _bubbleTint, 0.20f, new Rgb(255, 255, 255), 0.45f);
             _renderer.Text(_bodyLayout, new Vector2(BubblePad, top + BubblePad), new Rgb(240, 243, 247), 1);
-            if (caption)
+            if (caption && _captionLayout != null)
                 _renderer.Text(_captionLayout, new Vector2(BubblePad, top + BubblePad + _bodyHeight + BubbleGapText), new Rgb(175, 183, 195), 0.55f);
             _dc.EndDraw().CheckError();
             _dc.Target = null;
@@ -1388,6 +1383,7 @@ internal sealed partial class ToyWindow : IDisposable
             _flyerSurface?.Dispose();
             foreach (var l in _huskLayers.Values) l.Dispose();
             HideBubble();
+            DisposePanel();
             _dwrite?.Dispose();
             _bubbleFade.Dispose();
             _bubbleVisual.Dispose();

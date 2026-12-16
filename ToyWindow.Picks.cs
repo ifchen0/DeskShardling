@@ -3,8 +3,8 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Claude's remarks (<see cref="ClaudePicks"/>): lines of the toy's own about lines from the notes and
-/// about the last few days in the user's Claude Code transcripts. Offered only with Claude Code's CLI
+/// Claude's remarks (<see cref="ClaudePicks"/>): lines of the toy's own, a few in a row about one note or one
+/// of the user's recent Claude Code conversations, with a panel beside it showing which matter it is (see ToyWindow.Panel.cs). Offered only with Claude Code's CLI
 /// installed; the notes go along only while they are quoted (that is the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
@@ -22,6 +22,7 @@ internal sealed partial class ToyWindow
     private const double AwayForPicks = 3 * 3600;       // seconds without input that count as being away
     private static readonly TimeSpan MinPickGap = TimeSpan.FromHours(3);    // between automatic requests on coming back
     private static readonly TimeSpan FailedPickGap = TimeSpan.FromMinutes(15);  // after a failed one (a usage limit, say)
+    private static readonly TimeSpan RefillGap = TimeSpan.FromMinutes(30);      // from one request to the next when the stock runs out
     private const double NearToHear = 0.5;              // seconds of watching the nearby cursor before it says a pick
     private const double PickCooldown = 60;             // seconds after any bubble is gone before the next pick
     private const double PickGap = 10 * 60;             // seconds from one pick said by itself to the next
@@ -72,7 +73,7 @@ internal sealed partial class ToyWindow
                 AskPicks();
             }
         }
-        else if (_refillDue)
+        else if (_refillDue && DateTime.Now - _picks.LastTried >= RefillGap)   // a run asked for line by line is soon over
         {
             _refillDue = false;
             AskPicks();
@@ -100,14 +101,7 @@ internal sealed partial class ToyWindow
     private string? _picksFolder;                       // the notes folder last handed to the picks
     private bool _picksFolderSynced;
 
-    private void AskPicks() => _picks.Ask(PicksUseNotes ? PickCandidates(_quotes) : new());
-
-    /// <summary>
-    /// The sample a request picks from. Lines under 30 wide (15 CJK characters: mostly a bare acronym and its
-    /// expansion) were almost never picked, so they don't take up places in it. Few lines, each sent with its
-    /// context: 40 bare lines brought remarks that only restated the line they had nothing to add to.
-    /// </summary>
-    internal static List<(Quote q, bool recent)> PickCandidates(NoteQuotes quotes) => quotes.Candidates(recent: 8, total: 16, minWidth: 30);
+    private void AskPicks() => _picks.Ask(PicksUseNotes ? _settings.NotesFolder : null, _settings.Exclude.ToArray());
 
     /// <summary>
     /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a
@@ -117,7 +111,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private void PicksNear(double t)
     {
-        bool can = _picksPending && _bubble == null && t - _bubbleGoneAt >= PickCooldown && t - _lastNearPick >= PickGap &&
+        bool can = _picksPending && !Showing && t - _bubbleGoneAt >= PickCooldown && t - _lastNearPick >= PickGap &&
                    _scene.WatchingCursor && _scene.AtRest && !_pressed && !_scene.Dozing;
         if (!can) { _nearSince = t; return; }
         if (t - _nearSince < NearToHear) return;
@@ -135,8 +129,7 @@ internal sealed partial class ToyWindow
     {
         SyncPicksNotes();                               // settings may have changed since the last tick
         if (!PicksEnabled || _picks.Peek() is not { } q) return false;
-        // Marked as Claude's, so a pick doesn't pass for a plain quote.
-        if (!ShowQuote(q with { Source = $"Claude · {q.Source}" }, t)) return false;
+        if (!ShowQuote(q, t)) return false;
         _picks.Commit(q);
         if (!_picks.HasPending) _refillDue = true;
         return true;

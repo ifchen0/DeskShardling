@@ -9,25 +9,23 @@ using System.Text.Json.Nodes;
 namespace DeskShardling;
 
 /// <summary>
-/// Remarks on the user's notes, by Claude: a sample of candidate quotes goes to the Claude Code CLI, and
-/// back come remarks on some of them, each one of the toy's own, from a few words to a few lines, in one of many forms (a dry
-/// jab, a news flash, a star review, the thing speaking for itself...) that brings the quote up itself, at
-/// most quoting a short piece of it; the bubble shows that line alone. Many light, varied remarks rather
-/// than a few polished ones: the bubble is glanced at in passing, and what wears it out is sameness. Runs rarely (when the user
-/// comes back to the computer, when the stock runs out), in the background, isolated from the user's own
-/// Claude Code setup: its own working folder whose settings are the only ones loaded (so none of the
-/// user's hooks, and no CLAUDE.md), no tools, no MCP servers, no saved session. Nothing but the notes
-/// sample and a sample of the last few days' happenings from the user's own transcripts
-/// (<see cref="TranscriptEvents"/>) goes out, and nothing comes back but the remarks.
+/// Remarks by Claude on one thing at a time: a whole note, or the latest stretch of one Claude Code
+/// conversation (<see cref="RemarkSource"/>) goes to the Claude Code CLI, and back come a title (what the
+/// matter is, shown beside every remark) and a short run of remarks that follow the matter through. They
+/// stay at the level of the story: the owner remembers roughly what it was about and none of the details.
+/// Runs rarely (when the user comes back to the computer, when the stock runs out), in the background,
+/// isolated from the user's own Claude Code setup: its own working folder whose settings are the only ones
+/// loaded (so none of the user's hooks, and no CLAUDE.md), no tools, no MCP servers, no saved session.
+/// Nothing but that one text goes out, and nothing comes back but the remarks.
 /// </summary>
 internal sealed partial class ClaudePicks
 {
     private const string Model = "sonnet";
-    private const int MaxPicks = 10;
-    private const int MaxPerForm = 2;                                     // remarks of one form in a batch
+    private const int MaxTries = 3;                                       // sources tried in one request, when some turn out unfit
+    private static readonly TimeSpan Rest = TimeSpan.FromDays(3);         // a source remarked on sits out this long
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KeepFor = TimeSpan.FromHours(12);    // a stock this old is dropped
-    private const string Budget = "0.2";                                   // USD cap per call (one costs about 0.02)
+    private const string Budget = "0.2";                                   // USD cap per call (one costs 0.02 to 0.08)
     private const long LogMax = 1_000_000, LogKeep = 500_000;              // bytes: past the first, trim to the second
 
     public static string Folder =>
@@ -52,6 +50,7 @@ internal sealed partial class ClaudePicks
     {
         _state = Load<State>(StatePath) is { Picks: not null } s ? s : new State(DateTime.MinValue, new());
         if (DateTime.Now - _state.Asked > KeepFor) _state = _state with { Picks = new() };
+        _state.Picks.RemoveAll(q => q.Title == null);   // from before remarks said what they are about
     }
 
     /// <summary>When a request was last started, whether or not it brought anything.</summary>
@@ -63,7 +62,7 @@ internal sealed partial class ClaudePicks
     public bool Asking => _task is { IsCompleted: false };
 
     /// <summary>Ask in the background. Ignored while a request is already running.</summary>
-    public void Ask(IReadOnlyList<(Quote q, bool recent)> candidates)
+    public void Ask(string? notesFolder, IReadOnlyCollection<string> exclude)
     {
         if (Asking) return;
         var now = DateTime.Now;
@@ -78,7 +77,7 @@ internal sealed partial class ClaudePicks
             List<Quote>? picks;
             string? error;
             // Whatever happens, the request must end with an arrival: the thinking dots wait for one.
-            try { (picks, error) = Run(candidates, now); }
+            try { (picks, error) = Run(notesFolder, exclude, now); }
             catch (Exception e)
             {
                 picks = null;
@@ -154,8 +153,11 @@ internal sealed partial class ClaudePicks
 
     // ------------------------------------------------------------ the request
 
-    /// <summary>One synchronous round: the picks, or null and why not.</summary>
-    public static (List<Quote>? picks, string? error) Run(IReadOnlyList<(Quote q, bool recent)> candidates, DateTime now)
+    /// <summary>
+    /// One synchronous round: the picks, or null and why not. A source Claude finds unfit (several unrelated
+    /// matters, so no one title covers it) is remembered and the next is tried.
+    /// </summary>
+    public static (List<Quote>? picks, string? error) Run(string? notesFolder, IReadOnlyCollection<string> exclude, DateTime now)
     {
         try
         {
@@ -163,30 +165,34 @@ internal sealed partial class ClaudePicks
             if (!WriteSettings()) return Fail("couldn't write the settings for the Claude call");
 
             var history = LoadHistory();
-            var saidKeys = history.Said.Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            // Quotes said lately sit out for a while, and so do happenings already remarked on.
-            candidates = candidates.Where(c => !saidKeys.Contains(c.q.Text)).ToList();
-            var events = TranscriptEvents.Sample(now, q => saidKeys.Contains(q.Text));
-            int notes = candidates.Count;
-            candidates = candidates.Concat(events.Select(q => (q, true))).ToList();
-            if (candidates.Count == 0) return Fail("no quotes to pick from");
-
-            string prompt = Prompt(candidates, notes, history.Said, now);
-            var (output, error) = Invoke(prompt);
-            List<Quote>? picks = null;
-            List<string> forms = new(), dropped = new();
-            string? cost = null;
-            if (output != null) (picks, forms, cost, error) = ParsePicks(output, candidates, dropped);
-            // The happenings (mail, messages, the user's own requests) stay out of the log: only how many went.
-            int cut = prompt.IndexOf("\nHappenings (", StringComparison.Ordinal);
-            string logged = cut < 0 ? prompt : prompt[..cut] + $"\n({candidates.Count - notes} happenings, not logged)\n";
-            Log($"remarks  cost {cost ?? "?"} USD  {error ?? "ok"}", logged,
-                picks != null ? string.Join("\n", picks.Select((q, i) => (q.Note == null && q.Transcript != null
-                                    ? $"[{q.Source}] (happening)" : $"[{q.Source}] {q.Key?.Replace("\n", " ⏎ ")}") +
-                                    $"\n    → ({forms[i]}) {q.Text}"))
-                                  + string.Concat(dropped.Select(d => "\ndropped, restates its line: " + d))
-                              : output);
-            return (picks, error);
+            var resting = history.Said.Where(s => now - s.At < Rest).Select(s => s.Key)
+                                 .Concat(history.Unfit.Select(u => u.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int tries = 0;
+            foreach (var source in RemarkSource.Choose(notesFolder, exclude, now, resting.Contains))
+            {
+                if (source.Read() is not { } text) continue;
+                int most = text.Length < 3000 ? 3 : text.Length < 10_000 ? 4 : 5;
+                var said = history.Said.Where(s => s.Key.Equals(source.Path, StringComparison.OrdinalIgnoreCase)).Select(s => s.Text).ToList();
+                var (output, error) = Invoke(Prompt(source, text, most, said));
+                string? cost = null, title = null;
+                List<string>? says = null;
+                if (output != null) (title, says, cost, error) = ParseReply(output, most);
+                bool unfit = says is { Count: 0 };
+                // Which text went is logged, not the text.
+                Log($"remarks  cost {cost ?? "?"} USD  {error ?? (unfit ? "unfit" : "ok")}", $"{source.Path} ({text.Length} characters)",
+                    says == null ? output : unfit ? null : $"[{title}]\n" + string.Join("\n", says.Select(s => "    → " + s)));
+                if (says == null) return (null, error);
+                if (!unfit)
+                {
+                    string kind = Language.Traditional ? (source.Chat ? "對話" : "筆記") : source.Chat ? "Chat" : "Note";
+                    return (says.Select((s, i) => new Quote(s, kind, source.Edited, source.Path, source.Chat ? null : source.Path,
+                                                       Transcript: source.Chat ? source.Path : null, Title: title,
+                                                       Excerpt: RemarkSource.Excerpt(text, (double)i / says.Count))).ToList(), null);
+                }
+                RecordUnfit(source.Path);
+                if (++tries == MaxTries) break;
+            }
+            return Fail("nothing to remark on");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -201,165 +207,102 @@ internal sealed partial class ClaudePicks
     }
 
     /// <summary>
-    /// The request: a remark on each of several lines, in many forms and few of any one. Forms whose frame
-    /// is known at a glance (a news tag, a star rating) are preferred, so the joke lands on a skim and
-    /// without knowing the jargon. It sees nothing about the owner: remarks leaning on a portrait kept
-    /// coming back to the same few facts.
+    /// The request: a title, then a run of remarks. How many is capped here and not left to the model, which
+    /// wrote close to the most it was allowed whatever the text. Asked only for remarks, it summed the text
+    /// up; asked for reactions but with the details left in, they made no sense to someone who had
+    /// forgotten the text. It sees nothing else about the owner.
     /// </summary>
-    private static string Prompt(IReadOnlyList<(Quote q, bool recent)> candidates, int notes, List<Said> said, DateTime now)
+    private static string Prompt(RemarkSource source, string text, int most, List<string> said)
     {
-        bool events = candidates.Count > notes;
+        var (unit, titleLo, titleHi, sayLo, sayHi) = Language.Lengths;
         var sb = new StringBuilder();
-        sb.AppendLine("Below are lines from the owner's own notes" +
-                      (events ? ", then things that happened to the owner in the last few days: Teams messages, mail and meetings " +
-                                "they read, and what they asked Claude Code to do" : "") +
-                      ". A tiny glass-cube desktop toy now and then says something of its own about one of them in a speech " +
-                      "bubble, glanced at in passing. The line itself is not shown, only where it came from (a note's file name, " +
-                      "Teams, Outlook, a project) above the bubble. Many light, varied remarks beat a few polished ones; what " +
-                      "wears it out is sameness.");
+        sb.AppendLine($"Below is {(source.Chat ? "the latest part of a conversation the owner had with Claude Code" : "a note of the owner's")}. " +
+                      "A tiny glass-cube desktop toy says things of its own about it in a speech bubble, one remark at a time, " +
+                      "minutes to an hour apart, glanced at in passing. The text itself is not shown. The owner has been through " +
+                      "it, but remembers only roughly what it was about, none of the details.");
         sb.AppendLine();
-        sb.AppendLine($"Choose {MaxPicks} lines (fewer only if few lines leave anything to say) and write one remark on each, in one of " +
-                      $"these forms, at most {MaxPerForm} of any one, picking for each line a form that suits it:");
-        sb.AppendLine("- jab: a dry, teasing jab at the line: its jargon, its obviousness, the pain it hints at;");
-        sb.AppendLine("- aside: a lesser-known fact or practical catch it brings to mind (only facts you are sure of);");
-        sb.AppendLine("- mutter: what a coworker reading over the shoulder would mutter: a doubt, a question, a groan;");
-        sb.AppendLine("- news: a breaking-news flash, opening with a tag like 【快訊】 or \"BREAKING:\";");
-        sb.AppendLine("- ad: an advertising slogan selling the thing in the line;");
-        sb.AppendLine("- commit: a commit message (\"fix: ...\", \"feat: ...\");");
-        sb.AppendLine("- forecast: a weather forecast or a daily horoscope;");
-        sb.AppendLine("- notice: an official notice or a warning sticker;");
-        sb.AppendLine("- review: a product review opening with a star rating like ★★☆☆☆;");
-        sb.AppendLine("- trailer: a movie-trailer line;");
-        sb.AppendLine("- wanted: a lost-and-found or missing-person notice;");
-        sb.AppendLine("- advice: an advice column: a reader's short question and the answer;");
-        sb.AppendLine("- poem: a three-line short poem, the lines joined by \" / \";");
-        sb.AppendLine("- voice: the thing in the line speaking for itself, in the first person;");
-        sb.AppendLine("- toy: the toy's own first-person reaction, as a little glass cube on a desk;");
-        sb.AppendLine("- bet: a bet or a prediction about how it turns out;");
-        sb.AppendLine("- parody: a saying or film, game or ad line that speakers of the remark's language know in that language " +
-                      "(for Chinese: a chengyu, a common saying, a Chinese-language film or ad line), reworded to be about the line; " +
-                      "if none fits, use another form.");
+        sb.AppendLine(source.Chat
+            ? "If it goes through several matters, take the one it spends most on and leave the others out."
+            : "If it is a collection of unrelated matters (a glossary, a running log, a set of cases or tips), so that no " +
+              "single plain sentence could say what it is about, reply {\"title\": \"\", \"say\": []} and nothing else.");
         sb.AppendLine();
-        sb.AppendLine("Readable at a glance, by someone who hasn't seen the note for weeks:");
-        sb.AppendLine("- Name the line's subject outright (such as \"padding\" or \"PERST#\"), mostly in your own words; a metaphor " +
-                      "may only sit beside it. When the length can't hold both the meaning and the joke, keep the meaning: a plain " +
-                      "remark that is understood beats a clever riddle. No puns on technical terms.");
-        sb.AppendLine("- Prefer frames recognised at once (a news tag, a star rating, \"Wanted:\", \"Today's forecast:\").");
-        sb.AppendLine($"- Write in {Language.Name}, whatever the language of the line, as a native speaker would, frames " +
-                      "included. Never carry over an idiom, quote or stock phrase from another language word for word (an English " +
-                      "trailer's \"This summer...\", \"no smoke\" for a smoke test): it reads as nonsense.");
-        var (unit, brief, midLo, midHi, most) = Language.Lengths;
-        sb.AppendLine("- Let each remark be as long as the line gives it something to say, so that the batch reads like someone " +
-                      "talking, not reciting lines of one length. Mix them: about three brief reactions of at most " +
-                      $"{brief} {unit}, which may be a fragment rather than a full sentence (a groan, a short question, the term " +
-                      $"and a sigh); about four of {midLo} to {midHi}; about three longer ones, at most {most}, for the forms " +
-                      "that need room (advice, poem, news, review) or a line with real substance to it. Never pad a remark to " +
-                      "reach a length.");
+        sb.AppendLine("First write a title, shown beside every remark: the background someone needs to follow them. One plain " +
+                      "sentence saying what the matter is (which thing, what goes wrong or was being done, when), in everyday " +
+                      "words, as you would remind a colleague who asks \"which one was that?\". It has its own room, " +
+                      $"{titleLo} to {titleHi} {unit}, and doesn't count towards the remarks' length. No file names, no verdict, no joke.");
         sb.AppendLine();
-        sb.AppendLine("True to the line:");
-        sb.AppendLine("- Quote a short piece in quotation marks (「」 in Chinese or Japanese) only when its exact wording is the point, " +
-                      "in at most a third of the remarks, copied exactly and left in its language. Whatever else is said about the " +
-                      "line must be true to it. A remark that only restates the line, with nothing of its own, is weak.");
-        sb.AppendLine("- A line may come with its context: the note's title, the heading it is under, the sentences around it. " +
-                      "Read the line by it (what problem, which part, why), but remark on the line itself; the context is not " +
-                      "shown either. Skip a line that leaves nothing to say rather than restate it.");
-        sb.AppendLine("- Beyond these lines you know nothing about the owner: don't guess at their life or mood, and don't tease how " +
-                      "they wrote their notes more than once. Lines marked \"recent\" come from notes edited in the last two weeks: " +
-                      "favour them a little.");
-        if (events)
-            sb.AppendLine("- Happenings are what is going on now: take about a third of the remarks from them when they leave something " +
-                          "to say, skipping the routine ones (a bare \"ok\", a meeting notice). Remark on the matter, as of when the " +
-                          "time shows (a week-old one is old news, not today's); never name the sender or anyone else in it.");
-        sb.AppendLine("- No emoji, no greetings; never mention being an AI. Others may see the screen: name no person, company or " +
-                      "customer the line doesn't already name, and never make a named person the butt of a joke or a mock headline.");
-        var lately = said.Where(s => now - s.At < SaidContext).OrderByDescending(s => s.At).Take(20).ToList();
-        if (lately.Count > 0)
-            sb.AppendLine("What the toy said lately is listed at the end: don't repeat a remark, a joke or an angle from it.");
-        sb.AppendLine("Reply with JSON only: [{\"n\": <line number>, \"form\": \"<form name>\", \"say\": \"<remark>\"}]");
-        sb.AppendLine();
-        sb.AppendLine("Lines:");
-        for (int i = 0; i < notes; i++)
-        {
-            var (q, recent) = candidates[i];
-            sb.AppendLine($"{i + 1}. {(recent ? "[recent] " : "")}({q.Source}) {q.Text.Replace('\n', ' ')}");
-            if (NoteQuotes.Context(q) is { } context) sb.AppendLine($"   context: {context}");
-        }
-        if (events)
+        sb.AppendLine($"Then write up to {most} remarks, in order, each taking the story a step further, never two on the same " +
+                      "point. Stop earlier when nothing good is left.");
+        sb.AppendLine("- With only the title read, each must be understood at once. Don't repeat the title's background in it, and " +
+                      "don't lean on an earlier remark.");
+        sb.AppendLine("- Stay at the level of the story: what happened, where it is stuck, what turned out to be a false trail, whose " +
+                      "job the fix is, how it will end. Leave out signal names, register names, measured values, version numbers, " +
+                      "code symbols and dates, unless the title already names them.");
+        sb.AppendLine("- React, don't report: a dry jab, a doubt, an irony, a guess how it ends. If it could stand as a line in a " +
+                      "summary, rewrite it. Facts must be true to the text, and no firmer than it puts them; a guess must sound like a guess.");
+        sb.AppendLine("- Mostly plain talk; at most one in a frame known at a glance (a news flash, a star rating, a bet).");
+        sb.AppendLine($"- {sayLo} to {sayHi} {unit} each.");
+        sb.AppendLine($"- Title and remarks in {Language.Name}, whatever the language of the text, as a native speaker would say it. " +
+                      "No puns on technical terms, no emoji, no greetings; never mention being an AI. Others may see the screen: " +
+                      "name no person, company or customer.");
+        if (said.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine($"Happenings (now: {now:ddd MM-dd HH:mm}):");
-            for (int i = notes; i < candidates.Count; i++)
-            {
-                var q = candidates[i].q;
-                sb.AppendLine($"{i + 1}. [{q.Edited:ddd MM-dd HH:mm}] ({q.Source}) {q.Text.Replace('\n', ' ')}");
-            }
+            sb.AppendLine("The toy already said these about it; go on to other points:");
+            foreach (var s in said) sb.AppendLine("- " + s.Replace('\n', ' '));
         }
-        if (lately.Count > 0)
-        {
-            sb.AppendLine();
-            sb.AppendLine("Said lately:");
-            foreach (var s in lately) sb.AppendLine($"- {s.At:MM-dd} {s.Text.Replace('\n', ' ')}");
-        }
+        sb.AppendLine();
+        sb.AppendLine("Reply with JSON only: {\"title\": \"<title>\", \"say\": [\"<remark>\", ...]}");
+        sb.AppendLine();
+        sb.AppendLine("Text:");
+        sb.AppendLine(text);
         return sb.ToString();
     }
 
     /// <summary>
-    /// The CLI's JSON envelope, then the JSON array in its result text: each pick its remark alone, keyed by
-    /// the quote, with the form it was written in (for the log). Past <see cref="MaxPerForm"/> of one form,
-    /// the rest of that form are dropped, and so is a remark that only restates its line (to
-    /// <paramref name="dropped"/>, for the log).
+    /// The CLI's JSON envelope, then the JSON object in its result text: the title and at most
+    /// <paramref name="most"/> remarks. No remarks at all is an answer too: the text is unfit.
     /// </summary>
-    private static (List<Quote>? picks, List<string> forms, string? cost, string? error) ParsePicks(string output, IReadOnlyList<(Quote q, bool recent)> candidates,
-                                                                                                  List<string> dropped)
+    private static (string? title, List<string>? says, string? cost, string? error) ParseReply(string output, int most)
     {
-        var forms = new List<string>();
         var (text, cost, error) = Result(output);
-        if (text == null) return (null, forms, cost, error);
+        if (text == null) return (null, null, cost, error);
+        int a = text.IndexOf('{'), b = text.LastIndexOf('}');   // a code fence around it is ignored
+        if (a < 0 || b < a) return (null, null, cost, "no JSON object in the reply");
         try
         {
-            using var arr = FirstArray(text) ?? FirstArray(StrayQuote().Replace(text, "\"}"));
-            if (arr == null) return (null, forms, cost, "no JSON array in the reply");
-            var picks = new List<Quote>();
-            var used = new HashSet<int>();
-            var perForm = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in arr.RootElement.EnumerateArray())
-            {
-                if (picks.Count == MaxPicks) break;
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                string say = Str(item, "say", 300);
-                if (Language.Traditional) say = Traditional(say);
-                if (say.Length == 0 || !item.TryGetProperty("n", out var n) || !n.TryGetInt32(out int i) || i < 1 || i > candidates.Count || !used.Add(i))
-                    continue;
-                string form = Str(item, "form", 20);
-                var q = candidates[i - 1].q;
-                if (Restates(say, q.Text)) { dropped.Add($"[{q.Source}] ({form}) {say}"); continue; }
-                int count = perForm.GetValueOrDefault(form);
-                if (count >= MaxPerForm) continue;
-                perForm[form] = count + 1;
-                picks.Add(q with { Text = say, Key = q.Text });
-                forms.Add(form.Length > 0 ? form : "?");
-            }
-            return (picks, forms, cost, picks.Count == 0 ? "nothing picked" : null);
+            using var doc = JsonDocument.Parse(text[a..(b + 1)], new JsonDocumentOptions { AllowTrailingCommas = true });
+            if (!doc.RootElement.TryGetProperty("say", out var list) || list.ValueKind != JsonValueKind.Array)
+                return (null, null, cost, "no remarks in the reply");
+            string title = doc.RootElement.TryGetProperty("title", out var t) ? Line(t, 150) : "";
+            var says = list.EnumerateArray().Select(s => Line(s, 200)).Where(s => s.Length > 0).Take(most).ToList();
+            return title.Length == 0 && says.Count > 0 ? (null, null, cost, "no title in the reply") : (title, says, cost, null);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        catch (JsonException e)
         {
-            return (null, forms, cost, "unreadable reply: " + e.Message);
+            return (null, null, cost, "unreadable reply: " + e.Message);
+        }
+
+        static string Line(JsonElement e, int max)
+        {
+            string s = e.ValueKind == JsonValueKind.String ? (e.GetString() ?? "").Replace('\n', ' ').Trim() : "";
+            if (Language.Traditional) s = Traditional(s);
+            return s.Length > max ? s[..(max - 1)] + "…" : s;
         }
     }
 
     /// <summary>
     /// The language the remarks are written in: Windows' display language, not the notes', which are often
     /// mixed (an English term explained in Chinese) and would mix the remarks too. Traditional for
-    /// Taiwan, Hong Kong and Macau. Lengths are a mix (brief, middle, longest): one cap for all made every
-    /// remark land just under it and the bubble read like recited lines; at 25 CJK characters it also all
-    /// but dropped the forms that need room (poem, advice). Other scripts get about 2.5 times the count.
+    /// Taiwan, Hong Kong and Macau. Lengths are the title's and a remark's, from and to; other scripts get
+    /// about 2.5 times the count.
     /// </summary>
-    private static readonly (string Name, (string Unit, int Brief, int MidLo, int MidHi, int Most) Lengths, bool Traditional) Language =
+    private static readonly (string Name, (string Unit, int TitleLo, int TitleHi, int SayLo, int SayHi) Lengths, bool Traditional) Language =
         PickLanguage(CultureInfo.CurrentUICulture);
 
     private static (string, (string, int, int, int, int), bool) PickLanguage(CultureInfo ui)
     {
-        var cjkLength = ("characters (full-width punctuation counts)", 12, 20, 35, 60);
+        var cjkLength = ("characters (full-width punctuation counts)", 15, 40, 8, 28);
         var lang = ui.IsNeutralCulture || ui.Parent == CultureInfo.InvariantCulture ? ui : ui.Parent;
         string name = lang == CultureInfo.InvariantCulture ? "English" : lang.EnglishName;
         switch (ui.TwoLetterISOLanguageName)
@@ -374,7 +317,7 @@ internal sealed partial class ClaudePicks
             case "ko":
                 return (name, cjkLength, false);
             default:
-                return (name, ("characters", 30, 50, 90, 150), false);
+                return (name, ("characters", 40, 100, 20, 70), false);
         }
     }
 
@@ -405,79 +348,18 @@ internal sealed partial class ClaudePicks
     private static extern int LCMapStringEx(string locale, uint flags, string src, int srcLen, [Out] char[] dest, int destLen,
                                             IntPtr version, IntPtr reserved, IntPtr param);
 
-    /// <summary>
-    /// A slip the model makes now and then, always in the first remark: <c>"say":"...","}</c>, which made the
-    /// whole reply unreadable. Mended only in a reply that can't be read as it is.
-    /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex("\",\\s*\"\\s*\\}")]
-    private static partial System.Text.RegularExpressions.Regex StrayQuote();
-
-    /// <summary>
-    /// The first JSON array of objects in a reply, read from a '[' to where the array ends: text around it
-    /// (a code fence, a remark after it, a bracket in a sentence before it, even one that is valid JSON
-    /// like "[2]") is ignored. Failing that, an empty array (the answer "nothing"); null if neither.
-    /// </summary>
-    private static JsonDocument? FirstArray(string text)
-    {
-        JsonDocument? empty = null;
-        for (int a = text.IndexOf('['); a >= 0; a = text.IndexOf('[', a + 1))
-        {
-            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(text[a..]), new JsonReaderOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
-            });
-            JsonDocument doc;
-            try { doc = JsonDocument.ParseValue(ref reader); }
-            catch (JsonException) { continue; }     // not an array that starts here: try the next '['
-            var root = doc.RootElement;
-            if (root.ValueKind == JsonValueKind.Array && root.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object))
-            {
-                empty?.Dispose();
-                return doc;
-            }
-            if (empty == null && root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 0) empty = doc;
-            else doc.Dispose();
-        }
-        return empty;
-    }
-
-    private const double RestateShare = 0.7;
-
-    /// <summary>
-    /// Whether a remark mostly repeats its line: at least <see cref="RestateShare"/> of its two-character
-    /// runs (letters and digits only, case ignored) are found in the line too. In past rounds those at 0.75
-    /// and up were all the line reworded ("BIOS 收手啦。" on "屬於 CPLD / 背板範圍，BIOS 收手。"), under 0.7
-    /// mostly had something of their own. A remark too short to judge is kept.
-    /// </summary>
-    internal static bool Restates(string remark, string line)
-    {
-        static string Bare(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-        string r = Bare(remark), l = Bare(line);
-        if (r.Length < 3) return false;
-        var runs = new HashSet<string>();
-        for (int i = 0; i + 1 < l.Length; i++) runs.Add(l.Substring(i, 2));
-        int hit = 0;
-        for (int i = 0; i + 1 < r.Length; i++) if (runs.Contains(r.Substring(i, 2))) hit++;
-        return hit >= RestateShare * (r.Length - 1);
-    }
-
-    private static string Str(JsonElement o, string name, int max)
-    {
-        string s = o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "").Trim() : "";
-        return s.Length > max ? s[..(max - 1)] + "…" : s;
-    }
-
     // ------------------------------------------------------------ what was said
 
-    /// <summary>Something the toy said: the quote's original text as the key, and the whole bubble.</summary>
+    /// <summary>Something the toy said: its source's path as the key, and the remark.</summary>
     private sealed record Said(DateTime At, string Key, string Text);
 
-    /// <summary>What it said lately.</summary>
-    private sealed record History(List<Said> Said);
+    /// <summary>A source Claude found unfit to remark on.</summary>
+    private sealed record Skipped(DateTime At, string Path);
 
-    private static readonly TimeSpan SaidKeep = TimeSpan.FromDays(30);     // said things sit out this long
-    private static readonly TimeSpan SaidContext = TimeSpan.FromDays(14);  // and are shown to Claude this long
+    /// <summary>What it said lately, and the sources it passed over.</summary>
+    private sealed record History(List<Said> Said, List<Skipped> Unfit);
+
+    private static readonly TimeSpan SaidKeep = TimeSpan.FromDays(30);     // said things and unfit sources are remembered this long
     private static readonly object HistoryLock = new();
     private static string HistoryPath => Path.Combine(Folder, "history.json");
 
@@ -487,7 +369,8 @@ internal sealed partial class ClaudePicks
         {
             var h = Load<History>(HistoryPath);
             var cutoff = DateTime.Now - SaidKeep;
-            return new History(h?.Said?.Where(s => s.At > cutoff && s.Key != null).ToList() ?? new());
+            return new History(h?.Said?.Where(s => s.At > cutoff && s.Key != null).ToList() ?? new(),
+                               h?.Unfit?.Where(u => u.At > cutoff && u.Path != null).ToList() ?? new());
         }
     }
 
@@ -503,6 +386,16 @@ internal sealed partial class ClaudePicks
         {
             var h = LoadHistory();
             h.Said.Add(new Said(DateTime.Now, q.Key, q.Text));
+            SaveHistory(h);
+        }
+    }
+
+    private static void RecordUnfit(string path)
+    {
+        lock (HistoryLock)
+        {
+            var h = LoadHistory();
+            h.Unfit.Add(new Skipped(DateTime.Now, path));
             SaveHistory(h);
         }
     }

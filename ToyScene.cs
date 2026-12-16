@@ -847,6 +847,14 @@ public sealed partial class ToyScene
         if (State == ToyState.Shattered) BeginReform();
     }
 
+    /// <summary>Look at <paramref name="at"/> for a while (something put up beside it).</summary>
+    public void LookToward(Vector2 at, double seconds)
+    {
+        if (!Calm || Dozing) return;
+        _glanceAt = at;
+        _glance = seconds;
+    }
+
     /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
     public void Speak()
     {

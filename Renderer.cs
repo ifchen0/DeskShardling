@@ -111,6 +111,14 @@ public sealed class Renderer : IDisposable
     public void Text(Vortice.DirectWrite.IDWriteTextLayout layout, Vector2 origin, Rgb c, float alpha) =>
         _rt.DrawTextLayout(origin, layout, Brush(c, alpha));
 
+    /// <summary>A plain square box with a thin edge: something shown, not said.</summary>
+    public void Card(Rect box, Rgb fill, float fillA, Rgb edge, float edgeA)
+    {
+        var r = new Vortice.Mathematics.Rect((float)box.X, (float)box.Y, (float)box.Width, (float)box.Height);
+        _rt.FillRectangle(r, Brush(fill, fillA));
+        _rt.DrawRectangle(r, Brush(edge, edgeA), 1);
+    }
+
     /// <summary>
     /// A speech bubble: a rounded box (<paramref name="box"/>, DIPs) with a tail at x = <paramref name="tailX"/>
     /// pointing down (or up) by <paramref name="tailH"/>. Filled in two layers (base, then a tint) and outlined

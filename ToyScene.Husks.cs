@@ -286,6 +286,7 @@ public sealed partial class ToyScene
         var cursor = Cursor;
         var cursorVel = cursor is { } now && _huskPrevCursor is { } before && dt > 0 ? (now - before) / dt : Vector2.Zero;
         _huskPrevCursor = cursor;
+        _cursorVel = cursorVel;
         for (int i = _husks.Count - 1; i >= 0; i--)
         {
             var k = _husks[i];
@@ -327,6 +328,51 @@ public sealed partial class ToyScene
             });
         }
     }
+
+    /// <summary>
+    /// Break a flat sheet of dark glass (the panel) the way a husk breaks: cut into triangles on a jittered
+    /// grid, flying on with the cursor that touched it at <paramref name="at"/>.
+    /// </summary>
+    public void BreakSheet(Rect box, Vector2 at)
+    {
+        var push = _cursorVel;
+        GlassSfx.HuskBreak(push.Length(), at, push);
+        if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
+        float burst = 40 + 0.15f * push.Length();
+        int nx = Math.Max(2, (int)(box.Width / 30)), ny = Math.Max(2, (int)(box.Height / 26));
+        float w = (float)box.Width / nx, h = (float)box.Height / ny;
+        var g = new Vector2[nx + 1, ny + 1];
+        for (int x = 0; x <= nx; x++)
+            for (int y = 0; y <= ny; y++)
+                g[x, y] = new Vector2((float)box.X + w * (x + (x > 0 && x < nx ? Rand(-0.3f, 0.3f) : 0)),
+                                      (float)box.Y + h * (y + (y > 0 && y < ny ? Rand(-0.3f, 0.3f) : 0)));
+        for (int x = 0; x < nx; x++)
+            for (int y = 0; y < ny; y++)
+            {
+                Vector2 a = g[x, y], b = g[x + 1, y], c = g[x + 1, y + 1], d = g[x, y + 1];
+                if (_rng.Next(2) == 0) { Piece(a, b, c); Piece(a, c, d); }
+                else { Piece(a, b, d); Piece(b, c, d); }
+            }
+
+        void Piece(Vector2 a, Vector2 b, Vector2 c)
+        {
+            var m = (a + b + c) / 3;
+            var away = m - at;
+            away = away.LengthSquared() < 1 ? new Vector2(Rand(-1, 1), Rand(-1, 1)) : Vector2.Normalize(away);
+            _chips.Add(new Chip
+            {
+                Pos = m,
+                Vel = push * Rand(0.25f, 0.55f) + away * burst * Rand(0.6f, 1.3f),
+                V = new[] { new Vector3(a - m, 0), new Vector3(b - m, 0), new Vector3(c - m, 0) },
+                Rot = Quaternion.Identity,
+                Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 12),
+                Life = Rand(0.5f, 0.9f),
+                Tint = new Rgb(64, 72, 86),
+            });
+        }
+    }
+
+    private Vector2 _cursorVel;                         // DIPs per second, over the last step
 
     /// <summary>All husks break (the toy is leaving).</summary>
     private void CrumbleAllHusks()

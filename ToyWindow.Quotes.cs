@@ -100,7 +100,7 @@ internal sealed partial class ToyWindow
         _quotes.RescanIfStale();
         PicksTick(t);
 
-        if (_bubble != null || t < _nextQuote) return;
+        if (Showing || t < _nextQuote) return;
         if (CanTalk(t) && NextLine() is { } q)         // picks wait for the cursor (PicksNear)
         {
             ShowQuote(q, t);
@@ -151,8 +151,19 @@ internal sealed partial class ToyWindow
         return _lines.Next(DateTime.Now) ??(notes ? _quotes.Next() : null);
     }
 
-    /// <summary>Put <paramref name="q"/> up in a bubble; false if it couldn't be shown (no graphics right now).</summary>
+    /// <summary>
+    /// Put <paramref name="q"/> up: in the panel when it is material or a remark on some, else in a bubble.
+    /// False if it couldn't be shown (no graphics right now).
+    /// </summary>
     private bool ShowQuote(Quote q, double t, bool recalled = false, bool quiet = false)
+    {
+        if (q.Shown && _lines.Nod() is { } nod) q = q.With(nod);
+        if (q.Shown || q.Title != null) return ShowPanel(q, t, recalled);
+        if (_panel != null) { _gfx?.HidePanel(); _panel = null; }
+        return ShowBubble(q, t, recalled, quiet);
+    }
+
+    private bool ShowBubble(Quote q, double t, bool recalled = false, bool quiet = false)
     {
         if (_gfx == null) return false;
         try { _bubbleSize = _gfx.StartBubble(q, _scene.WaterColor); }
@@ -175,15 +186,23 @@ internal sealed partial class ToyWindow
         return true;
     }
 
+    /// <summary>Send away what is up, the bubble and the panel.</summary>
     private void DismissBubble(double t)
     {
+        if (_panel != null)
+        {
+            _panelRemark = null;
+            _panelEnd = Math.Min(_panelEnd, t);
+            _panelClosing = true;
+        }
         if (_bubble == null) return;
         _bubbleEnd = Math.Min(_bubbleEnd, t);
         _bubbleClosing = true;
     }
 
-    private bool BubbleHit(Vector2 p) =>
-        _bubble != null && p.X >= _bubbleRect.Left && p.X <= _bubbleRect.Right && p.Y >= _bubbleRect.Top && p.Y <= _bubbleRect.Bottom;
+    private bool BubbleHit(Vector2 p) => _bubble != null && Within(_bubbleRect, p);
+
+    private static bool Within(Rect r, Vector2 p) => p.X >= r.Left && p.X <= r.Right && p.Y >= r.Top && p.Y <= r.Bottom;
 
     /// <summary>The cursor rests on a bubble that hasn't been sent away: being read, so it stays.</summary>
     private bool BubbleHovered() => !_bubbleClosing && _scene.Cursor is { } c && BubbleHit(c);
@@ -200,7 +219,7 @@ internal sealed partial class ToyWindow
         bool hovered = ShapeHovered();
         bool entered = hovered && !_shapeWasHovered;
         _shapeWasHovered = hovered;
-        if (!entered || _bubble != null || _lastFaded is not { } last) return;
+        if (!entered || Showing || _lastFaded is not { } last) return;
         if (t - _bubbleGoneAt > RecallWindow) { _lastFaded = null; return; }
         if (_scene.Dragging || _pressed) return;
         if (ShowQuote(last.q, t, recalled: true)) _claudeBubble = last.claude;
@@ -210,7 +229,7 @@ internal sealed partial class ToyWindow
     private bool UpdateBubble(double t)
     {
         RecallBubble(t);
-        _scene.Talking = _bubble != null;
+        _scene.Talking = _bubble != null || _panelRemark != null && _panel != null;
         if (_bubble == null || _gfx == null) return false;
         if (_scene.State != ToyState.Intact || _scene.Dragging) DismissBubble(t);
         // Held while the cursor is on it or on the shape (brought back if it had started to fade), then a moment more.

@@ -63,6 +63,24 @@ internal sealed class LinePack
         return (_words.Chatter, false);
     }
 
+    private List<string>? _nods;
+    private readonly Queue<string> _nodded = new();
+
+    /// <summary>
+    /// A half-hearted word on a quote from the notes ("Mm-hm."): it has nothing to say about it, but answers.
+    /// None of the last half of them again; null only if they couldn't be read.
+    /// </summary>
+    public string? Nod()
+    {
+        _nods ??= Parse(Read(PackName(CultureInfo.CurrentUICulture), "nods") ?? "").Select(l => l.Text).ToList();
+        var left = _nods.Where(n => !_nodded.Contains(n)).ToList();
+        if (left.Count == 0) return null;
+        string nod = left[Random.Shared.Next(left.Count)];
+        _nodded.Enqueue(nod);
+        if (_nodded.Count > _nods.Count / 2) _nodded.Dequeue();
+        return nod;
+    }
+
     /// <summary>Whether a line's tag holds at <paramref name="now"/> (seasons as north of the equator).</summary>
     internal static bool Holds(string tag, DateTime now) => tag switch
     {
@@ -129,9 +147,9 @@ internal sealed class LinePack
         return Parse(text ?? "");
     }
 
-    private static string? Read(string pack)
+    private static string? Read(string pack, string kind = "lines")
     {
-        using var s = typeof(LinePack).Assembly.GetManifestResourceStream($"lines_{pack}.txt");
+        using var s = typeof(LinePack).Assembly.GetManifestResourceStream($"{kind}_{pack}.txt");
         if (s == null) return null;
         using var r = new StreamReader(s);
         return r.ReadToEnd();

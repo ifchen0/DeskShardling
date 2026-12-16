@@ -58,6 +58,7 @@ public sealed partial class ToyScene
         public Quaternion Rot;
         public Vector3 Spin;                             // rad/s
         public float Life, Age;
+        public Rgb? Tint;                                // of another glass than the cube's
     }
 
     private readonly List<Chip> _chips = new();
@@ -127,7 +128,7 @@ public sealed partial class ToyScene
             if (n.Z < 0) n = -n;
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));
             float spec = MathF.Pow(MathF.Max(0, Vector3.Dot(n, HalfVec)), 8);
-            r.FillPolygon(pts, Shade(tint, 0.3f + 0.6f * diffuse + spec), (0.35f + 0.35f * diffuse + 0.3f * spec) * fade);
+            r.FillPolygon(pts, Shade(c.Tint ?? tint, 0.3f + 0.6f * diffuse + spec), (0.35f + 0.35f * diffuse + 0.3f * spec) * fade);
             r.OutlinePolygon(pts, White, (0.5f + 0.5f * spec) * fade, 0.6f);
         }
     }

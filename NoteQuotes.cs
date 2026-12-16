@@ -11,10 +11,22 @@ namespace DeskShardling;
 /// the user carries where that session runs, to switch to it from the bubble. A happening read from the
 /// user's Claude Code transcripts carries that transcript's path, for a chat begun from it to look into. A
 /// built-in line that went by something real (the weather, an event-log entry) is Cited: its caption names
-/// that source, and it can be carried on in the chat too.
+/// that source, and it can be carried on in the chat too. A remark of Claude's has a Title: what the matter
+/// is, and an Excerpt of the source, both put up in a panel before it is said; its key is the source's path.
 /// </summary>
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
-                           string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null, bool Cited = false);
+                           string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null, bool Cited = false,
+                           string? Title = null, string? Excerpt = null)
+{
+    /// <summary>The user's own words, quoted as they are: shown in a panel, not said in a bubble.</summary>
+    public bool Shown => Note != null && Key == null;
+
+    /// <summary>The same quote with a half-hearted <paramref name="nod"/> to say about it.</summary>
+    public Quote With(string nod) => this with { Text = nod, Title = Text, Key = Text };
+
+    /// <summary>Such a nod: what it is about is the quote itself.</summary>
+    public bool Nod => Title != null && Title == Key;
+}
 
 /// <summary>Where a Claude Code session runs: its project folder's name, and the app it says it was started from.</summary>
 public sealed record ClaudeTarget(string Project, string? Entrypoint);
@@ -98,32 +110,6 @@ public sealed partial class NoteQuotes
         return q;
     }
 
-    /// <summary>
-    /// A sample to choose today's lines from: up to <paramref name="recent"/> from notes edited in the last
-    /// two weeks (one per note first, so a long new note doesn't fill them all), then random others. Only
-    /// lines at least <paramref name="minWidth"/> wide: a bare term or a few words leave little to say.
-    /// </summary>
-    public List<(Quote q, bool recent)> Candidates(int recent, int total, int minWidth = 0)
-    {
-        var all = Volatile.Read(ref _quotes).Where(q => Width(q.Text) >= minWidth).ToList();
-        var cutoff = DateTime.Now.AddDays(-14);
-        var fresh = all.Where(q => q.Edited >= cutoff).OrderBy(_ => _rng.Next()).ToList();
-        var chosen = fresh.GroupBy(q => q.Note ?? q.Source).Select(g => g.First()).Take(recent).ToList();
-        foreach (var q in fresh)
-        {
-            if (chosen.Count >= recent) break;
-            if (!chosen.Contains(q)) chosen.Add(q);
-        }
-        var list = chosen.Select(q => (q, true)).ToList();
-        var taken = new HashSet<Quote>(chosen);
-        foreach (var q in all.OrderBy(_ => _rng.Next()))
-        {
-            if (list.Count >= total) break;
-            if (taken.Add(q)) list.Add((q, q.Edited >= cutoff));
-        }
-        return list;
-    }
-
     // ------------------------------------------------------------ scanning
 
     /// <summary>Everything a folder would yield (for <c>--dump-quotes</c>, to check how someone's notes come out).</summary>
@@ -134,6 +120,27 @@ public sealed partial class NoteQuotes
         var list = new List<Quote>();
         if (folder == null || !Directory.Exists(folder)) return list;
 
+        foreach (var path in Files(folder, exclude))
+        {
+            try
+            {
+                // UTF-8 by default; a byte order mark switches to UTF-16 / UTF-32.
+                int first = list.Count;
+                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), File.GetLastWriteTime(path), list);
+                for (int i = first; i < list.Count; i++) list[i] = list[i] with { Note = path };
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Locked or vanished while scanning: skip it this time.
+            }
+        }
+        return list;
+    }
+
+    /// <summary>The notes in a folder: Markdown files of a sane size, none that <paramref name="exclude"/> names.</summary>
+    internal static IEnumerable<string> Files(string folder, IReadOnlyCollection<string> exclude)
+    {
+        if (!Directory.Exists(folder)) yield break;
         var opts = new EnumerationOptions
         {
             RecurseSubdirectories = true,
@@ -148,23 +155,14 @@ public sealed partial class NoteQuotes
             if (ext is not (".md" or ".markdown")) continue;
             if (Excluded(Path.GetRelativePath(folder, path), exclude)) continue;
             if (++files > MaxFiles) break;
-            try
-            {
-                if (new FileInfo(path).Length > MaxFileBytes) continue;
-                // UTF-8 by default; a byte order mark switches to UTF-16 / UTF-32.
-                int first = list.Count;
-                Extract(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path), File.GetLastWriteTime(path), list);
-                for (int i = first; i < list.Count; i++) list[i] = list[i] with { Note = path };
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // Locked or vanished while scanning: skip it this time.
-            }
+            long size;
+            try { size = new FileInfo(path).Length; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            if (size <= MaxFileBytes) yield return path;
         }
-        return list;
     }
 
-    private static bool Excluded(string relPath, string[] patterns)
+    private static bool Excluded(string relPath, IReadOnlyCollection<string> patterns)
     {
         string name = Path.GetFileName(relPath);
         foreach (var p in patterns)
@@ -177,37 +175,7 @@ public sealed partial class NoteQuotes
         return false;
     }
 
-    /// <summary>
-    /// What surrounds a quote in its note, for Claude to read the line by: the note's title, the whole
-    /// heading it sits under (the caption's is cut short), and the sentences just before and after it under
-    /// that heading. A lone line out of a debug report ("BIOS stops here.") left nothing to say but itself.
-    /// Null for a line not from a note, or no longer in it.
-    /// </summary>
-    public static string? Context(Quote q)
-    {
-        if (q.Note == null) return null;
-        string text;
-        try { text = File.ReadAllText(q.Note); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-        var trace = new List<(string s, string? section)>();
-        Extract(text, "", default, new List<Quote>(), trace);
-        string line = q.Text.Split('\n')[^1];       // a glossary quote is its heading, then this sentence
-        int i = trace.FindIndex(t => t.s == line);
-        if (i < 0) return null;
-        string? section = trace[i].section;
-        var parts = new List<string>();
-        var title = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("# "));
-        if (title != null && Clean(title.TrimStart('#')) is { Length: > 0 } t && t != section) parts.Add($"note title: {Shorten(t, 80)}");
-        if (section != null) parts.Add($"section: {Shorten(section, 80)}");
-        bool Near(int j) => j >= 0 && j < trace.Count && trace[j].section == section;
-        var before = Enumerable.Range(i - 2, 2).Where(Near).Select(j => Shorten(trace[j].s, 100)).ToList();
-        if (before.Count > 0) parts.Add("before: " + string.Join(" ", before));
-        if (Near(i + 1)) parts.Add("after: " + Shorten(trace[i + 1].s, 100));
-        return parts.Count > 0 ? string.Join(" | ", parts) : null;
-    }
-
-    /// <param name="trace">When given, every sentence in the note, quotable or not, with the heading it is under.</param>
-    private static void Extract(string text, string file, DateTime edited, List<Quote> list, List<(string, string?)>? trace = null)
+    private static void Extract(string text, string file, DateTime edited, List<Quote> list)
     {
         string? section = null;                         // nearest heading, for the caption
         string? term = null;                            // heading still waiting for its first paragraph
@@ -222,7 +190,6 @@ public sealed partial class NoteQuotes
             string body = Clean(para.ToString());
             para.Clear();
             if (body.Length == 0) return;
-            if (trace != null) foreach (var s in Sentences(body)) trace.Add((s, section));
 
             if (term != null)
             {
