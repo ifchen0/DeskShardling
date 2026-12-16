@@ -20,7 +20,7 @@ namespace DeskShardling;
 /// sample and a sample of the last few days' happenings from the user's own transcripts
 /// (<see cref="TranscriptEvents"/>) goes out, and nothing comes back but the remarks.
 /// </summary>
-internal sealed class ClaudePicks
+internal sealed partial class ClaudePicks
 {
     private const string Model = "sonnet";
     private const int MaxPicks = 10;
@@ -317,7 +317,7 @@ internal sealed class ClaudePicks
         if (text == null) return (null, forms, cost, error);
         try
         {
-            using var arr = FirstArray(text);
+            using var arr = FirstArray(text) ?? FirstArray(StrayQuote().Replace(text, "\"}"));
             if (arr == null) return (null, forms, cost, "no JSON array in the reply");
             var picks = new List<Quote>();
             var used = new HashSet<int>();
@@ -381,21 +381,36 @@ internal sealed class ClaudePicks
     /// <summary>
     /// The remark in Traditional characters: the model asked for them still lets a Simplified one slip
     /// in now and then. Windows maps character by character, which is enough for a one-line remark;
-    /// the text is kept as it is if the mapping fails.
+    /// the text is kept as it is if the mapping fails. <see cref="AlsoTraditional"/> are left alone.
     /// </summary>
     private static string Traditional(string text)
     {
         if (text.Length == 0) return text;
         var buf = new char[text.Length * 2];
         int n = LCMapStringEx("zh-TW", LCMAP_TRADITIONAL_CHINESE, text, text.Length, buf, buf.Length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        return n > 0 ? new string(buf, 0, n) : text;
+        if (n <= 0) return text;
+        if (n == text.Length)                           // one for one, so the places match
+            for (int i = 0; i < n; i++)
+                if (AlsoTraditional.Contains(text[i])) buf[i] = text[i];
+        return new string(buf, 0, n);
     }
+
+    // Simplified forms that are also everyday characters in Taiwan, which the mapping would turn into
+    // another word or an unusual spelling (不准 into 不準, 症狀 into 癥狀, 平台 into 平臺).
+    private const string AlsoTraditional = "准台症划凶岩佣痴杆朴";
 
     private const uint LCMAP_TRADITIONAL_CHINESE = 0x04000000;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int LCMapStringEx(string locale, uint flags, string src, int srcLen, [Out] char[] dest, int destLen,
                                             IntPtr version, IntPtr reserved, IntPtr param);
+
+    /// <summary>
+    /// A slip the model makes now and then, always in the first remark: <c>"say":"...","}</c>, which made the
+    /// whole reply unreadable. Mended only in a reply that can't be read as it is.
+    /// </summary>
+    [System.Text.RegularExpressions.GeneratedRegex("\",\\s*\"\\s*\\}")]
+    private static partial System.Text.RegularExpressions.Regex StrayQuote();
 
     /// <summary>
     /// The first JSON array of objects in a reply, read from a '[' to where the array ends: text around it

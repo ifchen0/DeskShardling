@@ -45,6 +45,7 @@ internal enum ChatKind { User, Assistant, Step, Permission, Error, Info, Opening
 internal sealed class ClaudeChat : IDisposable
 {
     private const double IdleQuit = 300;                // seconds without a turn running before the CLI quits
+    private const double BackgroundQuit = 3600;         // the same while background work runs: quitting ends that too
     private const string InitRequest = "ds-init";       // our initialize request: its answer lists the commands
     private const string UsageRequest = "ds-usage";     // our get_usage request: the plan's limits, without a message
     private const double UsageReask = 60;               // seconds before the limits are asked for again
@@ -63,6 +64,8 @@ internal sealed class ClaudeChat : IDisposable
     private int _run;                                   // the current process's number (UI thread only)
     private readonly StringBuilder _stderr = new();
     private double _quietSince = double.NegativeInfinity;
+    private bool _backgroundWork;                       // commands or agents left running past their turn
+    private bool _cliTurn;                              // a turn runs, one the CLI began itself (woken by that work) included
     private ChatEntry? _streaming;                      // the assistant text being streamed in
     private int _nextId;
     private double _usageAskedAt = double.NegativeInfinity;
@@ -476,7 +479,7 @@ internal sealed class ClaudeChat : IDisposable
         }
         // Infinity: just started. A sign-in under way needs the CLI (it waits on the browser's answer).
         if (Busy || Waiting || _mcpPhase.Count > 0 || double.IsPositiveInfinity(_quietSince)) _quietSince = t;
-        else if (_process != null && t - _quietSince > IdleQuit) Stop();
+        else if (_process != null && t - _quietSince > (_backgroundWork || _cliTurn ? BackgroundQuit : IdleQuit)) Stop();
     }
 
     /// <summary>A permission request is waiting for the user.</summary>
@@ -520,6 +523,7 @@ internal sealed class ClaudeChat : IDisposable
             int run = ++_run;
             lock (_stderr) _stderr.Clear();
             _quietSince = double.PositiveInfinity;      // the idle clock starts at the first Pump
+            _backgroundWork = _cliTurn = false;
             new Thread(() => ReadOut(p, run)) { IsBackground = true, Name = "chat stdout" }.Start();
             new Thread(() => ReadErr(p)) { IsBackground = true, Name = "chat stderr" }.Start();
             Write(new JsonObject
@@ -656,6 +660,14 @@ internal sealed class ClaudeChat : IDisposable
                     SessionId = id;
                     SessionChanged = true;
                 }
+                _cliTurn = true;                        // sent as each turn begins
+                _quietSince = double.PositiveInfinity;  // the idle clock starts over
+                break;
+
+            case "system" when Str(e, "subtype") == "background_tasks_changed" &&
+                               e.TryGetProperty("tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array:
+                _backgroundWork = tasks.GetArrayLength() > 0;   // all that still run, each time one starts or ends
+                _quietSince = double.PositiveInfinity;
                 break;
 
             case "stream_event" when e.TryGetProperty("event", out var ev):
@@ -772,6 +784,8 @@ internal sealed class ClaudeChat : IDisposable
                             ContextWindow = window;
                             UsageChanged = true;
                         }
+                _cliTurn = false;
+                _quietSince = double.PositiveInfinity;
                 _turns = Math.Max(0, _turns - 1);
                 _streaming = null;
                 if (_turns == 0) CancelWaiting();       // nothing left running to answer them
