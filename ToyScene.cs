@@ -258,6 +258,7 @@ public sealed partial class ToyScene
     internal bool TestRoaming => _roamTarget != null;
     internal static string[] ActNames => RandomActs.Select(a => a.ToString()).ToArray();
     internal void TestLook(string name, float seconds) { _skew = 0; Express(Enum.Parse<Look>(name), seconds); }
+    internal string CrackLookState => _crackLook < 0 ? "-" : _crackHidden ? "hidden" : "seen";
     internal static string[] LookNames => Enum.GetNames<Look>();
 
     // Doze: nod off where it stands, then jerk awake; or (variant 1) come round slowly and shake it off.

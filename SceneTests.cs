@@ -298,6 +298,45 @@ internal static class SceneTests
             WriteSheet(Path.Combine(dir, $"cracks_{name}.png"), rows.ToArray());
             WriteSheet(Path.Combine(dir, $"chips_{name}.png"), chipRows.ToArray());
         }
+        RunCrackLooks(dir);
+    }
+
+    /// <summary>
+    /// The look at its own crack after it settles: a row per throw, shot every 0.3 s from when the look
+    /// starts. Prints when it started and ended, and whether the crack was in view.
+    /// </summary>
+    private static void RunCrackLooks(string dir)
+    {
+        var rows = new List<List<byte[]>>();
+        for (int i = 0; i < 8; i++)
+        {
+            var scene = NewScene(stir: false);
+            scene.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1080) });
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            var along = i % 2 == 0 ? Vector2.UnitX : Vector2.UnitY;
+            float reach = (along.X != 0 ? 1920 : 1080) - scene.BodyRadius - WallGap;
+            scene.P = along.X != 0 ? new Vector2(reach, 540) : new Vector2(960, reach);
+            for (double t = 0; t < 0.5; t += Dt) scene.Step(Dt);
+            scene.Reseed(Seed + i);
+            scene.Vel = along * (i < 4 ? 1200 : 2300);
+
+            using var cam = new Camera();
+            var frames = new List<byte[]>();
+            double start = -1, end = -1, next = 0;
+            string kind = "-";
+            for (double t = 0; t < 20 && frames.Count < 11; t += Dt)
+            {
+                scene.Step(Dt);
+                string now = scene.CrackLookState;
+                if (start < 0 && now != "-") { start = next = t; kind = now; }
+                if (start >= 0 && end < 0 && now == "-") end = t;
+                if (start >= 0 && t >= next - 1e-9) { frames.Add(cam.Shoot(scene)); next += 0.3; }
+            }
+            Console.Error.WriteLine(FormattableString.Invariant($"crack look {i}: {kind} {start:0.0}-{end:0.0} s"));
+            if (frames.Count > 0) rows.Add(frames);
+        }
+        if (rows.Count > 0) WriteSheet(Path.Combine(dir, "crack_looks.png"), rows.ToArray());
     }
 
     /// <summary>Throw the cube at the wall or floor of a desktop-sized field and shoot it at the given times.</summary>

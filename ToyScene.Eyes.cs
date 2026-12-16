@@ -509,6 +509,7 @@ public sealed partial class ToyScene
     private void UpdateFace(float dt)
     {
         _turning = false;
+        _crackGaze = null;
         if (SlingAim is { } aim && State == ToyState.Intact)
         {
             // Held in a slingshot: face where it will fly, as if eyeing a target a few cubes away.
@@ -546,6 +547,7 @@ public sealed partial class ToyScene
         if (_upright && MathF.Abs(Quaternion.Dot(Q, _uprightQ)) < 1 - 1e-6f) { _upright = false; _haveHeading = false; }
 
         bool awake = _sleep == 0 && !_sleepWanted;
+        if (LookAtCrack(dt, awake)) { TurnToHeading(dt); return; }
         if (awake && _glance <= 0 && (_peekWait -= dt) <= 0)
         {
             // With something to say it peeks at the cursor more often, and plainly (never doubtful).
@@ -689,6 +691,7 @@ public sealed partial class ToyScene
         if (_tossNext != null) look = _tossDir * (Edge * 0.12f);
         else if (FlyerSeen is { } fs && Calm && _roamTarget == null && Vector2.Distance(fs, P) > 1)
             look = Vector2.Normalize(fs - P) * (Edge * 0.12f);
+        if (_crackGaze is { } cg) look = cg;                // eyeing a crack in its own glass
         if (_nod > 0.02f) look = new Vector2(look.X * 0.5f, Edge * 0.12f);
         if (_working && Calm) look = new Vector2(0, Edge * 0.12f);   // watching the level rise
         if (Vector2.DistanceSquared(look, _eyeLookTarget) > GazeStep * GazeStep || look == Vector2.Zero) _eyeLookTarget = look;

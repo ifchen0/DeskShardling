@@ -184,6 +184,97 @@ public sealed partial class ToyScene
         if (crack.Segs.Count == 0) return;
         _cracks.Add(crack);
         if (_cracks.Count > MaxCracks) _cracks.RemoveAt(0);
+        // Of several hits in one throw, the hardest is the one it looks at.
+        if (_crackLook >= 0 || _crackToSee == null || !_cracks.Contains(_crackToSee) || crack.S >= _crackToSee.S) _crackToSee = crack;
+        _crackLook = -1;
+    }
+
+    // Noticing a crack: once it has settled and righted itself after the throw, one look at the crack.
+    // On a face turned toward the viewer it peers at it. On a face turned away it turns after it, but the
+    // crack turns along, so after a few tries it gives up with a doubtful look. A harder hit takes longer.
+    private const float CrackTug = 0.5f;                // seconds per try at turning far enough to see it
+    private const float CrackTugYaw = 0.5f, CrackTugPitch = 0.2f;   // rad per try
+    private const float CrackGiveUp = 1.3f;             // seconds of the doubtful look after the last try
+    private Crack? _crackToSee;                         // not looked at yet, or being looked at
+    private float _crackLook = -1;                      // seconds into the look (<0: not started)
+    private bool _crackHidden;                          // it is on a side turned away
+    private float _crackYaw, _crackPitch;               // the heading the look started from
+    private Vector2 _crackWay;                          // which way it turns after a hidden crack (screen axes)
+    private Vector3 _crackSpot;                         // the middle of the part it looks at, body space
+    private Vector2? _crackGaze;                        // where the eyes go this frame (offset, DIPs)
+
+    /// <summary>The look at a fresh crack; true while it has the heading. The cursor or an act goes first.</summary>
+    private bool LookAtCrack(float dt, bool awake)
+    {
+        if (_crackToSee is not { } crack) return false;
+        bool started = _crackLook >= 0;
+        bool busy = _act != IdleAct.None || _glance > 0 || (Cursor is { } c && FollowsCursor(c));
+        if (!awake || crack.Age > CrackHold || !_cracks.Contains(crack) || (started && (busy || _faceCalm < FaceBackAfter)))
+        {
+            _crackToSee = null; _crackLook = -1;
+            return false;
+        }
+        if (busy || _faceCalm < FaceBackAfter) return false;   // later, if the crack is still there
+        _sinceLook = 0;
+
+        if (!started)
+        {
+            float a = MathF.Abs(_toYaw);
+            if (!_haveHeading || a < RestMinYaw || a > MathF.PI / 2 - RestMinYaw) _toYaw = RestingYaw(_rng.Next(2) == 0 ? -1 : 1);
+            _toPitch = RestPitch;
+            _haveHeading = true;
+            if (!_upright || _yaw != _toYaw || _pitch != _toPitch) return true;   // get upright first
+            BeginCrackLook(crack);
+        }
+        _crackLook += dt;
+
+        if (!_crackHidden)
+        {
+            // From the middle of the eye face to the crack, as seen on screen.
+            var d = ToVector2(Vector3.Transform(_crackSpot - _eyeFace * (Edge / 2), Q));
+            _crackGaze = d / MathF.Max(d.Length(), Edge * 0.3f) * (Edge * 0.12f);
+            if (_crackLook >= 1 + crack.S) { _crackToSee = null; _crackLook = -1; }
+            return true;
+        }
+
+        int tries = crack.S > 0.5f ? 3 : 2;
+        int done = (int)(_crackLook / CrackTug);
+        if (done < tries)
+        {
+            _toYaw = WrapAngle(_crackYaw + _crackWay.X * CrackTugYaw * (done + 1));
+            _toPitch = _crackPitch - _crackWay.Y * CrackTugPitch * (done + 1);
+            _crackGaze = _crackWay * (Edge * 0.12f);
+            return true;
+        }
+        _toYaw = _crackYaw; _toPitch = _crackPitch;
+        if (_crackLook - dt < tries * CrackTug) LookDoubtful(CrackGiveUp);   // nothing there?
+        if (_crackLook >= tries * CrackTug + CrackGiveUp) { _crackToSee = null; _crackLook = -1; }
+        return true;
+    }
+
+    /// <summary>Pick the face to look at: the one with the most crack on it, of those in view if enough shows there.</summary>
+    private void BeginCrackLook(Crack crack)
+    {
+        var faces = crack.Segs.GroupBy(s => s.N).Select(g =>
+        {
+            float len = g.Sum(s => Vector3.Distance(s.A, s.B));
+            var mid = g.Aggregate(Vector3.Zero, (m, s) => m + (s.A + s.B) / 2 * Vector3.Distance(s.A, s.B)) / MathF.Max(len, 1e-3f);
+            return (N: g.Key, Len: len, Mid: mid, Seen: Vector3.Transform(g.Key, Q).Z > 0.2f);
+        }).OrderByDescending(f => f.Len).ToList();
+        float total = faces.Sum(f => f.Len);
+        int seen = faces.FindIndex(f => f.Seen && f.Len >= total * 0.25f);
+        var face = faces[Math.Max(seen, 0)];
+
+        _crackLook = 0;
+        _crackHidden = seen < 0;
+        _crackSpot = face.Mid;
+        _crackYaw = _toYaw; _crackPitch = _toPitch;
+        if (!_crackHidden) { Express(Look.Peer, 1 + crack.S); return; }
+        // Relative to the way it faces: underneath, on a side, or at the back (then round by the front,
+        // where its eyes stay in view).
+        var n = Vector3.Transform(face.N, _base);
+        _crackWay = MathF.Abs(n.Y) > 0.5f ? new Vector2(0, MathF.Sign(n.Y))
+                  : new Vector2(MathF.Abs(n.X) > 0.5f ? MathF.Sign(n.X) : -MathF.Sign(_yaw), 0);
     }
 
     /// <summary>Turn the surface direction <paramref name="d"/> by <paramref name="angle"/> about the face normal.</summary>
