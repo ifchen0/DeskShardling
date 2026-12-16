@@ -128,10 +128,11 @@ the machine. The hooks are async, so Claude never waits on them; each run takes 
 
 What it shows:
 
-- Background work (agents, commands run in the background): the liquid swirls like a blender's, the
-  cube itself still, and keeps swirling through idle tricks, wanders and drags (not while dozing), until the work is done (known for sure when the session's turn ends). A main
-  turn swirls it too while that session's window is out of view (see below), until the turn ends; a
-  turn cut short sends no end, so one quiet for 10 minutes is taken as over.
+- Claude at work (a turn under way, agents, commands run in the background), whether or not its window
+  is in view: the liquid swirls like a blender's, the cube itself still, and keeps swirling through idle tricks, wanders and drags (not while dozing), until the work is done (for background commands, known for sure when the session's turn ends).
+  It stops when you interrupt the turn, and while the turn waits for your answer (a question, a
+  permission; an approved command counts as waiting until it is done). A turn whose window was closed
+  sends no end, so one quiet for 10 minutes is taken as over.
 - Background agents (subagents): every step (*Reading Settings.cs*, *Searching for "ShowQuote"*, a
   command's description, ...), with the agent's task and the project under it. Their steps never
   appear in the chat, so these always come through.

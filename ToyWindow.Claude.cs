@@ -85,7 +85,7 @@ internal sealed partial class ToyWindow
         }
 
         _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
-        _scene.Stirring = BackgroundBusy(t) || MainTurnUnseen(t);
+        _scene.Stirring = BackgroundBusy(t) || MainTurnBusy(t);
         if (_claudeNext is not { } next) return;
         // A sticky one (a turn is over) waits however long it takes; a step soon means nothing.
         if (next.stickyFor == null && t - next.at > ClaudeStale) { _claudeNext = null; return; }
@@ -137,7 +137,7 @@ internal sealed partial class ToyWindow
             if (t - heard > ProjectForget) { _projects.Remove(p); break; }   // one an event is plenty
         string? agent = Str(e, "agent_id");
         TrackBackground(e, ev, session, agent, t);
-        TrackMainTurn(ev, session, agent, project, t);
+        TrackMainTurn(e, ev, session, agent, t);
 
         switch (ev)
         {
@@ -270,41 +270,99 @@ internal sealed partial class ToyWindow
         if (b.Tasks == 0 && b.Agents.Count == 0) _background.Remove(session);
     }
 
-    // Main turns in progress, for the swirl: from the prompt to its Stop. A turn cut short (interrupted,
-    // window closed) sends no Stop, so one that goes quiet for long is forgotten; a single long foreground
-    // command can outlast that and end the swirl early, which is the lesser fault.
-    private sealed class MainTurn { public required string Project; public bool FromChat; public double Heard; }
+    // Main turns in progress, for the swirl: from the prompt to its Stop. An interrupted turn sends no Stop
+    // but leaves a line in its transcript, so what is appended there is checked for it. One that ends without
+    // either (its window closed) is forgotten once quiet for long; a single long foreground command can
+    // outlast that and end the swirl early, which is the lesser fault.
+    private sealed class MainTurn
+    {
+        public string? Transcript;
+        public long Read;                               // how far into the transcript has been looked at
+        public bool Waiting;                            // held up until the user answers: not at work
+        public double Heard;
+    }
     private readonly Dictionary<string, MainTurn> _mainTurns = new();
     private const double MainTurnForget = 600;
-    private double _mainSeenAt = double.NegativeInfinity;
-    private bool _mainUnseen;
+    private const double TranscriptCheck = 1;           // seconds between looks at the transcripts
+    private double _transcriptsAt = double.NegativeInfinity;
 
-    private void TrackMainTurn(string ev, string session, string? agent, string project, double t)
+    private void TrackMainTurn(JsonElement e, string ev, string session, string? agent, double t)
     {
         if (ev == "UserPromptSubmit")
-            _mainTurns[session] = new MainTurn { Project = project, FromChat = _eventFromChat, Heard = t };
-        else if (ev is "Stop" or "StopFailure" && agent == null)
-            _mainTurns.Remove(session);
-        else if (_mainTurns.TryGetValue(session, out var turn))
-            turn.Heard = t;
+        {
+            string? path = Str(e, "transcript_path");
+            _mainTurns[session] = new MainTurn { Transcript = path, Read = FileLength(path), Heard = t };
+            return;
+        }
+        if (!_mainTurns.TryGetValue(session, out var turn)) return;
+        turn.Heard = t;
+        if (agent != null) return;                      // an agent's step: the turn itself hasn't moved
+        switch (ev)
+        {
+            case "Stop" or "StopFailure":
+                _mainTurns.Remove(session);
+                break;
+            case "PreToolUse":
+                turn.Waiting = false;
+                if (Str(e, "tool_name") is "AskUserQuestion" or "ExitPlanMode") Wait();
+                break;
+            // Not a background session's question: that one doesn't hold this turn up.
+            case "Notification" when Str(e, "notification_type") is var type && type != "agent_needs_input" &&
+                                     WaitsOnUser(type, Str(e, "message") ?? ""):
+                Wait();
+                break;
+        }
+
+        void Wait()
+        {
+            turn.Read = Math.Max(turn.Read, FileLength(turn.Transcript));   // only results from here on are the answer
+            turn.Waiting = true;
+        }
+    }
+
+    /// <summary>A main turn is at work, in view or not; one waiting for the user's answer isn't.</summary>
+    private bool MainTurnBusy(double t)
+    {
+        if (_mainTurns.Count == 0) return false;
+        if (t - _transcriptsAt >= TranscriptCheck)
+        {
+            _transcriptsAt = t;
+            foreach (var (session, turn) in _mainTurns)
+                if (ReadTranscript(turn, t) || t - turn.Heard > (turn.Waiting ? BackgroundForget : MainTurnForget))
+                    _mainTurns.Remove(session);
+        }
+        foreach (var turn in _mainTurns.Values)
+            if (!turn.Waiting) return true;
+        return false;
     }
 
     /// <summary>
-    /// A main turn is running where the user can't see it (its window hidden or mostly covered).
-    /// Window checks run at most once per <see cref="SeenReuse"/>.
+    /// Look at the whole lines added to a turn's transcript since last time. True if the user interrupted it.
+    /// A tool's result ends a wait: no hook tells of the answer itself, so an approved command counts as
+    /// waiting until it is done.
     /// </summary>
-    private bool MainTurnUnseen(double t)
+    private static bool ReadTranscript(MainTurn turn, double t)
     {
-        if (_mainTurns.Count == 0) return false;
-        if (t - _mainSeenAt < SeenReuse) return _mainUnseen;
-        _mainSeenAt = t;
-        foreach (var (session, turn) in _mainTurns)
-            if (t - turn.Heard > MainTurnForget) { _mainTurns.Remove(session); break; }   // one a check is plenty
-        _mainUnseen = false;
-        foreach (var turn in _mainTurns.Values)
-            if (!(turn.FromChat ? ChatSeen(t) : FindClaudeOnScreen(turn.Project))) { _mainUnseen = true; break; }
-        return _mainUnseen;
+        if (turn.Transcript == null || FileLength(turn.Transcript) <= turn.Read) return false;
+        try
+        {
+            using var f = new FileStream(turn.Transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            f.Position = turn.Read;
+            var bytes = new byte[f.Length - turn.Read];
+            var added = bytes.AsSpan(0, f.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false));
+            added = added[..(added.LastIndexOf((byte)'\n') + 1)];     // a line still being written: next time
+            if (added.IsEmpty) return false;
+            turn.Read += added.Length;
+            turn.Heard = t;
+            // Quoted inside another text (a tool's output, say) the quotes are escaped, so these don't match there.
+            if (added.IndexOf("\"text\":\"[Request interrupted by user"u8) >= 0) return true;
+            if (added.IndexOf("\"type\":\"tool_result\""u8) >= 0) turn.Waiting = false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return false;
     }
+
+    private static long FileLength(string? path) => path != null && new FileInfo(path) is { Exists: true } f ? f.Length : 0;
 
     /// <summary>The background work a Stop lists as not finished yet: running, or pending its start.</summary>
     private static int InFlight(JsonElement e)
