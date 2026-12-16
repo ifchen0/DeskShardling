@@ -10,6 +10,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
   <img src="assets/die.gif" width="480" alt="Clicked, the cube tumbles off as a die showing pips, lands on a face and its eyes come back">
 
 - Multi-monitor: it moves freely across monitors that touch; outer edges and gaps are walls.
+- Pick up and put down: held, it is drawn slightly larger, as if lifted off the desk. Let go all but still, it stays where you put it, tips flat onto its nearest face and squashes a little.
 - Drag and release: throw it, with spin following the drag direction. It slows to a stop with a steady friction rather than drifting on.
 - Slingshot: right-drag from the cube and pull back. It stays put and turns to face the way it will fly, with an arrow through it showing the aim; let go and it shoots off the opposite way, faster the further you pulled (full power at 6 times its radius). Let go back over the cube to call the shot off. A right-click that barely moves still opens the menu.
 - Catch: while it drifts or spins (thrown, knocked, swiped), moving the cursor onto it, or holding the cursor in its way, catches it: it stops dead with a little squash and wide eyes. No click needed. A cursor racing past still counts as a swipe, and the cursor that just let go of a throw does not catch it.

@@ -585,7 +585,7 @@ public sealed partial class ToyScene
 
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None ||
-        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || Resizing ||
+        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || LiftMoving || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged ||
         _flyer != null ||                               // a thrown plane flies on whatever the shape does
         _chips.Count > 0;                               // a husk's chips fly on even with the shape gone
@@ -811,6 +811,7 @@ public sealed partial class ToyScene
         if (_squash != 0) m *= AxisScale(_squashAxis, _squash);
         if (_actSquash != 0) m *= AxisScale(Vector2.UnitY, _actSquash);
         if (_shrink != 1) m *= Matrix3x2.CreateScale(_shrink);
+        if (LiftMoving) m *= LiftDeform();
         return m;
     }
 
@@ -864,7 +865,7 @@ public sealed partial class ToyScene
     public bool FullRate =>
         State != ToyState.Intact || Dragging || _drops.Count > 0 || _chips.Count > 0 || _roamTarget != null || _flyer != null ||
         (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 && !Hidden || _bubbles.Count > 0 ||
-        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || Resizing;
+        Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || LiftMoving || Resizing;
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
@@ -973,6 +974,7 @@ public sealed partial class ToyScene
         _stateTime += dtD;
         _time += dtD;
         UpdateHome();
+        UpdateLift(dt);
         if (_flash > 0) _flash = Math.Max(0, _flash - dtD * 2.0);
         if (_beacon > 0) _beacon = MathF.Max(0, _beacon - dt * 2f);
         if (GlowFading)

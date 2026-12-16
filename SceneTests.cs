@@ -267,6 +267,56 @@ internal static class SceneTests
         return new Result(DragRun, tilts, frames);
     }
 
+    // ---------------------------------------------------------------- lift test
+
+    private static readonly double[] LiftShots = { 0, 0.05, 0.1, 0.5, 1.0, 1.06, 1.12, 1.18, 1.3, 1.8 };
+
+    /// <summary>
+    /// Picks the cube up, drags it for a second and lets go: put down (top row), tossed gently
+    /// (middle) and thrown (bottom), shot at <see cref="LiftShots"/> seconds. Prints where it was let go and where it ended up.
+    /// Run with <c>--lift-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunLift(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var rows = new List<List<byte[]>>();
+        foreach (float speed in new[] { 0f, 100f, 900f })
+        {
+            var scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            scene.P = new Vector2(250, 300);
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            var grab = scene.P;
+            var frames = new List<byte[]>();
+            using var cam = new Camera();
+            scene.Dragging = scene.PickedUp = true;
+            Vector2 letGo = default;
+            int next = 0;
+            for (double t = 0; next < LiftShots.Length; t += Dt)
+            {
+                if (t >= LiftShots[next] - 1e-9) { frames.Add(cam.Shoot(scene)); next++; }
+                if (t < 1)
+                {
+                    float go = (float)Math.Clamp((t - 0.2) / 0.5, 0, 1);
+                    scene.DragTarget = grab + new Vector2(120 * go, 0);
+                    scene.W = go is > 0 and < 1 ? new Vector3(0, -1.5f, 0) + new Vector3(0.6f, 0, 0) : scene.W;
+                    scene.Cursor = scene.DragTarget;
+                }
+                else if (scene.Dragging)
+                {
+                    letGo = scene.P;
+                    scene.Vel = new Vector2(speed, 0);
+                    scene.Dragging = scene.PickedUp = false;
+                }
+                scene.Step(Dt);
+            }
+            Console.WriteLine(FormattableString.Invariant($"speed {speed}: let go at {letGo}, ended at {scene.P}, active {scene.IsActive}"));
+            rows.Add(frames);
+        }
+        WriteSheet(Path.Combine(dir, "lift.png"), rows.ToArray());
+    }
+
     // ---------------------------------------------------------------- crack test
 
     private static readonly float[] CrackSpeeds = { 800, 1500, 2400 };

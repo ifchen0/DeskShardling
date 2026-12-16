@@ -33,6 +33,11 @@ internal static class Program
             SceneTests.RunDrag(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--lift-test")
+        {
+            SceneTests.RunLift(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--eyes-test")
         {
             SceneTests.RunEyes(args[1]);
@@ -616,7 +621,7 @@ internal sealed partial class ToyWindow : IDisposable
 
         if (!_scene.Dragging && Vector2.Distance(p, _downPos) > DragThreshold && _scene.State == ToyState.Intact)
         {
-            _scene.Dragging = true;
+            _scene.Dragging = _scene.PickedUp = true;
             _scene.Vel = Vector2.Zero;
         }
         if (!_scene.Dragging) return;
@@ -641,7 +646,7 @@ internal sealed partial class ToyWindow : IDisposable
         {
             var v = TrailVelocity(_clock.Elapsed.TotalSeconds, p);
             _scene.Vel = Vector2.Clamp(v, new(-6000), new(6000));
-            _scene.Dragging = false;
+            _scene.Dragging = _scene.PickedUp = false;
         }
         else if (_scene.State == ToyState.Intact)
         {

@@ -533,7 +533,7 @@ public sealed partial class ToyScene
         // Floating eyes (a rearrange) keep turning to look: only they show the heading then.
         if (!_eyesFloat && (State != ToyState.Intact || !Calm) || _roamTarget != null)
         {
-            _faceCalm = 0; _upright = false; _haveHeading = false;
+            _faceCalm = 0; _upright = false; _haveHeading = false; _settling = false;
             return;
         }
         if (_act == IdleAct.Roll) return;               // the roll drives the pose; righting waits until it's over
@@ -545,6 +545,8 @@ public sealed partial class ToyScene
         _sinceLook += dt;
         W = Vector3.Zero;                               // the heading drives the pose now: no residual drift
         if (_upright && MathF.Abs(Quaternion.Dot(Q, _uprightQ)) < 1 - 1e-6f) { _upright = false; _haveHeading = false; }
+
+        if (_settling) { TurnToHeading(dt); return; }   // just put down: lies flat first, the way it was left
 
         bool awake = _sleep == 0 && !_sleepWanted;
         if (LookAtCrack(dt, awake)) { TurnToHeading(dt); return; }
@@ -627,12 +629,14 @@ public sealed partial class ToyScene
             if (angle < 0.002f)
             {
                 _yaw = _toYaw; _pitch = _toPitch; _upright = true;
+                _settling = false;
                 _meh = false;                           // righted: the unimpressed look from a swipe ends
                 _swipes = 0;
                 Q = _uprightQ = Posed(_yaw, _pitch);
                 return;
             }
-            Q = Quaternion.Normalize(Quaternion.Slerp(Q, target, MathF.Min(1, RightingSpeed * dt / angle)));
+            float speed = _settling ? MathF.Max(RightingSpeed, angle * SettleRate) : RightingSpeed;   // just put down: flat at once
+            Q = Quaternion.Normalize(Quaternion.Slerp(Q, target, MathF.Min(1, speed * dt / angle)));
             _turning = true;
             return;
         }
