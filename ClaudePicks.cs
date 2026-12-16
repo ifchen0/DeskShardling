@@ -22,6 +22,7 @@ internal sealed partial class ClaudePicks
 {
     private const string Model = "sonnet";
     private const int MaxTries = 3;                                       // sources tried in one request, when some turn out unfit
+    private const int LatestShown = 12;                                   // latest remarks on other matters it is shown, against catchphrases
     private static readonly TimeSpan Rest = TimeSpan.FromDays(3);         // a source remarked on sits out this long
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KeepFor = TimeSpan.FromHours(12);    // a stock this old is dropped
@@ -139,6 +140,20 @@ internal sealed partial class ClaudePicks
         return path.Length > f.Length && path.StartsWith(f, StringComparison.OrdinalIgnoreCase) && path[f.Length] is '\\' or '/';
     }
 
+    /// <summary>
+    /// Drop the picks already said: another copy of the toy (a test build) may have started with the same
+    /// stock. Reads the history file, so only when about to say one.
+    /// </summary>
+    public void DropSaid()
+    {
+        lock (_lock)
+        {
+            if (_state.Picks.Count == 0) return;
+            var said = LoadHistory().Said.Select(s => (s.Key, s.Text)).ToHashSet();
+            if (_state.Picks.RemoveAll(q => q.Key != null && said.Contains((q.Key, q.Text))) > 0) Save(StatePath, _state);
+        }
+    }
+
     /// <summary><paramref name="q"/> (from <see cref="Peek"/>) was shown: drop it and remember it was said.</summary>
     public void Commit(Quote q)
     {
@@ -173,7 +188,11 @@ internal sealed partial class ClaudePicks
                 if (source.Read() is not { } text) continue;
                 int most = text.Length < 3000 ? 3 : text.Length < 10_000 ? 4 : 5;
                 var said = history.Said.Where(s => s.Key.Equals(source.Path, StringComparison.OrdinalIgnoreCase)).Select(s => s.Text).ToList();
-                var (output, error) = Invoke(Prompt(source, text, most, said));
+                // Only what came from places that may still go to Claude: no notes while they are not quoted.
+                var others = history.Said.Where(s => !s.Key.Equals(source.Path, StringComparison.OrdinalIgnoreCase) &&
+                                                     (s.Key.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) || InFolder(s.Key, notesFolder)))
+                                         .Select(s => s.Text).TakeLast(LatestShown).ToList();
+                var (output, error) = Invoke(Prompt(source, text, most, said, others));
                 string? cost = null, title = null;
                 List<string>? says = null;
                 if (output != null) (title, says, cost, error) = ParseReply(output, most);
@@ -212,7 +231,7 @@ internal sealed partial class ClaudePicks
     /// up; asked for reactions but with the details left in, they made no sense to someone who had
     /// forgotten the text. It sees nothing else about the owner.
     /// </summary>
-    private static string Prompt(RemarkSource source, string text, int most, List<string> said)
+    private static string Prompt(RemarkSource source, string text, int most, List<string> said, List<string> others)
     {
         var (unit, titleLo, titleHi, sayLo, sayHi) = Language.Lengths;
         var sb = new StringBuilder();
@@ -250,6 +269,13 @@ internal sealed partial class ClaudePicks
             sb.AppendLine();
             sb.AppendLine("The toy already said these about it; go on to other points:");
             foreach (var s in said) sb.AppendLine("- " + s.Replace('\n', ' '));
+        }
+        if (others.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Its latest remarks, on other matters. They are here only so that it doesn't get a catchphrase: " +
+                          "don't reuse their set phrases, their endings or the way they are built.");
+            foreach (var s in others) sb.AppendLine("- " + s.Replace('\n', ' '));
         }
         sb.AppendLine();
         sb.AppendLine("Reply with JSON only: {\"title\": \"<title>\", \"say\": [\"<remark>\", ...]}");

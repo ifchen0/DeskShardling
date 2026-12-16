@@ -128,7 +128,9 @@ internal sealed partial class ToyWindow
     private bool SayPick(double t)
     {
         SyncPicksNotes();                               // settings may have changed since the last tick
-        if (!PicksEnabled || _picks.Peek() is not { } q) return false;
+        if (!PicksEnabled || !_picks.HasPending) return false;
+        _picks.DropSaid();
+        if (_picks.Peek() is not { } q) { _refillDue = true; return false; }
         if (!ShowQuote(q, t)) return false;
         _picks.Commit(q);
         if (!_picks.HasPending) _refillDue = true;
