@@ -27,6 +27,7 @@ internal sealed partial class ToyWindow
     private Quote? _panel;
     private Quote? _panelRemark;                        // still to be said, once the panel is printed and looked at
     private bool _panelRecalled;                        // brought back: all of it at once
+    private Quote? _brokenPanel;                        // whose panel was broken: brought back, only its bubble is
     private bool _panelClosing;
     private bool _panelClear;                           // the cursor has been off it since it came up: a touch breaks it
     private double _panelStart, _panelPrinted, _panelTalkAt, _panelEnd;
@@ -52,6 +53,7 @@ internal sealed partial class ToyWindow
         _lastFaded = null;
         _claudeBubble = false;
         _panel = q;
+        _brokenPanel = null;
         _panelRemark = q.Shown ? null : q;
         _panelRecalled = recalled;
         _panelClosing = false;
@@ -84,6 +86,7 @@ internal sealed partial class ToyWindow
             _scene.BreakSheet(_panelRect, _scene.Cursor!.Value);
             if (_panelRemark != null)                   // still looking at it: no staring on at where it was
                 _scene.LookToward(new Vector2((float)(_panelRect.X + _panelRect.Width / 2), (float)(_panelRect.Y + _panelRect.Height / 2)), 0.8);
+            _brokenPanel = _panel;
             _panel = null;
             _panelRemark = null;
             if (_bubble == null) _bubbleGoneAt = t;

@@ -212,7 +212,8 @@ internal sealed partial class ToyWindow
 
     /// <summary>
     /// The cursor just came onto the shape a few seconds after a bubble faded out on its own: show that one
-    /// again, as it was (no hop, no typewriter). Not one clicked away, nor while the shape can't talk.
+    /// again, as it was (no hop, no typewriter), without its panel if that was broken. Not one clicked away,
+    /// nor while the shape can't talk.
     /// </summary>
     private void RecallBubble(double t)
     {
@@ -222,7 +223,8 @@ internal sealed partial class ToyWindow
         if (!entered || Showing || _lastFaded is not { } last) return;
         if (t - _bubbleGoneAt > RecallWindow) { _lastFaded = null; return; }
         if (_scene.Dragging || _pressed) return;
-        if (ShowQuote(last.q, t, recalled: true)) _claudeBubble = last.claude;
+        bool shown = ReferenceEquals(last.q, _brokenPanel) ? ShowBubble(last.q, t, recalled: true) : ShowQuote(last.q, t, recalled: true);
+        if (shown) _claudeBubble = last.claude;
     }
 
     /// <summary>Every frame while shown: follow the shape, fade in and out. True while it is still changing.</summary>
