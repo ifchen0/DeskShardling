@@ -989,7 +989,6 @@ internal sealed partial class ToyWindow : IDisposable
     /// </summary>
     private sealed class Graphics : IDisposable
     {
-        private readonly IntPtr _hwnd;
         private readonly float _scale;
         private readonly ID3D11Device _d3d;
         private readonly IDXGIDevice _dxgi;
@@ -1037,7 +1036,6 @@ internal sealed partial class ToyWindow : IDisposable
 
         public Graphics(IntPtr hwnd, float scale)
         {
-            _hwnd = hwnd;
             _scale = scale;
             D3D11.D3D11CreateDevice(null, Vortice.Direct3D.DriverType.Hardware, DeviceCreationFlags.BgraSupport,
                 new[] { Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_0 },

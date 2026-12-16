@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 
 namespace DeskShardling;
@@ -627,9 +624,6 @@ public sealed partial class ToyScene
 
     /// <summary>Asleep or dozing off.</summary>
     public bool Dozing => _sleep > 0 || _sleepWanted;
-
-    /// <summary>The glass colour right now.</summary>
-    public Rgb Tint => Tints[_hueIndex];
 
     /// <summary>
     /// The user shook the cursor to find it: if it's already close, a hop and a flash to say "here";

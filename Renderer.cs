@@ -108,15 +108,6 @@ public sealed class Renderer : IDisposable
     public void LineShadow(Vector3 a, Vector3 b, float alpha, float width, float pad) =>
         _rt.DrawLine(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y), Brush(ShadowColor, alpha), width + 2 * pad, _roundCaps);
 
-    public void FillRoundedRect(Vector2 topLeft, Vector2 size, float radius, Rgb c, float alpha = 1) =>
-        _rt.FillRoundedRectangle(Rounded(topLeft, size, radius), Brush(c, alpha));
-
-    public void StrokeRoundedRect(Vector2 topLeft, Vector2 size, float radius, Rgb c, float alpha, float width) =>
-        _rt.DrawRoundedRectangle(Rounded(topLeft, size, radius), Brush(c, alpha), width);
-
-    private static RoundedRectangle Rounded(Vector2 topLeft, Vector2 size, float radius) =>
-        new(new System.Drawing.RectangleF(topLeft.X, topLeft.Y, size.X, size.Y), radius, radius);
-
     public void Text(Vortice.DirectWrite.IDWriteTextLayout layout, Vector2 origin, Rgb c, float alpha) =>
         _rt.DrawTextLayout(origin, layout, Brush(c, alpha));
 

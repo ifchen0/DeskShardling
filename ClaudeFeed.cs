@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.IO;
 using System.IO.Pipes;
 
 namespace DeskShardling;
@@ -25,8 +24,6 @@ internal sealed class ClaudeFeed : IDisposable
     }
 
     public bool TryTake(out string json) => _messages.TryDequeue(out json!);
-
-    public bool HasMessages => !_messages.IsEmpty;
 
     private async Task Listen()
     {

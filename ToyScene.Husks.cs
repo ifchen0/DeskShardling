@@ -382,8 +382,6 @@ public sealed partial class ToyScene
         StartTrail(thrown: true);
     }
 
-    internal bool Roaming => _roamTarget != null;
-
     internal bool HasPendingHusk => _pendingHusks.Count > 0;
 
     internal static string[] HuskActNames => HuskActs.Select(a => a.ToString()).Append("Morph").ToArray();

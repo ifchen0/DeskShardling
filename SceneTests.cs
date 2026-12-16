@@ -1,4 +1,3 @@
-using System.IO;
 using System.Numerics;
 using Vortice.Direct2D1;
 using Vortice.DXGI;
@@ -674,7 +673,7 @@ internal static class SceneTests
             var frames = new List<byte[]>();
             var view = home + new Vector2(90, 0);
             double time = 0;
-            for (; time < 10 && scene.Roaming; time += Dt)
+            for (; time < 10 && scene.TestRoaming; time += Dt)
             {
                 scene.Step(Dt);
                 if (frames.Count < 7 && time >= 0.6 * (frames.Count + 1)) frames.Add(cam.Shoot(scene, view, 0.9f));

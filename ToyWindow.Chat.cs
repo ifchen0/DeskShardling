@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.IO;
 using static DeskShardling.Win32;
 
 namespace DeskShardling;
