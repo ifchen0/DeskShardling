@@ -411,8 +411,8 @@ internal static class SceneTests
             frames.Add(cam.Shoot(scene, centre, scale));
             if (scene.CrackStray > 0.01f)
                 Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: crack off the surface by {scene.CrackStray:0.00} DIP"));
-            if (scene.ChipStray > 0.01f)
-                Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: a chip out of its layer by {scene.ChipStray:0.0} DIP"));
+            if (scene.BurstStray > 0.01f)
+                Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: a chip or drop out of its layer by {scene.BurstStray:0.0} DIP"));
         }
         return frames;
     }

@@ -28,7 +28,7 @@ public sealed partial class ToyScene
         _level = 0;                                     // fills up once there, as after assembling
         _vanishing = false;
         _shardFade = 1;
-        _drops.Clear();
+        ClearDrops();
         SetState(ToyState.Intact);
         _shrink = VanishMin;
         _pop = Pop.In;

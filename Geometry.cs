@@ -9,6 +9,22 @@ public readonly record struct Rect(double X, double Y, double Width, double Heig
     public double Bottom => Y + Height;
 
     public bool IntersectsWith(Rect o) => o.Left < Right && Left < o.Right && o.Top < Bottom && Top < o.Bottom;
+    public bool Contains(Rect o) => Left <= o.Left && Top <= o.Top && o.Right <= Right && o.Bottom <= Bottom;
+}
+
+/// <summary>Grows to hold what is added to it.</summary>
+internal sealed class Box
+{
+    private System.Numerics.Vector2 _min = new(float.MaxValue), _max = new(float.MinValue);
+
+    public void Add(System.Numerics.Vector2 p, float radius)
+    {
+        var r = new System.Numerics.Vector2(radius);
+        _min = System.Numerics.Vector2.Min(_min, p - r);
+        _max = System.Numerics.Vector2.Max(_max, p + r);
+    }
+
+    public Rect ToRect() => new(_min.X, _min.Y, _max.X - _min.X, _max.Y - _min.Y);
 }
 
 /// <summary>Rectangle in device pixels.</summary>

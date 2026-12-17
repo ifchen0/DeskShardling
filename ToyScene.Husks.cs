@@ -319,7 +319,7 @@ public sealed partial class ToyScene
         _husksChanged = true;
         if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
         float burst = 40 + 0.15f * push.Length();
-        var chips = new ChipBurst();
+        var chips = new Burst();
         foreach (var t in h.Tris)
         {
             var c = (t.W[0] + t.W[1] + t.W[2]) / 3;
@@ -355,7 +355,7 @@ public sealed partial class ToyScene
             for (int y = 0; y <= ny; y++)
                 g[x, y] = new Vector2((float)box.X + w * (x + (x > 0 && x < nx ? Rand(-0.3f, 0.3f) : 0)),
                                       (float)box.Y + h * (y + (y > 0 && y < ny ? Rand(-0.3f, 0.3f) : 0)));
-        var chips = new ChipBurst();
+        var chips = new Burst();
         for (int x = 0; x < nx; x++)
             for (int y = 0; y < ny; y++)
             {

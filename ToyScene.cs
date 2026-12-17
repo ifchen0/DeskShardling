@@ -471,12 +471,19 @@ public sealed partial class ToyScene
     // Droplets: the liquid bursts out as falling drops when the cube shatters.
     private const float DropGravity = 1800f;            // DIPs/s^2, screen down
     private const int MaxDrops = 24;                    // at a full cube
-    private sealed class Drop
+    internal sealed class Drop
     {
         public Vector2 Pos, Vel;
         public float R, Life, Age;
+        public Vector2 Tail => Pos - Vel * 0.012f;      // drawn as a streak from here
     }
-    private readonly List<Drop> _drops = new();
+    private bool Dripping => _bursts.Any(b => b.Drops.Count > 0);
+
+    private void ClearDrops()
+    {
+        foreach (var b in _bursts) b.Drops.Clear();
+        _bursts.RemoveAll(b => b.Chips.Count == 0);
+    }
 
     // Swipe (read from the polled cursor, no click needed): a fast swipe right past the cube spins it.
     private const float NudgeRange = Radius * 1.6f;    // the swipe must pass this close to the center
@@ -587,14 +594,14 @@ public sealed partial class ToyScene
     private bool Sloshing => _tilt != Vector2.Zero || _tiltVel != Vector2.Zero;
 
     /// <summary>Faded away after shattering, waiting to reappear: nothing to draw.</summary>
-    private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
+    private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && !Dripping;
 
     /// <summary>Leaving and fully faded: the window can close.</summary>
     public bool Left => _leaving && (Gone || PoppedOut) && _bursts.Count == 0;
 
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None ||
-        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _bursts.Count > 0 || Squashing || LiftMoving || Resizing ||
+        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _bursts.Count > 0 || Squashing || LiftMoving || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged ||
         _flyer != null ||                               // a thrown plane flies on whatever the shape does
         _bursts.Count > 0;                              // a husk's chips fly on even with the shape gone
@@ -691,7 +698,7 @@ public sealed partial class ToyScene
         P = spot;
         Vel = Vector2.Zero;
         W = Vector3.Zero;
-        _drops.Clear();
+        ClearDrops();
         Intro();                                        // shards fly in from around the new spot
     }
 
@@ -898,16 +905,13 @@ public sealed partial class ToyScene
         if (Calm && _act == IdleAct.None && _roamTarget == null && !Dozing) StartAct(IdleAct.Hop);
     }
 
-    /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything. (Chips have layers of their own: <see cref="Bursts"/>.)</summary>
-    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0 || SlingAim != null;
-
     /// <summary>
     /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
     /// roaming, visiting, an idle trick): draw every frame, since lower rates read as lag.
     /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
     /// </summary>
     public bool FullRate =>
-        State != ToyState.Intact || Dragging || _drops.Count > 0 || _bursts.Count > 0 || _roamTarget != null || _flyer != null ||
+        State != ToyState.Intact || Dragging || _bursts.Count > 0 || _roamTarget != null || _flyer != null ||
         (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 && !Hidden || _bubbles.Count > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || LiftMoving || Resizing;
 
@@ -1103,13 +1107,7 @@ public sealed partial class ToyScene
                 case ToyState.Shattered:
                     if (_morph) { StepMorphShard(s, dt); break; }
                     if (_piecesStill) break;
-                    if (_onDesk) s.Vel += Down * (DeskGravity * dt);
-                    s.Vel *= MathF.Exp(-1.4f * dt);
-                    s.Spin *= MathF.Exp(-0.6f * dt);
-                    s.Pos += s.Vel * dt;
-                    s.Rot = Integrate(s.Rot, s.Spin, dt);
-                    if (_onDesk) CollideDesk(s, dt);
-                    CollideShard(s);
+                    StepPiece(s, dt);
                     break;
 
                 case ToyState.Reforming:
@@ -1123,8 +1121,7 @@ public sealed partial class ToyScene
 
         UpdateSlosh(dt);
         UpdateCracks(dtD);
-        UpdateChips(dt);
-        UpdateDrops(dt);
+        UpdateBursts(dt);
         UpdateBubbles(dt);
         UpdateFizz(dt);
 
@@ -1212,8 +1209,9 @@ public sealed partial class ToyScene
         _settledAt = new Vector2(float.NaN);            // laid out again on the next check
         foreach (var s in _shards) { s.Pos += d3; s.FromPos += d3; }
         foreach (var b in _bubbles) b.Pos += d;
-        foreach (var dr in _drops) dr.Pos += d;
         ShiftBursts(d);
+        _piecesArea = null;
+        _areaStale = true;
         ShiftHusks(d);
     }
 
@@ -1241,7 +1239,7 @@ public sealed partial class ToyScene
         _shardFade = 0;                                 // pieces fade in as they fly together
         _eyesFloat = false;
         _fadeInTime = 0.5f;
-        _drops.Clear();
+        ClearDrops();
         foreach (var s in _shards)
         {
             float a = Rand(0, 2 * MathF.PI), dist = Rand(120, 320);
@@ -2703,6 +2701,7 @@ public sealed partial class ToyScene
         var q = DisplayQ;
         var c = new Vector3(DisplayP, 0);
         int count = (int)MathF.Ceiling(MaxDrops * _level);
+        var burst = new Burst();
         for (int tries = 0; tries < count * 20 && count > 0; tries++)
         {
             var body = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * (Edge / 2 * _size);
@@ -2711,7 +2710,7 @@ public sealed partial class ToyScene
             var p = new Vector2(w.X, w.Y);
             var outward = p - DisplayP;
             outward = outward.LengthSquared() > 1e-4f ? Vector2.Normalize(outward) : new Vector2(Rand(-1, 1), -1);
-            _drops.Add(new Drop
+            burst.Drops.Add(new Drop
             {
                 Pos = p,
                 Vel = Vel * 0.4f + push * 0.5f + outward * Rand(0.3f, 1.1f) * power * 0.8f
@@ -2721,31 +2720,37 @@ public sealed partial class ToyScene
             });
             count--;
         }
+        AddBurst(burst);
     }
 
-    private void UpdateDrops(float dt)
+    private void UpdateDrops(List<Drop> drops, float dt)
     {
-        for (int i = _drops.Count - 1; i >= 0; i--)
+        for (int i = drops.Count - 1; i >= 0; i--)
         {
-            var d = _drops[i];
+            var d = drops[i];
             d.Age += dt;
-            if (d.Age >= d.Life) { _drops.RemoveAt(i); continue; }
-            d.Vel.Y += DropGravity * dt;
-            d.Vel *= MathF.Exp(-0.8f * dt);
-            d.Pos += d.Vel * dt;
-            if (_dropFloor is { } floor && d.Pos.Y > floor - d.R)
-            {
-                // Spilled on the desk: splat and slide, as on the screen's bottom edge.
-                d.Pos.Y = floor - d.R;
-                if (d.Vel.Y > 0) { d.Vel.Y *= -0.15f; d.Vel.X *= 0.6f; }
-            }
-            if (Field == null) continue;
-            var (p, nx, ny) = Field.Confine(d.Pos, d.R);
-            d.Pos = p;
-            // Drops barely bounce: they splat and slide.
-            if (nx != 0) d.Vel.X = MathF.Abs(d.Vel.X) * nx * 0.2f;
-            if (ny != 0) { d.Vel.Y = MathF.Abs(d.Vel.Y) * ny * 0.15f; d.Vel.X *= 0.6f; }
+            if (d.Age >= d.Life) drops.RemoveAt(i);
+            else StepDrop(d, dt);
         }
+    }
+
+    private void StepDrop(Drop d, float dt)
+    {
+        d.Vel.Y += DropGravity * dt;
+        d.Vel *= MathF.Exp(-0.8f * dt);
+        d.Pos += d.Vel * dt;
+        if (_dropFloor is { } floor && d.Pos.Y > floor - d.R)
+        {
+            // Spilled on the desk: splat and slide, as on the screen's bottom edge.
+            d.Pos.Y = floor - d.R;
+            if (d.Vel.Y > 0) { d.Vel.Y *= -0.15f; d.Vel.X *= 0.6f; }
+        }
+        if (Field == null) return;
+        var (p, nx, ny) = Field.Confine(d.Pos, d.R);
+        d.Pos = p;
+        // Drops barely bounce: they splat and slide.
+        if (nx != 0) d.Vel.X = MathF.Abs(d.Vel.X) * nx * 0.2f;
+        if (ny != 0) { d.Vel.Y = MathF.Abs(d.Vel.Y) * ny * 0.15f; d.Vel.X *= 0.6f; }
     }
 
     /// <summary>
@@ -2849,6 +2854,18 @@ public sealed partial class ToyScene
         Impact(speed);
     }
 
+    /// <summary>A loose piece's flight for one step.</summary>
+    private void StepPiece(Shard s, float dt)
+    {
+        if (_onDesk) s.Vel += Down * (DeskGravity * dt);
+        s.Vel *= MathF.Exp(-1.4f * dt);
+        s.Spin *= MathF.Exp(-0.6f * dt);
+        s.Pos += s.Vel * dt;
+        s.Rot = Integrate(s.Rot, s.Spin, dt);
+        if (_onDesk) CollideDesk(s, dt);
+        CollideShard(s);
+    }
+
     private void CollideShard(Shard s)
     {
         if (Field == null) return;
@@ -2885,10 +2902,9 @@ public sealed partial class ToyScene
         float h = Edge / 2 * _size;
         var centre = new Vector3(P, 0);
         _deskPoint = centre + Down * h;                 // the middle of the bottom face
-        Shatter(Vector2.Zero, 140, byUser: false);
+        // The drops stop where the desk plane crosses the screen plane (z = 0).
+        Shatter(Vector2.Zero, 140, byUser: false, dropFloor: _deskPoint.Y - Down.Z * _deskPoint.Z / Down.Y);
         _onDesk = true;
-        // Where the desk plane crosses the screen plane (z = 0): the line the drops stop at.
-        _dropFloor = _deskPoint.Y - Down.Z * _deskPoint.Z / Down.Y;
         _vanishing = false;                             // an accident: it pulls itself together where it fell
         _keepBroken = _idleToss;                        // nobody saw it fall: it lies there until found
         foreach (var s in _shards) s.Vel += -Down * Rand(30, 120);  // a little hop up off the desk
@@ -2905,6 +2921,7 @@ public sealed partial class ToyScene
     {
         State = s;
         _stateTime = 0;
+        _areaStale = true;
         _piecesStill = false;
         _keepBroken = false;                            // set again by the break that wants it
         _morph = false;                                 // likewise the rearrange
@@ -2942,7 +2959,7 @@ public sealed partial class ToyScene
                 return;
             }
         }
-        if (_piecesStill || _stateTime < DeskBrokenTime || _drops.Count > 0) return;
+        if (_piecesStill || _stateTime < DeskBrokenTime || Dripping) return;
         foreach (var s in _shards)
             if (s.Vel.LengthSquared() > 4 || s.Spin.LengthSquared() > 0.04f) return;
         foreach (var s in _shards) { s.Vel = Vector3.Zero; s.Spin = Vector3.Zero; }
@@ -2954,14 +2971,14 @@ public sealed partial class ToyScene
     // ---------------------------------------------------------------- interaction
 
     /// <summary>Break into shards. <paramref name="push"/> biases the burst direction; <paramref name="byUser"/> counts toward wariness.</summary>
-    public void Shatter(Vector2 push, float power, bool byUser = true)
+    public void Shatter(Vector2 push, float power, bool byUser = true, float? dropFloor = null)
     {
         if (State != ToyState.Intact) return;
         if (byUser) NoteBreak();
         GlassSfx.Shatter(power + push.Length(), P, push);
         Interrupt();
         _onDesk = false;
-        _dropFloor = null;
+        _dropFloor = dropFloor;
         SpawnDrops(push, power); // before the state change: the liquid is only defined while whole
         _spilled = true;
         SetState(ToyState.Shattered);
@@ -3203,7 +3220,6 @@ public sealed partial class ToyScene
         DrawCracks(r, Shape, edgeColor, lineScale, front: true);
         if ((!broken || _eyesFloat) && !HideEyes) DrawEyes(r, deform);
         if (!broken && _die > 0) DrawPips(r, deform);
-        DrawDrops(r);
         DrawBubbles(r);
         r.Opacity = 1;
         DrawSlingArrow(r);
@@ -3213,14 +3229,13 @@ public sealed partial class ToyScene
     private const float ShardRimWidth = 0.6f, ShardRimAlpha = 0.4f;   // the pieces' rim, relative to the whole shape's
 
     /// <summary>Each drop is a short round-capped streak along its motion, fading at the end of its life.</summary>
-    private void DrawDrops(Renderer r)
+    private void DrawDrops(Renderer r, List<Drop> drops)
     {
-        foreach (var d in _drops)
+        foreach (var d in drops)
         {
             float fade = Math.Clamp((d.Life - d.Age) / 0.4f, 0, 1);
-            var tail = d.Pos - d.Vel * 0.012f;
             // Match the liquid's front faces inside the cube, not a highlight.
-            r.Line(new Vector3(d.Pos, 0), new Vector3(tail, 0), Shade(_dropWater, 0.7f), (OpaqueWater ? 1 : 0.45f) * fade, d.R * 2, roundCaps: true);
+            r.Line(new Vector3(d.Pos, 0), new Vector3(d.Tail, 0), Shade(_dropWater, 0.7f), (OpaqueWater ? 1 : 0.45f) * fade, d.R * 2, roundCaps: true);
         }
     }
 

@@ -145,7 +145,7 @@ internal static class Program
 /// The toy's window and frame loop. A topmost, click-through window covers every monitor but has no
 /// redirection bitmap: its content is a DirectComposition visual, so Windows composes it straight from
 /// the GPU (no per-frame copy back to memory as with layered windows). While whole, the shape is drawn
-/// into a small swap chain moved by the visual's offset; while pieces fly, into one covering the screen.
+/// into a small swap chain moved by the visual's offset; while pieces fly, into a still one as large as they go.
 /// The window catches the mouse only while the cursor is over the shape.
 /// Scene coordinates are DIPs from the virtual screen's top-left, one scale (system DPI) on every monitor;
 /// the app is per-monitor DPI aware so all Win32 coordinates are physical pixels.
@@ -161,7 +161,7 @@ internal sealed partial class ToyWindow : IDisposable
     private const double AwayDay = 300;                 // seconds without input before it dozes off
     private const double AwayNight = 60;                // ... between midnight and 6 am
     private const float SmallMargin = 6;                // DIPs around the drawn extent in the small surface
-    private const double WideRelease = 3;               // seconds unused before the screen-sized surface is freed
+    private const double WideRelease = 3;               // seconds unused before the pieces' surface is freed
 
     private readonly ToyScene _scene = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -989,8 +989,8 @@ internal sealed partial class ToyWindow : IDisposable
 
     /// <summary>
     /// Direct3D / Direct2D / DirectComposition objects. Two swap chains: a small one following the whole
-    /// shape (moved by the visual's offset, so position and content change together), and one covering
-    /// the window, created only while pieces fly and freed a few seconds after.
+    /// shape (moved by the visual's offset, so position and content change together), and one covering where
+    /// the pieces go (all of the window for the sling's arrow), created only while needed and freed a few seconds after.
     /// </summary>
     private sealed partial class Graphics : IDisposable
     {
@@ -1007,12 +1007,14 @@ internal sealed partial class ToyWindow : IDisposable
         private readonly IDCompositionVisual _root, _visual, _bubbleVisual;
         private readonly IDCompositionEffectGroup _bubbleFade;
         private Surface? _small, _wide, _shown, _bubble;
+        private Surface? _wideWas;                     // shown while the one replacing it gets ready
+        private Int32Rect _wideAt, _wideWasAt;         // where they are, client pixels
         private double _wideLastUsed, _wideReadyAt;
         private const double WideSettle = 0.035;   // seconds a new wide surface (or a burst's layer) waits before showing
         private IDWriteFactory? _dwrite;                // created on the first bubble
         // Husks: one still layer each, under the shape, drawn once when it first shows.
         private readonly Dictionary<int, HuskLayer> _huskLayers = new();
-        // Chips in the air: a still layer per burst, above the shape, drawn each frame.
+        // Chips and drops in the air: a still layer per burst, above the shape, drawn each frame.
         private readonly Dictionary<int, BurstLayer> _burstLayers = new();
 
         private sealed class BurstLayer : IDisposable
@@ -1105,12 +1107,24 @@ internal sealed partial class ToyWindow : IDisposable
             // A swap chain just made shows blank if put on screen before its first frame has been composed
             // (seen within one refresh): draw into it, but keep what is on screen (and any husk layer going
             // away) for a couple of refreshes first. The loop isn't paced by then, so this goes by time.
-            if (scene.NeedsWideView)
+            if (scene.WideArea() is { } area)
             {
-                if (_wide == null) { _wide = CreateSurface(virt.Width - 2, virt.Height - 2); _wideReadyAt = t + WideSettle; }
+                var at = ToClient(area, virt);
+                // One left over from before does if it isn't far too large; the one on screen does if it covers.
+                bool covers = _wide != null && _wideAt.X <= at.X && _wideAt.Y <= at.Y &&
+                              _wideAt.X + _wideAt.Width >= at.X + at.Width && _wideAt.Y + _wideAt.Height >= at.Y + at.Height;
+                bool tooLarge = _shown != _wide && t >= _wideReadyAt && (long)_wideAt.Width * _wideAt.Height > 2L * at.Width * at.Height;
+                if (_wide == null || !covers || tooLarge)
+                {
+                    if (_wide != null && _shown == _wide) { _wideWas = _wide; _wideWasAt = _wideAt; }
+                    else _wide?.Dispose();
+                    _wide = CreateSurface(at.Width, at.Height);
+                    _wideAt = at;
+                    _wideReadyAt = t + WideSettle;
+                }
                 _wideLastUsed = t;
                 s = _wide;
-                offset = Vector2.Zero;
+                offset = new Vector2(_wideAt.X, _wideAt.Y);
             }
             else
             {
@@ -1127,20 +1141,14 @@ internal sealed partial class ToyWindow : IDisposable
                 if (_wide != null && t - _wideLastUsed > WideRelease) ReleaseWide();
             }
 
-            // Scene DIPs -> surface DIPs: the window sits 1 px in from the virtual screen's corner.
-            _dc.Target = s.Bitmap;
-            _dc.BeginDraw();
-            _dc.Clear(new Color4(0, 0, 0, 0));
-            _dc.Transform = Matrix3x2.CreateTranslation(-(offset.X + 1) / _scale, -(offset.Y + 1) / _scale);
-            scene.Draw(_renderer);
-            _dc.EndDraw().CheckError();
-            _dc.Target = null;
-            s.Swap.Present(1, PresentFlags.None).CheckError();
-
+            DrawShape(scene, s, offset, 1);
             bool fresh = s == _wide && t < _wideReadyAt;
+            if (fresh && _wideWas != null) DrawShape(scene, _wideWas, new Vector2(_wideWasAt.X, _wideWasAt.Y), 0);
             if (!fresh)
             {
                 if (_shown != s) { _visual.SetContent(s.Swap); _shown = s; }
+                _wideWas?.Dispose();
+                _wideWas = null;
                 _visual.SetOffsetX(offset.X);
                 _visual.SetOffsetY(offset.Y);
             }
@@ -1151,8 +1159,31 @@ internal sealed partial class ToyWindow : IDisposable
             _uncommitted = false;
         }
 
+        private void DrawShape(ToyScene scene, Surface s, Vector2 offset, uint sync)
+        {
+            // Scene DIPs -> surface DIPs: the window sits 1 px in from the virtual screen's corner.
+            _dc.Target = s.Bitmap;
+            _dc.BeginDraw();
+            _dc.Clear(new Color4(0, 0, 0, 0));
+            _dc.Transform = Matrix3x2.CreateTranslation(-(offset.X + 1) / _scale, -(offset.Y + 1) / _scale);
+            scene.Draw(_renderer);
+            _dc.EndDraw().CheckError();
+            _dc.Target = null;
+            s.Swap.Present(sync, PresentFlags.None).CheckError();
+        }
+
+        /// <summary>Scene DIPs to whole client pixels, nothing past the window's edges.</summary>
+        private Int32Rect ToClient(Rect r, Int32Rect virt)
+        {
+            int x0 = (int)Math.Clamp(Math.Floor(r.Left * _scale - 1), 0, virt.Width - 3);
+            int y0 = (int)Math.Clamp(Math.Floor(r.Top * _scale - 1), 0, virt.Height - 3);
+            int x1 = (int)Math.Clamp(Math.Ceiling(r.Right * _scale - 1), x0 + 1, virt.Width - 2);
+            int y1 = (int)Math.Clamp(Math.Ceiling(r.Bottom * _scale - 1), y0 + 1, virt.Height - 2);
+            return new Int32Rect(x0, y0, x1 - x0, y1 - y0);
+        }
+
         /// <summary>
-        /// Draw each burst of chips on its layer, and drop the layers of those gone. A layer never moves, so its
+        /// Draw each burst of chips or drops on its layer, and drop the layers of those gone. A layer never moves, so its
         /// frames can't come apart from its place. True while one is too new to show.
         /// </summary>
         private bool SyncBursts(ToyScene scene, Int32Rect virt, double t)
@@ -1170,17 +1201,13 @@ internal sealed partial class ToyWindow : IDisposable
             {
                 if (!_burstLayers.TryGetValue(b.Id, out var layer))
                 {
-                    // Whole pixels, like the husks' layers; nothing past the window's edges.
-                    float x0 = Math.Clamp(MathF.Floor((float)b.Bounds.Left * _scale - 1), 0, virt.Width - 3);
-                    float y0 = Math.Clamp(MathF.Floor((float)b.Bounds.Top * _scale - 1), 0, virt.Height - 3);
-                    float x1 = Math.Clamp(MathF.Ceiling((float)b.Bounds.Right * _scale - 1), x0 + 1, virt.Width - 2);
-                    float y1 = Math.Clamp(MathF.Ceiling((float)b.Bounds.Bottom * _scale - 1), y0 + 1, virt.Height - 2);
-                    var surface = CreateSurface((int)(x1 - x0), (int)(y1 - y0));
+                    var at = ToClient(b.Bounds, virt);
+                    var surface = CreateSurface(at.Width, at.Height);
                     _comp.CreateVisual(out var visual).CheckError();
                     visual.SetContent(surface.Swap);
-                    visual.SetOffsetX(x0);
-                    visual.SetOffsetY(y0);
-                    layer = new BurstLayer { Visual = visual, Surface = surface, Offset = new Vector2(x0, y0), ReadyAt = t + WideSettle };
+                    visual.SetOffsetX(at.X);
+                    visual.SetOffsetY(at.Y);
+                    layer = new BurstLayer { Visual = visual, Surface = surface, Offset = new Vector2(at.X, at.Y), ReadyAt = t + WideSettle };
                     _burstLayers[b.Id] = layer;
                 }
                 _dc.Target = layer.Surface.Bitmap;
@@ -1435,19 +1462,21 @@ internal sealed partial class ToyWindow : IDisposable
             _hiddenBrush?.Dispose(); _hiddenBrush = null;
         }
 
-        /// <summary>Free the screen-sized surface (memory) once the pieces are back together.</summary>
+        /// <summary>Free the pieces' surface (memory) once the pieces are back together.</summary>
         public void ReleaseWide()
         {
             if (_wide == null) return;
-            if (_shown == _wide) { _visual.SetContent(null); _shown = null; _comp.Commit(); }
+            _wideWas?.Dispose();
+            if (_shown == _wide || _wideWas != null) { _visual.SetContent(null); _shown = null; _comp.Commit(); }
             _wide.Dispose();
-            _wide = null;
+            _wide = _wideWas = null;
         }
 
         public void Dispose()
         {
             _small?.Dispose();
             _wide?.Dispose();
+            _wideWas?.Dispose();
             _flyerVisual?.Dispose();
             _flyerSurface?.Dispose();
             foreach (var l in _huskLayers.Values) l.Dispose();

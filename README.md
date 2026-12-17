@@ -238,7 +238,7 @@ dotnet run -- --export-icon assets
 
 - `ToyScene.cs` — shape model (shards), physics, shatter/reform state machine, behaviour, drawing.
 - `ToyScene.Eyes.cs` — the eyes: placement on their face, turning that face back, expressions.
-- `ToyWindow.cs` — entry point; click-through Win32 window over every monitor shown through DirectComposition (no redirection bitmap), frame loop, mouse input. While whole, the cube is drawn into a small swap chain moved by the visual's offset; while pieces fly, into a screen-sized one freed afterwards. Chips and husks have small still layers of their own.
+- `ToyWindow.cs` — entry point; click-through Win32 window over every monitor shown through DirectComposition (no redirection bitmap), frame loop, mouse input. While whole, the cube is drawn into a small swap chain moved by the visual's offset; while pieces fly, into a still one only as large as they go (`ToyScene.Layers.cs`), freed afterwards. Chips, drops and husks have small still layers of their own.
 - `Renderer.cs` — the few Direct2D drawing operations the scene uses.
 - `Geometry.cs` — small value types (rects, colours).
 - `Playfield.cs` — union of monitor work areas: wall collisions, open edges between monitors.
