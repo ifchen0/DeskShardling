@@ -855,6 +855,15 @@ public sealed partial class ToyScene
         _glance = seconds;
     }
 
+    /// <summary>Gives a little as it hands something out toward <paramref name="to"/>: a nudge, not a knock, so no squint.</summary>
+    public void HandOut(Vector2 to)
+    {
+        if (State != ToyState.Intact || Dragging || Squashing) return;
+        var axis = to - P;
+        _squashAxis = axis.LengthSquared() < 1 ? Vector2.UnitY : Vector2.Normalize(axis);
+        _squashVel += 2.4f;
+    }
+
     /// <summary>About to say something: a little hop, if it's free to (not while travelling or busy).</summary>
     public void Speak()
     {

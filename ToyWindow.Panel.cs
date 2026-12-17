@@ -10,19 +10,21 @@ namespace DeskShardling;
 
 /// <summary>
 /// The panel: a small terminal-like sheet that shows material, as the speech bubble carries what the toy
-/// says. It is a thing of its own: it comes up somewhere about the shape, under it (which may cover some of
-/// it, as a bubble may), prints its lines one by one and stays where it is. A quote from the notes
+/// says. The toy hands it out: it slides from under the shape to somewhere about it (the shape may cover some of
+/// it, as a bubble may), a sheet of dark glass, prints its lines one by one and stays where it is. A quote from the notes
 /// goes there, and gets a half-hearted word once there was time to read it (a bubble, to click on into the
 /// chat). One of Claude's remarks first has its source put up (what the matter is, and a few lines of
 /// it for the look of it); the toy looks at that, then says the remark in a bubble.
 /// Once up it is left standing like a husk, one at a time: the bubble goes, the panel stays, and the next
-/// remark on the same matter is made on the one still there; one on anything else breaks it and puts up its
+/// remark on the same matter is made on the one still there, turned to another passage; one on anything else breaks it and puts up its
 /// own. Clicks pass through it. The cursor coming onto it breaks it, as does the toy coming back into it: a
 /// remark not yet said then stays unsaid, one being said goes on.
 /// </summary>
 internal sealed partial class ToyWindow
 {
-    private const double PanelFadeIn = 0.2;
+    private const double PanelSlide = 0.5, PanelFadeIn = 0.1;   // out from under the shape to its place
+    private const double PanelTurn = 0.3;               // a standing panel, cleared, waits this long before it prints on
+    private const double BlinkPeriod = 0.7;             // the block at the end, only until the toy speaks: a still panel costs nothing
     private const double LinePrint = 0.14;              // seconds from one printed line to the next
     private const double LookBefore = 2.0, LookPerChar = 0.06;  // seconds it goes on looking at the printed panel before it speaks: time to read the title
     private const double LookAgain = 1.5;               // the same, at a panel that was already there
@@ -31,8 +33,9 @@ internal sealed partial class ToyWindow
     private Quote? _panelRemark;                        // still to be said, once the panel is printed and looked at
     private bool _panelClear;                           // the cursor has been off it since it came up: a touch breaks it
     private bool _panelToyClear;                        // and so has the toy
-    private double _panelStart, _panelPrinted, _panelTalkAt;
-    private int _panelLines;
+    private double _panelStart, _panelPrintFrom, _panelPrinted, _panelBlinkFrom, _panelTalkAt;
+    private int _panelLines, _panelKept;                // lines it prints in all; those there from the start
+    private Vector2 _panelFrom;                         // where it slides out from, scene DIPs
     private Rect _panelRect;                            // scene DIPs, while shown
 
     /// <summary>Its panel is up, the remark on it still to come.</summary>
@@ -57,8 +60,20 @@ internal sealed partial class ToyWindow
         _claudeBubble = false;
         if (_panel is { } old && q.Title != null && (old.Title, old.Source, old.Note, old.Transcript) == (q.Title, q.Source, q.Note, q.Transcript))
         {
+            if (q.Excerpt != null && q.Excerpt != old.Excerpt)
+            {
+                try
+                {
+                    (var now, _panelLines, _, _panelKept) = _gfx.StartPanel(PanelText(q), keep: true);
+                    _panelRect = _panelRect with { Width = now.X, Height = now.Y };
+                }
+                catch (SharpGenException) { return false; }
+                _panelPrintFrom = Math.Max(t, _panelStart + PanelSlide) + PanelTurn;
+                _panelPrinted = _panelPrintFrom + (_panelLines - _panelKept) * LinePrint;
+            }
             _panel = _panelRemark = q;
-            _panelTalkAt = Math.Max(t, _panelPrinted) + LookAgain;
+            _panelBlinkFrom = Math.Max(t, _panelPrinted);
+            _panelTalkAt = _panelBlinkFrom + LookAgain;
             _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);
             return true;
         }
@@ -66,16 +81,20 @@ internal sealed partial class ToyWindow
         BreakPanel(PanelCenter, Vector2.Zero);
         Vector2 size;
         float titleEnd;
-        try { (size, _panelLines, titleEnd) = _gfx.StartPanel(PanelText(q)); }
+        try { (size, _panelLines, titleEnd, _) = _gfx.StartPanel(PanelText(q)); }
         catch (SharpGenException) { return false; }
         _panel = q;
         _panelRemark = q.Shown ? null : q;
         _panelClear = _panelToyClear = false;
         _panelStart = t;
-        _panelPrinted = t + PanelFadeIn + _panelLines * LinePrint;
+        _panelKept = 0;
+        _panelPrintFrom = t + PanelSlide;
+        _panelPrinted = _panelBlinkFrom = _panelPrintFrom + _panelLines * LinePrint;
         _panelTalkAt = _panelPrinted + (q.Nod ? Math.Clamp(1.5 + 0.06 * q.Title!.Length, 2, 6) : LookBefore + LookPerChar * (q.Title?.Length ?? 0));
         _panelRect = PanelPlacement(size, titleEnd);
+        _panelFrom = _scene.ViewCenter;
         PlacePanel();
+        _scene.HandOut(PanelCenter);
         // It looks as soon as the panel is there, and keeps looking until it has something to say.
         if (_panelRemark != null) _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);
         return true;
@@ -108,6 +127,7 @@ internal sealed partial class ToyWindow
     {
         if (_panel == null) return;
         _panelRect = _panelRect with { X = _panelRect.X + shift.X, Y = _panelRect.Y + shift.Y };
+        _panelFrom += shift;
         if (_scene.Field is { } field && !field.Areas.Any(a => Within(a, PanelCenter)))
         {
             try { _gfx?.HidePanel(); }
@@ -128,7 +148,7 @@ internal sealed partial class ToyWindow
 
         bool onIt = _scene.Cursor is { } c && Within(_panelRect, c) && !_scene.HitTest(c) && !(_bubble != null && Within(_bubbleRect, c));
         if (!onIt) _panelClear = true;
-        else if (_panelClear)
+        else if (_panelClear && t >= _panelStart + PanelSlide)
         {
             BreakPanel(_scene.Cursor!.Value, _scene.CursorVel);
             return false;
@@ -150,10 +170,19 @@ internal sealed partial class ToyWindow
         }
 
         float alpha = (float)Math.Clamp((t - _panelStart) / PanelFadeIn, 0, 1);
-        int lines = t >= _panelPrinted ? _panelLines : Math.Clamp((int)((t - _panelStart - PanelFadeIn) / LinePrint) + 1, 0, _panelLines);
-        try { _gfx.DrawPanel(lines, alpha); }
+        int lines = t >= _panelPrinted ? _panelLines
+                  : t < _panelPrintFrom ? _panelKept
+                  : Math.Min(_panelKept + (int)((t - _panelPrintFrom) / LinePrint) + 1, _panelLines);
+        // It blinks a few times before the toy speaks, then stays lit.
+        bool block = _panelRemark == null || t < _panelBlinkFrom || (t - _panelBlinkFrom) % BlinkPeriod < BlinkPeriod / 2;
+        float slid = 1 - MathF.Pow(1 - (float)Math.Clamp((t - _panelStart) / PanelSlide, 0, 1), 3);
+        try
+        {
+            _gfx.SlidePanel((_panelFrom - PanelCenter) * (1 - slid), 0.12f + 0.88f * slid);
+            _gfx.DrawPanel(lines, block, alpha);
+        }
         catch (SharpGenException) { }
-        return t < _panelPrinted || alpha < 1 || _panelRemark != null;
+        return t < _panelPrinted || slid < 1 || _panelRemark != null;
     }
 
     /// <summary>
@@ -180,6 +209,26 @@ internal sealed partial class ToyWindow
         return box;
     }
 
+#if DEBUG
+    private double _demoAt = 4;
+    private int _demoCount;
+
+    /// <summary>Debug aid: with DS_PANEL set, made-up remarks come one after another, two on each matter, and nothing else is said.</summary>
+    private bool PanelDemo(double t)
+    {
+        if (Environment.GetEnvironmentVariable("DS_PANEL") is not { Length: > 0 }) return false;
+        if (Showing || t < _demoAt || !_scene.AtRest) return true;
+        int i = _demoCount++, matter = i / 2 % 2;
+        string title = matter == 0 ? "風扇在開機後全速轉了三分鐘" : "把面板做得像一塊玻璃";
+        var lines = Enumerable.Range(1 + 4 * (i % 2), 9).Select(n => $"第 {n} 行 sample text for the look of it");
+        ShowPanel(new Quote(i % 2 == 0 ? "這件事後來怎麼樣了？" : "再看一次，還是覺得有點怪。", "demo", new DateTime(2026, 1, 1 + matter), Key: "demo" + i,
+                            Title: title, Excerpt: string.Join("\n", lines)), t);
+        Log.Write($"panel demo {i}: {_panelRect.X:0},{_panelRect.Y:0} {_panelRect.Width:0}x{_panelRect.Height:0}, shape {_scene.P.X:0},{_scene.P.Y:0}, scale {_scale}");
+        _demoAt = t + 14;
+        return true;
+    }
+#endif
+
     private enum PanelInk { Prompt, Main, Dim }
 
     /// <summary>
@@ -200,6 +249,7 @@ internal sealed partial class ToyWindow
     private sealed partial class Graphics
     {
         private const float PanelPadX = 11, PanelPadY = 9, PanelLine = 18.5f, PanelMinWidth = 168, PanelMaxWidth = 320, PanelRatio = 0.75f;   // 4:3, like a terminal
+        private const float PanelDepth = 4;             // the glass's thickness, on the right and below
         private IDCompositionVisual? _panelVisual;
         private IDCompositionEffectGroup? _panelFade;
         private Surface? _panelSurface;
@@ -207,9 +257,9 @@ internal sealed partial class ToyWindow
         private readonly List<ID2D1SolidColorBrush> _panelBrushes = new();
         private List<(uint start, uint length, int ink)> _panelRuns = new();    // what each printed line reveals
         private float[] _panelTops = Array.Empty<float>();          // each printed line's top, then the end
-        private Vector2 _panelSize;
-        private int _panelDrawn;                        // lines showing
-        private float _panelAlpha;
+        private Vector2 _panelSize;                     // its front, without the thickness
+        private (int lines, bool block) _panelDrawn;    // showing
+        private float _panelAlpha, _panelScale;
 
         /// <summary>
         /// Right under the shape, made first, so the husks (each put right under the shape as it comes) lie over it.
@@ -225,11 +275,14 @@ internal sealed partial class ToyWindow
         /// <summary>
         /// Lay the panel out and make its surface, all of it still hidden. As narrow as holds the quote or title
         /// at a height of 3/4 its width, half of that left for an excerpt if there is one; what doesn't fit of
-        /// the excerpt is left out. Its size in DIPs, how many lines it prints, and where the title ends.
+        /// the excerpt is left out, with room kept for the block on a line of its own. <paramref name="keep"/>: new
+        /// text for the panel standing there, which stays in view. Its size in DIPs, how many lines it prints,
+        /// where the title ends, and how many lines come before the excerpt.
         /// </summary>
-        public (Vector2 size, int lines, float titleEnd) StartPanel(List<(string text, PanelInk ink)> text)
+        public (Vector2 size, int lines, float titleEnd, int titleLines) StartPanel(List<(string text, PanelInk ink)> text, bool keep = false)
         {
-            HidePanel();
+            if (keep) DropPanelText();
+            else HidePanel();
             _dwrite ??= DWrite.DWriteCreateFactory<IDWriteFactory>(Vortice.DirectWrite.FactoryType.Shared);
             string locale = System.Globalization.CultureInfo.CurrentUICulture.Name;
             using var format = _dwrite.CreateTextFormat("Consolas", null, FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, 10.5f, locale);
@@ -270,24 +323,38 @@ internal sealed partial class ToyWindow
                 if (main <= share * (width * PanelRatio - 2 * PanelPadY) || width >= PanelMaxWidth) break;
                 width += 8;
             }
-            _panelSize = new Vector2(width, MathF.Ceiling(MathF.Max(width * PanelRatio, main + 2 * PanelPadY)));
+            _panelSize = new Vector2(width, MathF.Ceiling(MathF.Max(width * PanelRatio, main + PanelLine + 2 * PanelPadY)));
+            int titleLines = 0;
             _panelRuns = new();
             _panelTops = new float[metrics.Length + 1];
             uint start = 0;
             for (int i = 0; i < metrics.Length; i++)
             {
-                if (_panelTops[i] + metrics[i].Height > _panelSize.Y - 2 * PanelPadY + 0.5f) break;
-                _panelRuns.Add((start, metrics[i].Length, (int)inks.First(k => start < k.end || k.end > all.Length).ink));
+                if (_panelTops[i] + metrics[i].Height + PanelLine > _panelSize.Y - 2 * PanelPadY + 0.5f) break;
+                var ink = inks.First(k => start < k.end || k.end > all.Length).ink;
+                if (ink != PanelInk.Dim) titleLines++;
+                _panelRuns.Add((start, metrics[i].Length, (int)ink));
                 start += metrics[i].Length;
                 _panelTops[i + 1] = _panelTops[i] + metrics[i].Height;
             }
-            _panelSurface = CreateSurface((int)MathF.Ceiling(_panelSize.X * _scale), (int)MathF.Ceiling(_panelSize.Y * _scale));
-            _panelDrawn = -1;
-            _panelAlpha = -1;
-            _panelFade!.SetOpacity(0);
-            _panelVisual!.SetContent(_panelSurface.Swap);
-            _uncommitted = true;
-            return (_panelSize, _panelRuns.Count, PanelPadY + main);
+            _panelDrawn = (-1, false);
+            var size = _panelSize + new Vector2(PanelDepth);
+            int pw = (int)MathF.Ceiling(size.X * _scale), ph = (int)MathF.Ceiling(size.Y * _scale);
+            if (!keep || _panelSurface is not { } there || (there.Width, there.Height) != (pw, ph))
+            {
+                var made = CreateSurface(pw, ph);
+                _panelVisual!.SetContent(made.Swap);
+                _panelSurface?.Dispose();
+                _panelSurface = made;
+                _uncommitted = true;
+            }
+            if (!keep)
+            {
+                _panelAlpha = _panelScale = -1;
+                _panelFade!.SetOpacity(0);
+                _uncommitted = true;
+            }
+            return (size, _panelRuns.Count, PanelPadY + main, titleLines);
         }
 
         /// <summary>The panel's top-left, window client pixels: set once, it stays there.</summary>
@@ -298,26 +365,36 @@ internal sealed partial class ToyWindow
             _uncommitted = true;
         }
 
+        /// <summary>On its way: <paramref name="off"/> (DIPs) from its place, about its middle, at <paramref name="scale"/>. The layer moves; nothing is drawn.</summary>
+        public void SlidePanel(Vector2 off, float scale)
+        {
+            if (_panelSurface == null || _panelScale == scale) return;
+            _panelScale = scale;
+            var m = Matrix3x2.CreateScale(scale, new Vector2(_panelSurface.Width, _panelSurface.Height) / 2) * Matrix3x2.CreateTranslation(off * _scale);
+            _panelVisual!.SetTransform(ref m);
+            _uncommitted = true;
+        }
+
         /// <summary>
-        /// Show the first <paramref name="lines"/> lines, with a block where the next would print, room
-        /// permitting. Drawn again only when a line is added; fading is the layer's.
+        /// Show the first <paramref name="lines"/> lines, with a <paramref name="block"/> where the next would
+        /// print. Drawn again only when those change; fading is the layer's.
         /// </summary>
-        public void DrawPanel(int lines, float alpha)
+        public void DrawPanel(int lines, bool block, float alpha)
         {
             if (_panelSurface == null || _panelLayout == null) return;
-            if (_panelDrawn != lines)
+            if (_panelDrawn != (lines, block))
             {
-                for (int i = Math.Max(0, _panelDrawn); i < lines; i++)
+                for (int i = Math.Max(0, _panelDrawn.lines); i < lines; i++)
                     _panelLayout.SetDrawingEffect(_panelBrushes[_panelRuns[i].ink], new TextRange(_panelRuns[i].start, _panelRuns[i].length));
-                _panelDrawn = lines;
+                _panelDrawn = (lines, block);
                 _dc.Target = _panelSurface.Bitmap;
                 _dc.BeginDraw();
                 _dc.Clear(new Color4(0, 0, 0, 0));
                 _dc.Transform = Matrix3x2.Identity;
                 _renderer.Opacity = 1;
-                _renderer.Card(new DeskShardling.Rect(0.5, 0.5, _panelSize.X - 1, _panelSize.Y - 1), new Rgb(12, 14, 18), 0.88f, new Rgb(255, 255, 255), 0.24f);
+                _renderer.Sheet(new DeskShardling.Rect(0.5, 0.5, _panelSize.X + PanelDepth - 1, _panelSize.Y + PanelDepth - 1), PanelDepth);
                 _renderer.Text(_panelLayout, new Vector2(PanelPadX, PanelPadY), new Rgb(232, 236, 242), 1);
-                if (_panelTops[lines] + PanelLine <= _panelSize.Y - 2 * PanelPadY)
+                if (block)
                     _renderer.Card(new DeskShardling.Rect(PanelPadX, PanelPadY + _panelTops[lines] + 5, 5, 9), new Rgb(132, 190, 146), 0.9f, new Rgb(132, 190, 146), 0);
                 _dc.EndDraw().CheckError();
                 _dc.Target = null;
@@ -336,6 +413,11 @@ internal sealed partial class ToyWindow
             _comp.Commit();
             _panelSurface.Dispose();
             _panelSurface = null;
+            DropPanelText();
+        }
+
+        private void DropPanelText()
+        {
             _panelLayout?.Dispose(); _panelLayout = null;
             foreach (var b in _panelBrushes) b.Dispose();
             _panelBrushes.Clear();

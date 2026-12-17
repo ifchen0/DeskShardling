@@ -97,6 +97,9 @@ internal sealed partial class ToyWindow
                 ApplySettings(t);
             }
         }
+#if DEBUG
+        if (PanelDemo(t)) return;
+#endif
         _quotes.RescanIfStale();
         PicksTick(t);
 

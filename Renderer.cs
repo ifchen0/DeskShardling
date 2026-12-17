@@ -120,6 +120,49 @@ public sealed class Renderer : IDisposable
     }
 
     /// <summary>
+    /// A standing sheet of dark glass: its front, lit from the upper left with a slanting sheen across it, and
+    /// its thickness (<paramref name="depth"/>) showing along the right and the bottom. Within <paramref name="box"/>.
+    /// </summary>
+    public void Sheet(Rect box, float depth)
+    {
+        float x0 = (float)box.Left, y0 = (float)box.Top, x2 = (float)box.Right, y2 = (float)box.Bottom;
+        float x1 = x2 - depth, y1 = y2 - depth, w = x1 - x0, h = y1 - y0;
+        Vector3 V(float x, float y) => new(x, y, 0);
+        var white = new Rgb(255, 255, 255);
+        var side = new[] { V(x1, y0), V(x2, y0 + depth), V(x2, y2), V(x1, y1) };
+        var under = new[] { V(x0, y1), V(x1, y1), V(x2, y2), V(x0 + depth, y2) };
+        FillPolygon(side, new Rgb(74, 90, 102), 0.85f);
+        FillPolygon(under, new Rgb(44, 54, 64), 0.85f);
+        OutlinePolygon(side, white, 0.16f, 1);
+        OutlinePolygon(under, white, 0.12f, 1);
+
+        Card(new Rect(x0, y0, w, h), new Rgb(12, 14, 18), 0.88f, white, 0.24f);
+        float slant = MathF.Min(0.55f * h, 0.5f * w);
+        using (var stops = _rt.CreateGradientStopCollection(new[]
+               {
+                   new GradientStop(0, new Color4(1, 1, 1, 0.13f * Opacity)),
+                   new GradientStop(1, new Color4(1, 1, 1, 0.015f * Opacity)),
+               }))
+        using (var sheen = _rt.CreateLinearGradientBrush(new LinearGradientBrushProperties(new Vector2(x0, y0), new Vector2(x0, y1)), stops))
+            foreach (var (from, to) in new[] { (0.56f, 0.80f), (0.84f, 0.88f) })
+            {
+                using var geo = _factory.CreatePathGeometry();
+                using (var sink = geo.Open())
+                {
+                    sink.BeginFigure(new Vector2(x0 + from * w, y0), FigureBegin.Filled);
+                    sink.AddLine(new Vector2(x0 + to * w, y0));
+                    sink.AddLine(new Vector2(x0 + to * w - slant, y1));
+                    sink.AddLine(new Vector2(x0 + from * w - slant, y1));
+                    sink.EndFigure(FigureEnd.Closed);
+                    sink.Close();
+                }
+                _rt.FillGeometry(geo, sheen);
+            }
+        Line(V(x0, y0), V(x1, y0), white, 0.40f, 1);    // the edges facing the light
+        Line(V(x0, y0), V(x0, y1), white, 0.25f, 1);
+    }
+
+    /// <summary>
     /// A speech bubble: a rounded box (<paramref name="box"/>, DIPs) with a tail at x = <paramref name="tailX"/>
     /// pointing down (or up) by <paramref name="tailH"/>. Filled in two layers (base, then a tint) and outlined
     /// with round joins, so the sharp tail tip doesn't spike.
