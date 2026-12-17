@@ -96,7 +96,16 @@ public sealed partial class ToyScene
     private Playfield? _field, _homeField;
 
     /// <summary>Keep to the monitor it is on; only dragging or summoning it takes it to another (a throw stays on the monitor it was let go on).</summary>
-    public bool StayOnScreen;
+    public bool StayOnScreen
+    {
+        get => _stayOnScreen;
+        set
+        {
+            if (value && !_stayOnScreen) StayHere();
+            _stayOnScreen = value;
+        }
+    }
+    private bool _stayOnScreen;
     private bool _userMove;           // being dragged, or summoned and not yet at rest: may cross monitors
     private bool _wasDragging;
     public Vector2 P;                 // body center on screen
@@ -930,6 +939,20 @@ public sealed partial class ToyScene
         else if (_userMove && Calm && _roamTarget == null) { _userMove = false; _homeField = null; }
         if (_userMove || _homeField != null || _field == null) return;
         _homeField = _field.Areas.Count == 1 ? _field : new Playfield(new[] { _field.Areas[_field.AreaFor(P)] });
+    }
+
+    /// <summary>
+    /// <see cref="StayOnScreen"/> was just turned on: forget the monitor noted earlier (it may have wandered
+    /// off it since), so the one it is on now becomes its home, and drop a trip of its own to another one.
+    /// </summary>
+    private void StayHere()
+    {
+        _homeField = null;
+        if (_field == null || _userMove || _roamTarget == null) return;   // a summon may still cross
+        int here = _field.AreaFor(P);
+        if (_roamPath.All(w => _field.AreaFor(w) == here)) return;
+        CancelRoam();
+        _visit = VisitPhase.None;
     }
 
     private bool Calm =>
