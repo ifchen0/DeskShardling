@@ -3,8 +3,8 @@ using static DeskShardling.Win32;
 namespace DeskShardling;
 
 /// <summary>
-/// Claude's remarks (<see cref="ClaudePicks"/>): lines of the toy's own, a few in a row about one note or one
-/// of the user's recent Claude Code conversations, with a panel beside it showing which matter it is (see ToyWindow.Panel.cs). Offered only with Claude Code's CLI
+/// Claude's remarks (<see cref="ClaudePicks"/>): lines of the toy's own, each about another note or
+/// recent Claude Code conversation of the user's, with a panel beside it showing which matter it is (see ToyWindow.Panel.cs). Offered only with Claude Code's CLI
 /// installed; the notes go along only while they are quoted (that is the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
@@ -75,7 +75,7 @@ internal sealed partial class ToyWindow
             }
             else _refillDue = true;                     // emptied just before the toy was restarted: the refill is still owed
         }
-        else if (_refillDue && DateTime.Now - _picks.LastTried >= RefillGap)   // a run asked for line by line is soon over
+        else if (_refillDue && DateTime.Now - _picks.LastTried >= RefillGap)   // a stock asked for line by line is soon over
         {
             _refillDue = false;
             AskPicks();

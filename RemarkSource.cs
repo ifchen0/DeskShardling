@@ -4,45 +4,60 @@ using System.Text.Json;
 namespace DeskShardling;
 
 /// <summary>
-/// One thing for Claude to remark on: a whole note, or the latest stretch of one Claude Code conversation.
-/// A run of remarks is about one source only. Loose lines drawn from many notes and messages gave remarks
-/// that each jumped to another matter, with too little around any of them to say more than the line itself.
+/// One thing for Claude to remark on: a note, or one Claude Code conversation. A request offers several, each
+/// cut short, and gets one remark on each of those Claude chooses. Loose lines drawn from many notes gave too
+/// little around any of them to say more than the line itself; a run of remarks on one source, on the other
+/// hand, wore out soon: the same title each time, and minutes apart nobody follows a run anyway.
 /// </summary>
 internal sealed partial record RemarkSource(string Path, bool Chat, DateTime Edited)
 {
     private const int MinChars = 1000;                  // less leaves nothing to follow
-    private const int MaxChars = 15_000;                // sent of one source: about 0.06 USD a call; 40,000 cost over twice that
+    private const int MaxChars = 2500;                  // sent of each: enough to tell what it is about and how it stands
+    private const int ChatStart = 400;                  // of those, from a conversation's start (what was asked)
     private const long MaxNoteBytes = 150_000;          // a longer note is a running log or a glossary, not one matter
-    private const int NewestNotes = 8, NewestChats = 6; // drawn from the most recent of each kind
+    private const int Offered = 8, OfferedNotes = 3;    // sources in one request; notes among them, while there are conversations enough
+    private const int PerProject = 2;                   // conversations of one project in a request: the busiest would take every place
     private static readonly TimeSpan[] NoteWindows = { TimeSpan.FromDays(14), TimeSpan.FromDays(60) };
-    private static readonly TimeSpan[] ChatWindows = { TimeSpan.FromDays(3), TimeSpan.FromDays(14) };
+    private static readonly TimeSpan[] ChatWindows = { TimeSpan.FromDays(7), TimeSpan.FromDays(14) };
+
+    /// <summary>Where it belongs: the conversations of one project together, the notes together.</summary>
+    public string Group => Chat ? System.IO.Path.GetDirectoryName(Path)! : "";
 
     /// <summary>
-    /// Sources to try, in order: notes (when <paramref name="folder"/> is given) and conversations in turn,
-    /// starting with either, each at random from the most recent. Older ones only when no recent one is left
-    /// after those <paramref name="skip"/> names.
+    /// The sources for one request, with the text to send of each: at random, some notes (when
+    /// <paramref name="folder"/> is given) and the rest conversations, from several projects. Older ones only
+    /// when no recent one is left after those <paramref name="skip"/> names.
     /// </summary>
-    public static List<RemarkSource> Choose(string? folder, IReadOnlyCollection<string> exclude, DateTime now, Func<string, bool> skip)
+    public static List<(RemarkSource source, string text)> Offer(string? folder, IReadOnlyCollection<string> exclude, DateTime now, Func<string, bool> skip)
     {
-        var notes = folder == null ? new() : Recent(Notes(folder, exclude), NoteWindows, NewestNotes);
-        var chats = Recent(Chats(), ChatWindows, NewestChats);
-        var (a, b) = Random.Shared.Next(2) == 0 ? (notes, chats) : (chats, notes);
-        var order = new List<RemarkSource>();
-        for (int i = 0; i < Math.Max(a.Count, b.Count); i++)
-        {
-            if (i < a.Count) order.Add(a[i]);
-            if (i < b.Count) order.Add(b[i]);
-        }
-        return order;
+        var notes = folder == null ? new() : Recent(Notes(folder, exclude), NoteWindows);
+        var chats = Recent(Chats(), ChatWindows);
+        var offer = new List<(RemarkSource, string)>();
+        var perProject = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        Take(notes, OfferedNotes);
+        Take(chats, Offered);
+        Take(notes, Offered);                           // too few conversations: more notes
+        return offer;
 
-        List<RemarkSource> Recent(IEnumerable<RemarkSource> all, TimeSpan[] windows, int newest)
+        void Take(Queue<RemarkSource> from, int upTo)
         {
-            var left = all.Where(s => !skip(s.Path)).OrderByDescending(s => s.Edited).ToList();
+            while (offer.Count < upTo && from.TryDequeue(out var s))
+            {
+                int had = perProject.GetValueOrDefault(s.Group);
+                if (s.Chat && had >= PerProject || s.Read() is not { } text) continue;
+                perProject[s.Group] = had + 1;
+                offer.Add((s, text));
+            }
+        }
+
+        Queue<RemarkSource> Recent(IEnumerable<RemarkSource> all, TimeSpan[] windows)
+        {
+            var left = all.Where(s => !skip(s.Path)).ToList();
             foreach (var w in windows)
-                if (left.Where(s => now - s.Edited <= w).Take(newest).ToArray() is { Length: > 0 } found)
+                if (left.Where(s => now - s.Edited <= w).ToArray() is { Length: > 0 } found)
                 {
                     Random.Shared.Shuffle(found);
-                    return found.ToList();
+                    return new(found);
                 }
             return new();
         }
@@ -75,7 +90,7 @@ internal sealed partial record RemarkSource(string Path, bool Chat, DateTime Edi
 
     /// <summary>
     /// The text to send, cut to <see cref="MaxChars"/>: a note from its start (what it is about), a
-    /// conversation up to its end (what it came to). Null when there is too little of it or it can't be read.
+    /// conversation its first words (what was asked) and its end (what it came to). Null when there is too little of it or it can't be read.
     /// </summary>
     public string? Read()
     {
@@ -83,7 +98,8 @@ internal sealed partial record RemarkSource(string Path, bool Chat, DateTime Edi
         {
             string text = (Chat ? ReadChat() : File.ReadAllText(Path)).Trim();
             if (text.Length < MinChars) return null;
-            return text.Length <= MaxChars ? text : Chat ? text[^MaxChars..] : text[..MaxChars];
+            return text.Length <= MaxChars ? text
+                 : Chat ? text[..ChatStart] + "\n[...]\n" + text[^(MaxChars - ChatStart)..] : text[..MaxChars];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
