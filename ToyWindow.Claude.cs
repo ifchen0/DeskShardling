@@ -84,6 +84,7 @@ internal sealed partial class ToyWindow
 
         _scene.Relaying = t - _lastClaudeLine < RelayQuiet;
         _scene.Stirring = BackgroundBusy(t) || MainTurnBusy(t);
+        _scene.HasNews = false;
         if (_claudeNext is not { } next) return;
         // A sticky one (a turn is over) waits however long it takes; a step soon means nothing.
         if (next.stickyFor == null && t - next.at > ClaudeStale) { _claudeNext = null; return; }
@@ -91,7 +92,13 @@ internal sealed partial class ToyWindow
         if (Reading || _bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
         if (_bubbleSticky && next.stickyFor == null) { _claudeNext = null; return; }   // a step doesn't push out "your turn"
         if (_claudeBubble && (t - _claudeShownAt < ClaudeMinShow || BubbleHovered())) return; // being read: the next waits
-        if (!CanShowClaude()) return;
+        if (!UserReachable()) return;
+        if (!ShapeFree())
+        {
+            // The chime for it has gone already: cut the trip short rather than leave the bubble seconds behind.
+            _scene.HasNews = next.stickyFor != null;
+            return;
+        }
         _claudeNext = null;
         ShowClaudeLine(next.text, next.caption, t, next.stickyFor, next.chat, next.jump);
     }
@@ -109,12 +116,11 @@ internal sealed partial class ToyWindow
         if (_claudeBubble) DismissBubble(t);
     }
 
-    /// <summary>
-    /// The shape is whole and at rest (no trick or trip under way, so the bubble holds still to be
-    /// clicked), and the user is here and not in Do Not Disturb.
-    /// </summary>
-    private bool CanShowClaude() =>
-        _scene.AtRest && !_scene.Dragging && !_pressed && !_scene.Dozing &&
+    /// <summary>The shape is whole and at rest: no trick or trip under way, so the bubble holds still to be clicked.</summary>
+    private bool ShapeFree() => _scene.AtRest && !_scene.Dragging && !_pressed && !_scene.Dozing;
+
+    /// <summary>The user is here and not in Do Not Disturb.</summary>
+    private bool UserReachable() =>
         _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 

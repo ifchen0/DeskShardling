@@ -94,7 +94,7 @@ internal sealed partial class ToyWindow
 
         // Said once the user is here and nothing else is in the bubble or waiting for it.
         if (_settings.ScheduleWaiting.Count == 0 || _scheduleShown != null || t < _scheduleAgainAt ||
-            _bubble != null || _claudeNext != null || !CanShowClaude()) return;
+            _bubble != null || _claudeNext != null || !ShapeFree() || !UserReachable()) return;
         var next = _settings.ScheduleWaiting[0];
         ShowClaudeLine(next.Line, $"Scheduled · {next.Prompt}", t, stickyFor: ScheduledSticky, chat: next.Session);
         if (_bubble?.ChatSession == next.Session) _scheduleShown = next.Session;

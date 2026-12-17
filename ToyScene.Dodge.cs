@@ -49,7 +49,7 @@ public sealed partial class ToyScene
         if (_dodging && _roamTarget == null) _dodging = false;          // arrived or cancelled
         // Still gliding off and the cursor caught up: dodge again from here. A vanish runs its course.
         if (_dodging && _travel == Travel.Vanish) return;
-        if (_dodgeCooldown > 0 || !Calm || _leaving || Dozing || Talking) return;
+        if (_dodgeCooldown > 0 || !Calm || _leaving || Dozing || Talking || HasNews) return;
         if (Cursor is not { } c || Field is not { } field) return;
         int stage = Wariness;
         if (stage == 0) return;

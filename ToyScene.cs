@@ -847,6 +847,22 @@ public sealed partial class ToyScene
     /// </summary>
     public bool Talking { get; set; }
 
+    /// <summary>
+    /// Something waits on the user and only needs the shape to hold still to be said: a trip under way stops
+    /// at its next step, hiding is given up, and nothing new starts. A summon, a dodge and a die's throw
+    /// still finish: they are short, and the user's doing.
+    /// </summary>
+    public bool HasNews { get; set; }
+
+    /// <summary>The trip can end here: between two rolls or hops, anywhere in a glide, not halfway vanished.</summary>
+    private bool CanStopTrip => !_summoned && !_dodging && !_diceLanding && _travel switch
+    {
+        Travel.Vanish => false,
+        Travel.Tumble => _tumbleT < 0,
+        Travel.Hop => _hopT < 0,
+        _ => true,
+    };
+
     /// <summary>Whole and still: no trick or trip under way. Things said on its own wait for this.</summary>
     public bool AtRest => Calm && (_act == IdleAct.None || HoldingStill) && _roamTarget == null;
 
@@ -895,7 +911,7 @@ public sealed partial class ToyScene
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
-        Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None && !Talking &&
+        Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None && !Talking && !HasNews &&
         _sleep == 0 && !_sleepWanted && !_working;
 
     /// <summary>The user has been idle long enough that the toy may doze off; false wakes it.</summary>
@@ -1284,7 +1300,7 @@ public sealed partial class ToyScene
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
             if (NoAutoActs) return;
-            if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working || Talking) return; // no tricks while travelling, dozing, updating or talking
+            if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working || Talking || HasNews) return; // no tricks while travelling, dozing, updating or talking
             _idleWait -= dt * (0.6 + 1.4 * _boredom) * (0.8 + 0.4 * _energy) * (Relaying ? RelayingPace : 1); // bored or lively hour: tricks come sooner
             if (_idleWait <= 0)
             {
@@ -1315,9 +1331,9 @@ public sealed partial class ToyScene
                 UpdateRecolour();
                 break;
             case IdleAct.Blend:
-                if (_cursorInside)
+                if (_cursorInside || HasNews)
                 {
-                    // Spotted: give up; the colour fades back quickly once the act is over.
+                    // Spotted, or something to say: give up; the colour fades back quickly once the act is over.
                     _wide = MathF.Max(_wide, 0.6f);
                     u = 1;
                     break;
@@ -2243,6 +2259,7 @@ public sealed partial class ToyScene
         if (_roamTarget == null || _roamPath.Count == 0) return;
         // Falling onto a face as a die isn't a disturbance: it keeps gliding there meanwhile.
         if (!Calm && !_falling) { CancelRoam(); _visit = VisitPhase.None; return; }
+        if (HasNews && CanStopTrip) { CancelRoam(); _visit = VisitPhase.None; return; }
         if (_travel == Travel.Vanish && UpdateVanish(dt)) return;
 
         var next = _roamPath.Peek();
@@ -2544,7 +2561,7 @@ public sealed partial class ToyScene
         switch (_visit)
         {
             case VisitPhase.None:
-                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || Field == null || Wariness > 0) return;
+                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || HasNews || Field == null || Wariness > 0) return;
                 _visitWait -= dt * (0.5 + 1.5 * _boredom); // bored: comes looking for the user sooner
                 if (_visitWait > 0) return;
                 if (Cursor is not { } c) return;
@@ -2564,7 +2581,7 @@ public sealed partial class ToyScene
             case VisitPhase.Staying:
                 if (CursorWandered()) { GoHome(); break; }
                 _visitStay -= dt;
-                if (_visitStay <= 0 && _act == IdleAct.None && !Talking) GoHome();
+                if (_visitStay <= 0 && _act == IdleAct.None && !Talking && !HasNews) GoHome();
                 break;
         }
     }
