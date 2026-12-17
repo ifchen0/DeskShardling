@@ -148,7 +148,7 @@ What it shows:
 A line stays at least a second and a run of steps updates one bubble in place (even one that has begun to fade); a line not shown
 within 15 seconds is dropped. *Finished*, and anything that holds the session up until you answer (a
 permission, an MCP server's form, a background session's question), are the exception: they wait until
-they can be shown (the cube cuts a trip short, or comes out of hiding, to say them), steps don't replace them, and they stay up until you are back: you bring the session's window to the front,
+they can be shown (the cube cuts a trip or a longer trick short to say them), steps don't replace them, and they stay up until you are back: you bring the session's window to the front,
 rest the cursor on the bubble (it then goes a moment after the cursor leaves), or right-click it. Click a
 line to switch to that session's window (a line from the chat window opens that chat). Nothing shows while you are away, in Do Not Disturb or a full-screen
 app, or while you drag the cube. If it is lying in pieces, a line brings it back together. Until a

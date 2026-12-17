@@ -849,10 +849,12 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// Something waits on the user and only needs the shape to hold still to be said: a trip under way stops
-    /// at its next step, hiding is given up, and nothing new starts. A summon, a dodge and a die's throw
+    /// at its next step, an idle act with more than <see cref="NewsWait"/> to go is cut short, and nothing
+    /// new starts. A summon, a dodge and a die's throw
     /// still finish: they are short, and the user's doing.
     /// </summary>
     public bool HasNews { get; set; }
+    private const double NewsWait = 2;                  // seconds an idle act may still take before it is said
 
     /// <summary>The trip can end here: between two rolls or hops, anywhere in a glide, not halfway vanished.</summary>
     private bool CanStopTrip => !_summoned && !_dodging && !_diceLanding && _travel switch
@@ -1311,7 +1313,8 @@ public sealed partial class ToyScene
             return;
         }
 
-        if (!Calm) { Interrupt(); return; }
+        // Whatever the act, one with long to go makes way for news; a short one finishes first.
+        if (!Calm || HasNews && _actDur - _actTime > NewsWait) { Interrupt(); return; }
 
         _actTime += dt;
         float u = (float)Math.Min(1, _actTime / _actDur);
@@ -1331,9 +1334,9 @@ public sealed partial class ToyScene
                 UpdateRecolour();
                 break;
             case IdleAct.Blend:
-                if (_cursorInside || HasNews)
+                if (_cursorInside)
                 {
-                    // Spotted, or something to say: give up; the colour fades back quickly once the act is over.
+                    // Spotted: give up; the colour fades back quickly once the act is over.
                     _wide = MathF.Max(_wide, 0.6f);
                     u = 1;
                     break;
