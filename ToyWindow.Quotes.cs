@@ -41,6 +41,7 @@ internal sealed partial class ToyWindow
     private Vector2 _bubbleSize;                         // DIPs
     private Rect _bubbleRect;                           // scene DIPs, while shown
     private (Quote q, bool claude)? _lastFaded;          // the last bubble that faded out on its own, to bring back
+    private Quote? _said;                               // the last line said, to say again when asked
     private bool _shapeWasHovered;
     private (Vector2 px, float a, float s) _bubblePlaced = (new(float.NaN), -1, -1);
 
@@ -106,7 +107,7 @@ internal sealed partial class ToyWindow
         if (Showing || t < _nextQuote) return;
         if (CanTalk(t) && NextLine() is { } q)         // picks wait for the cursor (PicksNear)
         {
-            ShowQuote(q, t);
+            SayLine(q, t);
             ScheduleQuote(t);
         }
         else _nextQuote = t + RetryLater;
@@ -139,7 +140,31 @@ internal sealed partial class ToyWindow
     }
 
     /// <summary>A line right away; a shrug only if even the built-in lines couldn't be read.</summary>
-    private void SayQuote(double t) => ShowQuote(NextLine() ?? new Quote("Nothing to say right now.", "DeskShardling"), t);
+    private void SayQuote(double t)
+    {
+        if (NextLine() is { } q) SayLine(q, t);
+        else ShowQuote(new Quote("Nothing to say right now.", "DeskShardling"), t);
+    }
+
+    /// <summary>
+    /// Say a remark, a quote or a built-in line, and keep it for <see cref="SayAgain"/>, also if it gets cut
+    /// short. Notices and Claude's activity go straight to <see cref="ShowQuote"/>: not worth a repeat.
+    /// </summary>
+    private bool SayLine(Quote q, double t)
+    {
+        if (q.Shown && _lines.Nod() is { } nod) q = q.With(nod);
+        if (!ShowQuote(q, t)) return false;
+        _said = q;
+        return true;
+    }
+
+    /// <summary>"Say that again" from the menu: the last line once more, with its panel if it had one.</summary>
+    private void SayAgain(double t)
+    {
+        if (_said is not { } q) return;
+        if (_panel != q || _panelLeaveAt < double.PositiveInfinity) ShowQuote(q, t);
+        else if (!Reading && !q.Shown) ShowBubble(q, t);    // its panel still stands: only the words
+    }
 
     /// <summary>A quote from the notes about half the time while they are quoted, else a built-in line.</summary>
     private Quote? NextLine()
@@ -160,7 +185,6 @@ internal sealed partial class ToyWindow
     /// </summary>
     private bool ShowQuote(Quote q, double t, bool quiet = false)
     {
-        if (q.Shown && _lines.Nod() is { } nod) q = q.With(nod);
         if (q.Shown || q.Title != null) return ShowPanel(q, t);
         _panelRemark = null;                            // this takes its turn; the panel stays
         return ShowBubble(q, t, quiet: quiet);
@@ -333,7 +357,7 @@ internal sealed partial class ToyWindow
     // ------------------------------------------------------------ menu
 
     private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
-                      MenuQuotesToggle = 14, MenuNotesToggle = 18;
+                      MenuQuotesToggle = 14, MenuNotesToggle = 18, MenuSayAgain = 15;
 
     /// <summary>
     /// The talking group of Settings, two ticks (on when ticked), each with what belongs to it indented and
@@ -414,6 +438,9 @@ internal sealed partial class ToyWindow
         {
             case MenuSay:
                 SayNow(t);
+                return true;
+            case MenuSayAgain:
+                SayAgain(t);
                 return true;
             case MenuFolder:
                 PickNotesFolder(t);

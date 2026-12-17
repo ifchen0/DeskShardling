@@ -133,7 +133,7 @@ internal sealed partial class ToyWindow
         if (!PicksEnabled || !_picks.HasPending) return false;
         _picks.DropSaid();
         if (_picks.Peek() is not { } q) { _refillDue = true; return false; }
-        if (!ShowQuote(q, t)) return false;
+        if (!SayLine(q, t)) return false;
         _picks.Commit(q);
         if (!_picks.HasPending) _refillDue = true;
         return true;

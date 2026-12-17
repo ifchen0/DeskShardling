@@ -21,7 +21,7 @@ internal sealed partial class ToyWindow
     private double _scheduleAgainAt;                    // no outcome is said before this
     private bool _scheduleAway;
 
-    private const int MenuScheduleEdit = 18;
+    private const int MenuScheduleEdit = 19;
 
     /// <summary>In the Claude group of Settings, with the chat: the schedule as it stands, and a way to edit it.</summary>
     private void AddScheduleItems(IntPtr menu)

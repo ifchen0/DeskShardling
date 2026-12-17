@@ -687,6 +687,7 @@ internal sealed partial class ToyWindow : IDisposable
         var menu = CreatePopupMenu();
         // Say something: one of Claude's picks if one is waiting, else a built-in line or a quote.
         AppendMenu(menu, MF_STRING, MenuSay, "Say something");
+        AppendMenu(menu, MF_STRING | (_said == null ? MF_GRAYED : 0), MenuSayAgain, "Say that again");
         if (ChatEnabled) AppendMenu(menu, MF_STRING, MenuChatOpen, "Chat with Claude");
         // Every setting in one flat submenu, grouped: quotes, Claude activity, water, the app itself.
         var settings = CreatePopupMenu();
