@@ -590,14 +590,14 @@ public sealed partial class ToyScene
     private bool Gone => State == ToyState.Shattered && _shardFade <= 0 && _drops.Count == 0;
 
     /// <summary>Leaving and fully faded: the window can close.</summary>
-    public bool Left => _leaving && (Gone || PoppedOut) && _chips.Count == 0;
+    public bool Left => _leaving && (Gone || PoppedOut) && _bursts.Count == 0;
 
     public bool IsActive => !Gone && !_piecesStill && (
         !Calm || (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None ||
-        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _chips.Count > 0 || Squashing || LiftMoving || Resizing ||
+        _roamTarget != null || _bubbles.Count > 0 || _fizzBubbles.Count > 0 || GlowFading || LevelMoving || Sloshing || _drops.Count > 0 || _bursts.Count > 0 || Squashing || LiftMoving || Resizing ||
         SleepChanging || _breathRedraw || _nod != 0 || _nodVel != 0 || _beacon > 0 || EyesChanging || CracksFading) || _husksChanged ||
         _flyer != null ||                               // a thrown plane flies on whatever the shape does
-        _chips.Count > 0;                               // a husk's chips fly on even with the shape gone
+        _bursts.Count > 0;                              // a husk's chips fly on even with the shape gone
 
     private bool SleepChanging => _sleep != (_sleepWanted ? 1 : 0);
 
@@ -898,8 +898,8 @@ public sealed partial class ToyScene
         if (Calm && _act == IdleAct.None && _roamTarget == null && !Dozing) StartAct(IdleAct.Hop);
     }
 
-    /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything.</summary>
-    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0 || _chips.Count > 0 || SlingAim != null;
+    /// <summary>Shards or drops may be anywhere on screen, so drawing must cover everything. (Chips have layers of their own: <see cref="Bursts"/>.)</summary>
+    public bool NeedsWideView => (State != ToyState.Intact && !Gone) || _drops.Count > 0 || SlingAim != null;
 
     /// <summary>
     /// The shape is going somewhere or doing something (thrown, dragged, spinning, broken, splashing,
@@ -907,7 +907,7 @@ public sealed partial class ToyScene
     /// Only in-place idle changes (leaning, nodding, fades, sloshing settling) are drawn at a lower rate.
     /// </summary>
     public bool FullRate =>
-        State != ToyState.Intact || Dragging || _drops.Count > 0 || _chips.Count > 0 || _roamTarget != null || _flyer != null ||
+        State != ToyState.Intact || Dragging || _drops.Count > 0 || _bursts.Count > 0 || _roamTarget != null || _flyer != null ||
         (_act != IdleAct.None && !HoldingStill && !Hidden) || _shrink != 1 && _act == IdleAct.None || _tintAmt > 0 && !Hidden || _bubbles.Count > 0 ||
         Vel.LengthSquared() > 4 || W.LengthSquared() > 0.25f || Squashing || LiftMoving || Resizing;
 
@@ -1213,7 +1213,7 @@ public sealed partial class ToyScene
         foreach (var s in _shards) { s.Pos += d3; s.FromPos += d3; }
         foreach (var b in _bubbles) b.Pos += d;
         foreach (var dr in _drops) dr.Pos += d;
-        foreach (var ch in _chips) ch.Pos += d;
+        ShiftBursts(d);
         ShiftHusks(d);
     }
 
@@ -3206,7 +3206,6 @@ public sealed partial class ToyScene
         DrawDrops(r);
         DrawBubbles(r);
         r.Opacity = 1;
-        DrawChips(r);                                   // a husk's chips aren't the shape's: they don't fade out with its pieces
         DrawSlingArrow(r);
     }
 

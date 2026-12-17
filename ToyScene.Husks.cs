@@ -319,12 +319,13 @@ public sealed partial class ToyScene
         _husksChanged = true;
         if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
         float burst = 40 + 0.15f * push.Length();
+        var chips = new ChipBurst();
         foreach (var t in h.Tris)
         {
             var c = (t.W[0] + t.W[1] + t.W[2]) / 3;
             var away = new Vector2(c.X - at.X, c.Y - at.Y);
             away = away.LengthSquared() < 1 ? new Vector2(Rand(-1, 1), Rand(-1, 1)) : Vector2.Normalize(away);
-            _chips.Add(new Chip
+            chips.Chips.Add(new Chip
             {
                 Pos = new Vector2(c.X, c.Y),
                 Vel = push * Rand(0.25f, 0.55f) + away * burst * Rand(0.6f, 1.3f),
@@ -335,6 +336,7 @@ public sealed partial class ToyScene
                 Life = Rand(0.6f, 1.1f),
             });
         }
+        AddBurst(chips);
     }
 
     /// <summary>
@@ -353,6 +355,7 @@ public sealed partial class ToyScene
             for (int y = 0; y <= ny; y++)
                 g[x, y] = new Vector2((float)box.X + w * (x + (x > 0 && x < nx ? Rand(-0.3f, 0.3f) : 0)),
                                       (float)box.Y + h * (y + (y > 0 && y < ny ? Rand(-0.3f, 0.3f) : 0)));
+        var chips = new ChipBurst();
         for (int x = 0; x < nx; x++)
             for (int y = 0; y < ny; y++)
             {
@@ -360,13 +363,14 @@ public sealed partial class ToyScene
                 if (_rng.Next(2) == 0) { Piece(a, b, c); Piece(a, c, d); }
                 else { Piece(a, b, d); Piece(b, c, d); }
             }
+        AddBurst(chips);
 
         void Piece(Vector2 a, Vector2 b, Vector2 c)
         {
             var m = (a + b + c) / 3;
             var away = m - at;
             away = away.LengthSquared() < 1 ? new Vector2(Rand(-1, 1), Rand(-1, 1)) : Vector2.Normalize(away);
-            _chips.Add(new Chip
+            chips.Chips.Add(new Chip
             {
                 Pos = m,
                 Vel = push * Rand(0.25f, 0.55f) + away * burst * Rand(0.6f, 1.3f),

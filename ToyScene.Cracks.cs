@@ -50,7 +50,7 @@ public sealed partial class ToyScene
     private const float ChipDrag = 4f;                   // per second
     private const float ChipSpread = 1.1f;               // radians either side of straight out from the wall
 
-    private sealed class Chip
+    internal sealed class Chip
     {
         public Vector2 Pos, Vel;
         public Vector3[] V = null!;                      // triangle about its centre, DIP
@@ -61,7 +61,62 @@ public sealed partial class ToyScene
         public Rgb? Tint;                                // of another glass than the cube's
     }
 
-    private readonly List<Chip> _chips = new();
+    /// <summary>
+    /// The chips of one knock or break. The window draws each burst on a still layer of its own, only as
+    /// large as they can fly: one covering every monitor halves the frame rate while they are in the air.
+    /// </summary>
+    public sealed class ChipBurst
+    {
+        internal readonly List<Chip> Chips = new();
+        public int Id;
+        public Rect Bounds;                              // everywhere they may come, DIPs
+    }
+
+    private readonly List<ChipBurst> _bursts = new();
+    private int _nextBurstId = 1;
+
+    /// <summary>Chips in the air, for the window to draw above the shape.</summary>
+    public IReadOnlyList<ChipBurst> Bursts => _bursts;
+
+    /// <summary>Let a burst fly, its chips all made: works out how far they can come.</summary>
+    private void AddBurst(ChipBurst b)
+    {
+        if (b.Chips.Count == 0) return;
+        Vector2 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var c in b.Chips)
+        {
+            // Drag stops a chip within this; off a wall it comes back at half speed, so at most half of it behind the start.
+            var way = c.Vel * ((1 - MathF.Exp(-ChipDrag * c.Life)) / ChipDrag);
+            var pad = new Vector2(c.V.Max(v => v.Length()) + 2);
+            foreach (var p in new[] { c.Pos + way, c.Pos - way / 2 })
+            {
+                min = Vector2.Min(min, p - pad);
+                max = Vector2.Max(max, p + pad);
+            }
+        }
+        b.Bounds = new Rect(min.X, min.Y, max.X - min.X, max.Y - min.Y);
+        b.Id = _nextBurstId++;
+        _bursts.Add(b);
+    }
+
+    private void ShiftBursts(Vector2 d)
+    {
+        // New ids: the window makes their layers again at the new spot.
+        foreach (var b in _bursts)
+        {
+            foreach (var c in b.Chips) c.Pos += d;
+            b.Bounds = b.Bounds with { X = b.Bounds.X + d.X, Y = b.Bounds.Y + d.Y };
+            b.Id = _nextBurstId++;
+        }
+    }
+
+    /// <summary>For the crack test: how far any chip strays out of its burst's bounds (DIP), where it would be cut off.</summary>
+    internal float ChipStray => _bursts.SelectMany(b => b.Chips.Select(c =>
+    {
+        float r = c.V.Max(v => v.Length());
+        return MathF.Max(MathF.Max((float)b.Bounds.Left - c.Pos.X, c.Pos.X - (float)b.Bounds.Right),
+                         MathF.Max((float)b.Bounds.Top - c.Pos.Y, c.Pos.Y - (float)b.Bounds.Bottom)) + r;
+    })).DefaultIfEmpty(0).Max();
 
     private static Vector2 ToVector2(Vector3 v) => new(v.X, v.Y);
 
@@ -74,6 +129,7 @@ public sealed partial class ToyScene
         if (count == 0) return;
         float baseAngle = MathF.Atan2(away.Y, away.X);
         var along = Vel - away * Vector2.Dot(Vel, away);  // only the cube's slide along the wall carries over
+        var burst = new ChipBurst();
         for (int i = 0; i < count; i++)
         {
             float a = baseAngle + ChipSpread * ((i + Rand(0.2f, 0.8f)) / count * 2 - 1);
@@ -85,7 +141,7 @@ public sealed partial class ToyScene
                 float r = size * Rand(0.6f, 1.1f);
                 v[k] = new Vector3(MathF.Cos(t) * r, MathF.Sin(t) * r, 0);
             }
-            _chips.Add(new Chip
+            burst.Chips.Add(new Chip
             {
                 Pos = at,
                 Vel = new Vector2(MathF.Cos(a), MathF.Sin(a)) * speed * Rand(0.18f, 0.4f) + along * 0.3f,
@@ -95,15 +151,22 @@ public sealed partial class ToyScene
                 Life = Rand(0.6f, 1.1f),
             });
         }
+        AddBurst(burst);
     }
 
     private void UpdateChips(float dt)
     {
-        for (int i = _chips.Count - 1; i >= 0; i--)
+        foreach (var b in _bursts) UpdateChips(b.Chips, dt);
+        _bursts.RemoveAll(b => b.Chips.Count == 0);
+    }
+
+    private void UpdateChips(List<Chip> chips, float dt)
+    {
+        for (int i = chips.Count - 1; i >= 0; i--)
         {
-            var c = _chips[i];
+            var c = chips[i];
             c.Age += dt;
-            if (c.Age >= c.Life) { _chips.RemoveAt(i); continue; }
+            if (c.Age >= c.Life) { chips.RemoveAt(i); continue; }
             c.Vel *= MathF.Exp(-ChipDrag * dt);
             c.Spin *= MathF.Exp(-1.5f * dt);
             c.Pos += c.Vel * dt;
@@ -116,11 +179,15 @@ public sealed partial class ToyScene
         }
     }
 
-    /// <summary>The chips: thin glass, lit like the cube's faces from whichever side faces the viewer.</summary>
-    private void DrawChips(Renderer r)
+    /// <summary>
+    /// A burst's chips: thin glass, lit like the cube's faces from whichever side faces the viewer. Not part
+    /// of <see cref="Draw"/>: they go on a layer of their own, above the shape.
+    /// </summary>
+    public void DrawBurst(Renderer r, ChipBurst burst)
     {
+        r.Opacity = 1;                                   // not the shape's: they don't dim or fade out with it
         var tint = Tints[_hueIndex];
-        foreach (var c in _chips)
+        foreach (var c in burst.Chips)
         {
             float fade = Math.Clamp((c.Life - c.Age) / 0.3f, 0, 1);
             var pts = c.V.Select(v => new Vector3(c.Pos, 0) + Vector3.Transform(v, c.Rot)).ToArray();

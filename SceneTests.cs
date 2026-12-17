@@ -163,6 +163,7 @@ internal static class SceneTests
                 }
                 if (scene.FlyerHusk is { } flyer) scene.DrawHusk(renderer, flyer);   // a thrown plane, on its own layer in the app
                 scene.Draw(renderer);
+                foreach (var b in scene.Bursts) scene.DrawBurst(renderer, b);   // on their own layers in the app
                 if (pointer is Vector2 at)
                 {
                     // A plain arrow pointer, a fixed size on the picture whatever the zoom.
@@ -410,6 +411,8 @@ internal static class SceneTests
             frames.Add(cam.Shoot(scene, centre, scale));
             if (scene.CrackStray > 0.01f)
                 Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: crack off the surface by {scene.CrackStray:0.00} DIP"));
+            if (scene.ChipStray > 0.01f)
+                Console.Error.WriteLine(FormattableString.Invariant($"{name} {speed} t={at}: a chip out of its layer by {scene.ChipStray:0.0} DIP"));
         }
         return frames;
     }

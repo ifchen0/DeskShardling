@@ -1008,10 +1008,23 @@ internal sealed partial class ToyWindow : IDisposable
         private readonly IDCompositionEffectGroup _bubbleFade;
         private Surface? _small, _wide, _shown, _bubble;
         private double _wideLastUsed, _wideReadyAt;
-        private const double WideSettle = 0.035;   // seconds a new wide surface waits before showing
+        private const double WideSettle = 0.035;   // seconds a new wide surface (or a burst's layer) waits before showing
         private IDWriteFactory? _dwrite;                // created on the first bubble
         // Husks: one still layer each, under the shape, drawn once when it first shows.
         private readonly Dictionary<int, HuskLayer> _huskLayers = new();
+        // Chips in the air: a still layer per burst, above the shape, drawn each frame.
+        private readonly Dictionary<int, BurstLayer> _burstLayers = new();
+
+        private sealed class BurstLayer : IDisposable
+        {
+            public required IDCompositionVisual Visual;
+            public required Surface Surface;
+            public Vector2 Offset;                     // top-left, client pixels
+            public double ReadyAt;                     // when it may show, see WideSettle
+            public bool Shown;
+            public void Dispose() { Visual.Dispose(); Surface.Dispose(); }
+        }
+
         // A thrown paper plane: its own small layer, drawn each frame and moved along with it.
         private Surface? _flyerSurface;
         private IDCompositionVisual? _flyerVisual;
@@ -1131,10 +1144,59 @@ internal sealed partial class ToyWindow : IDisposable
                 _visual.SetOffsetX(offset.X);
                 _visual.SetOffsetY(offset.Y);
             }
+            fresh |= SyncBursts(scene, virt, t);                            // what broke stays till its chips show
             SyncFlyer(scene, t, keepGone: fresh);                           // before the husks: a plane that landed swaps layers in one commit
             SyncHusks(scene, keepGone: fresh);
             _comp.Commit().CheckError();
             _uncommitted = false;
+        }
+
+        /// <summary>
+        /// Draw each burst of chips on its layer, and drop the layers of those gone. A layer never moves, so its
+        /// frames can't come apart from its place. True while one is too new to show.
+        /// </summary>
+        private bool SyncBursts(ToyScene scene, Int32Rect virt, double t)
+        {
+            var bursts = scene.Bursts;
+            if (_burstLayers.Count > 0)
+                foreach (var id in _burstLayers.Keys.Where(id => !bursts.Any(b => b.Id == id)).ToList())
+                {
+                    if (_burstLayers[id].Shown) _root.RemoveVisual(_burstLayers[id].Visual);
+                    _burstLayers[id].Dispose();
+                    _burstLayers.Remove(id);
+                }
+            bool waiting = false;
+            foreach (var b in bursts)
+            {
+                if (!_burstLayers.TryGetValue(b.Id, out var layer))
+                {
+                    // Whole pixels, like the husks' layers; nothing past the window's edges.
+                    float x0 = Math.Clamp(MathF.Floor((float)b.Bounds.Left * _scale - 1), 0, virt.Width - 3);
+                    float y0 = Math.Clamp(MathF.Floor((float)b.Bounds.Top * _scale - 1), 0, virt.Height - 3);
+                    float x1 = Math.Clamp(MathF.Ceiling((float)b.Bounds.Right * _scale - 1), x0 + 1, virt.Width - 2);
+                    float y1 = Math.Clamp(MathF.Ceiling((float)b.Bounds.Bottom * _scale - 1), y0 + 1, virt.Height - 2);
+                    var surface = CreateSurface((int)(x1 - x0), (int)(y1 - y0));
+                    _comp.CreateVisual(out var visual).CheckError();
+                    visual.SetContent(surface.Swap);
+                    visual.SetOffsetX(x0);
+                    visual.SetOffsetY(y0);
+                    layer = new BurstLayer { Visual = visual, Surface = surface, Offset = new Vector2(x0, y0), ReadyAt = t + WideSettle };
+                    _burstLayers[b.Id] = layer;
+                }
+                _dc.Target = layer.Surface.Bitmap;
+                _dc.BeginDraw();
+                _dc.Clear(new Color4(0, 0, 0, 0));
+                _dc.Transform = Matrix3x2.CreateTranslation(-(layer.Offset.X + 1) / _scale, -(layer.Offset.Y + 1) / _scale);
+                scene.DrawBurst(_renderer, b);
+                _dc.EndDraw().CheckError();
+                _dc.Target = null;
+                layer.Surface.Swap.Present(0, PresentFlags.None).CheckError();
+                if (layer.Shown) continue;
+                if (t < layer.ReadyAt) { waiting = true; continue; }
+                _root.AddVisual(layer.Visual, true, _visual);   // over the shape, under the bubble
+                layer.Shown = true;
+            }
+            return waiting;
         }
 
         /// <summary>
@@ -1389,6 +1451,7 @@ internal sealed partial class ToyWindow : IDisposable
             _flyerVisual?.Dispose();
             _flyerSurface?.Dispose();
             foreach (var l in _huskLayers.Values) l.Dispose();
+            foreach (var l in _burstLayers.Values) l.Dispose();
             HideBubble();
             DisposePanel();
             _dwrite?.Dispose();
