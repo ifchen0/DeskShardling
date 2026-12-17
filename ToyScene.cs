@@ -882,8 +882,8 @@ public sealed partial class ToyScene
         _glance = seconds;
     }
 
-    /// <summary>Gives a little as it hands something out toward <paramref name="to"/>: a nudge, not a knock, so no squint.</summary>
-    public void HandOut(Vector2 to)
+    /// <summary>Gives a little as it hands something out toward <paramref name="to"/>, or takes it back from there: a nudge, not a knock, so no squint.</summary>
+    public void Nudge(Vector2 to)
     {
         if (State != ToyState.Intact || Dragging || Squashing) return;
         var axis = to - P;

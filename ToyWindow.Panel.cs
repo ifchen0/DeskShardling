@@ -15,26 +15,25 @@ namespace DeskShardling;
 /// goes there, and gets a half-hearted word once there was time to read it (a bubble, to click on into the
 /// chat). One of Claude's remarks first has its source put up (what the matter is, and a few lines of
 /// it for the look of it); the toy looks at that, then says the remark in a bubble.
-/// Once up it is left standing like a husk, one at a time: the bubble goes, the panel stays, and the next
-/// remark on the same matter is made on the one still there, turned to another passage; one on anything else breaks it and puts up its
-/// own. Clicks pass through it. The cursor coming onto it breaks it, as does the toy coming back into it: a
-/// remark not yet said then stays unsaid, one being said goes on.
+/// One at a time, it stands for as long as what was said about it can still be brought back by the cursor
+/// coming onto the toy (<see cref="RecallBubble"/>), then slides back under the toy without a sound; at once
+/// if the bubble is sent away. Clicks pass through it. The cursor coming onto it breaks it, as do the toy
+/// coming back into it and the next panel: a remark not yet said then stays unsaid, one being said goes on.
 /// </summary>
 internal sealed partial class ToyWindow
 {
-    private const double PanelSlide = 0.5, PanelFadeIn = 0.1;   // out from under the shape to its place
-    private const double PanelTurn = 0.3;               // a standing panel, cleared, waits this long before it prints on
+    private const double PanelSlide = 0.5, PanelFadeIn = 0.1;   // out from under the shape to its place, and back
     private const double BlinkPeriod = 0.7;             // the block at the end, only until the toy speaks: a still panel costs nothing
     private const double LinePrint = 0.14;              // seconds from one printed line to the next
     private const double LookBefore = 2.0, LookPerChar = 0.06;  // seconds it goes on looking at the printed panel before it speaks: time to read the title
-    private const double LookAgain = 1.5;               // the same, at a panel that was already there
 
     private Quote? _panel;
     private Quote? _panelRemark;                        // still to be said, once the panel is printed and looked at
     private bool _panelClear;                           // the cursor has been off it since it came up: a touch breaks it
     private bool _panelToyClear;                        // and so has the toy
-    private double _panelStart, _panelPrintFrom, _panelPrinted, _panelBlinkFrom, _panelTalkAt;
-    private int _panelLines, _panelKept;                // lines it prints in all; those there from the start
+    private double _panelStart, _panelPrintFrom, _panelPrinted, _panelTalkAt;
+    private double _panelLeaveAt;                       // started back under the shape; infinite until then
+    private int _panelLines;                            // lines it prints in all
     private Vector2 _panelFrom;                         // where it slides out from, scene DIPs
     private Rect _panelRect;                            // scene DIPs, while shown
 
@@ -47,8 +46,7 @@ internal sealed partial class ToyWindow
     private Vector2 PanelCenter => new((float)(_panelRect.X + _panelRect.Width / 2), (float)(_panelRect.Y + _panelRect.Height / 2));
 
     /// <summary>
-    /// Put <paramref name="q"/>'s panel up, breaking the one left standing, or use that one if it is on the
-    /// same matter; false if it couldn't be.
+    /// Put <paramref name="q"/>'s panel up, breaking the one still standing; false if it couldn't be.
     /// </summary>
     private bool ShowPanel(Quote q, double t)
     {
@@ -58,43 +56,23 @@ internal sealed partial class ToyWindow
         _bubble = null;
         _lastFaded = null;
         _claudeBubble = false;
-        if (_panel is { } old && q.Title != null && (old.Title, old.Source, old.Note, old.Transcript) == (q.Title, q.Source, q.Note, q.Transcript))
-        {
-            if (q.Excerpt != null && q.Excerpt != old.Excerpt)
-            {
-                try
-                {
-                    (var now, _panelLines, _, _panelKept) = _gfx.StartPanel(PanelText(q), keep: true);
-                    _panelRect = _panelRect with { Width = now.X, Height = now.Y };
-                }
-                catch (SharpGenException) { return false; }
-                _panelPrintFrom = Math.Max(t, _panelStart + PanelSlide) + PanelTurn;
-                _panelPrinted = _panelPrintFrom + (_panelLines - _panelKept) * LinePrint;
-            }
-            _panel = _panelRemark = q;
-            _panelBlinkFrom = Math.Max(t, _panelPrinted);
-            _panelTalkAt = _panelBlinkFrom + LookAgain;
-            _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);
-            return true;
-        }
-
         BreakPanel(PanelCenter, Vector2.Zero);
         Vector2 size;
         float titleEnd;
-        try { (size, _panelLines, titleEnd, _) = _gfx.StartPanel(PanelText(q)); }
+        try { (size, _panelLines, titleEnd) = _gfx.StartPanel(PanelText(q)); }
         catch (SharpGenException) { return false; }
         _panel = q;
         _panelRemark = q.Shown ? null : q;
         _panelClear = _panelToyClear = false;
         _panelStart = t;
-        _panelKept = 0;
+        _panelLeaveAt = double.PositiveInfinity;
         _panelPrintFrom = t + PanelSlide;
-        _panelPrinted = _panelBlinkFrom = _panelPrintFrom + _panelLines * LinePrint;
-        _panelTalkAt = _panelPrinted + (q.Nod ? Math.Clamp(1.5 + 0.06 * q.Title!.Length, 2, 6) : LookBefore + LookPerChar * (q.Title?.Length ?? 0));
+        _panelPrinted = _panelPrintFrom + _panelLines * LinePrint;
+        _panelTalkAt = _panelPrinted + (q.Nod ? Math.Clamp(1.5 + 0.06 * q.Title!.Length, 2, 6) : LookBefore + LookPerChar * (q.Title ?? q.Text).Length);
         _panelRect = PanelPlacement(size, titleEnd);
         _panelFrom = _scene.ViewCenter;
         PlacePanel();
-        _scene.HandOut(PanelCenter);
+        _scene.Nudge(PanelCenter);
         // It looks as soon as the panel is there, and keeps looking until it has something to say.
         if (_panelRemark != null) _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);
         return true;
@@ -112,7 +90,7 @@ internal sealed partial class ToyWindow
         if (_panel == null) return;
         try { _gfx?.HidePanel(); }
         catch (SharpGenException) { }
-        _scene.BreakSheet(_panelRect, at, push, sound);
+        if (_panelLeaveAt == double.PositiveInfinity) _scene.BreakSheet(_panelRect, at, push, sound);   // on its way back it is just gone
         if (Reading)                                    // still looking at it: no staring on at where it was
         {
             _scene.LookToward(PanelCenter, 0.8);
@@ -139,12 +117,21 @@ internal sealed partial class ToyWindow
         PlacePanel();
     }
 
-    /// <summary>Every frame while it stands: print, have the remark said, break at a touch. True while it is changing.</summary>
+    /// <summary>What goes with the panel is still to be said, being said, or can be brought back: until then it stands.</summary>
+    private bool PanelHeld(double t) =>
+        _panelRemark != null ||
+        _bubble != null && _bubble == _panel && !_bubbleClosing ||
+        _lastFaded is { } last && last.q == _panel && t - _bubbleGoneAt <= RecallWindow ||
+        _panel!.Shown && t < _panelTalkAt + RecallWindow;   // a quote with nothing said about it: time to read it
+
+    /// <summary>Every frame while it stands: print, have the remark said, break at a touch, go back when done with. True while it is changing.</summary>
     private bool UpdatePanel(double t)
     {
         _scene.Sheet = _panel != null ? _panelRect : null;
         if (_panel == null || _gfx == null) return false;
         if (Reading && (_scene.State != ToyState.Intact || _scene.Dragging)) DismissBubble(t);
+
+        if (_panelLeaveAt < double.PositiveInfinity) return LeavePanel(t);
 
         bool onIt = _scene.Cursor is { } c && Within(_panelRect, c) && !_scene.HitTest(c) && !(_bubble != null && Within(_bubbleRect, c));
         if (!onIt) _panelClear = true;
@@ -168,13 +155,15 @@ internal sealed partial class ToyWindow
             _panelRemark = null;
             ShowBubble(q, t);
         }
+        // Out all the way first, and only to a shape that is whole.
+        if (!PanelHeld(t) && t >= _panelStart + PanelSlide && _scene.State == ToyState.Intact) _panelLeaveAt = t;
 
         float alpha = (float)Math.Clamp((t - _panelStart) / PanelFadeIn, 0, 1);
         int lines = t >= _panelPrinted ? _panelLines
-                  : t < _panelPrintFrom ? _panelKept
-                  : Math.Min(_panelKept + (int)((t - _panelPrintFrom) / LinePrint) + 1, _panelLines);
+                  : t < _panelPrintFrom ? 0
+                  : Math.Min((int)((t - _panelPrintFrom) / LinePrint) + 1, _panelLines);
         // It blinks a few times before the toy speaks, then stays lit.
-        bool block = _panelRemark == null || t < _panelBlinkFrom || (t - _panelBlinkFrom) % BlinkPeriod < BlinkPeriod / 2;
+        bool block = _panelRemark == null || t < _panelPrinted || (t - _panelPrinted) % BlinkPeriod < BlinkPeriod / 2;
         float slid = 1 - MathF.Pow(1 - (float)Math.Clamp((t - _panelStart) / PanelSlide, 0, 1), 3);
         try
         {
@@ -182,7 +171,33 @@ internal sealed partial class ToyWindow
             _gfx.DrawPanel(lines, block, alpha);
         }
         catch (SharpGenException) { }
-        return t < _panelPrinted || slid < 1 || _panelRemark != null;
+        _layerMoving |= slid < 1;
+        return t < _panelPrinted || slid < 1 || _panelRemark != null || _panelLeaveAt < double.PositiveInfinity;
+    }
+
+    /// <summary>
+    /// On its way back: the way it came, in reverse, to wherever the shape is by now. Nothing breaks it any
+    /// more. True: it is moving.
+    /// </summary>
+    private bool LeavePanel(double t)
+    {
+        float p = (float)Math.Clamp((t - _panelLeaveAt) / PanelSlide, 0, 1), left = 1 - p * MathF.Sqrt(p);    // gathers speed, but is off at once
+        try
+        {
+            if (p < 1)
+            {
+                _layerMoving = true;
+                _gfx!.SlidePanel((_scene.ViewCenter - PanelCenter) * (1 - left), 0.12f + 0.88f * left);
+                _gfx.FadePanel((float)Math.Clamp((1 - p) * PanelSlide / PanelFadeIn, 0, 1));
+                return true;
+            }
+            _gfx!.HidePanel();
+        }
+        catch (SharpGenException) { }
+        _scene.Nudge(PanelCenter);
+        _panel = null;
+        _scene.Sheet = null;
+        return true;
     }
 
     /// <summary>
@@ -217,7 +232,7 @@ internal sealed partial class ToyWindow
     private bool PanelDemo(double t)
     {
         if (Environment.GetEnvironmentVariable("DS_PANEL") is not { Length: > 0 }) return false;
-        if (Showing || t < _demoAt || !_scene.AtRest) return true;
+        if (Showing || _panel != null || t < _demoAt || !_scene.AtRest) return true;
         int i = _demoCount++, matter = i / 2 % 2;
         string title = matter == 0 ? "風扇在開機後全速轉了三分鐘" : "把面板做得像一塊玻璃";
         var lines = Enumerable.Range(1 + 4 * (i % 2), 9).Select(n => $"第 {n} 行 sample text for the look of it");
@@ -275,14 +290,12 @@ internal sealed partial class ToyWindow
         /// <summary>
         /// Lay the panel out and make its surface, all of it still hidden. As narrow as holds the quote or title
         /// at a height of 3/4 its width, half of that left for an excerpt if there is one; what doesn't fit of
-        /// the excerpt is left out, with room kept for the block on a line of its own. <paramref name="keep"/>: new
-        /// text for the panel standing there, which stays in view. Its size in DIPs, how many lines it prints,
-        /// where the title ends, and how many lines come before the excerpt.
+        /// the excerpt is left out, with room kept for the block on a line of its own. Its size in
+        /// DIPs, how many lines it prints, and where the title ends.
         /// </summary>
-        public (Vector2 size, int lines, float titleEnd, int titleLines) StartPanel(List<(string text, PanelInk ink)> text, bool keep = false)
+        public (Vector2 size, int lines, float titleEnd) StartPanel(List<(string text, PanelInk ink)> text)
         {
-            if (keep) DropPanelText();
-            else HidePanel();
+            HidePanel();
             _dwrite ??= DWrite.DWriteCreateFactory<IDWriteFactory>(Vortice.DirectWrite.FactoryType.Shared);
             string locale = System.Globalization.CultureInfo.CurrentUICulture.Name;
             using var format = _dwrite.CreateTextFormat("Consolas", null, FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, 10.5f, locale);
@@ -324,7 +337,6 @@ internal sealed partial class ToyWindow
                 width += 8;
             }
             _panelSize = new Vector2(width, MathF.Ceiling(MathF.Max(width * PanelRatio, main + PanelLine + 2 * PanelPadY)));
-            int titleLines = 0;
             _panelRuns = new();
             _panelTops = new float[metrics.Length + 1];
             uint start = 0;
@@ -332,29 +344,18 @@ internal sealed partial class ToyWindow
             {
                 if (_panelTops[i] + metrics[i].Height + PanelLine > _panelSize.Y - 2 * PanelPadY + 0.5f) break;
                 var ink = inks.First(k => start < k.end || k.end > all.Length).ink;
-                if (ink != PanelInk.Dim) titleLines++;
                 _panelRuns.Add((start, metrics[i].Length, (int)ink));
                 start += metrics[i].Length;
                 _panelTops[i + 1] = _panelTops[i] + metrics[i].Height;
             }
             _panelDrawn = (-1, false);
             var size = _panelSize + new Vector2(PanelDepth);
-            int pw = (int)MathF.Ceiling(size.X * _scale), ph = (int)MathF.Ceiling(size.Y * _scale);
-            if (!keep || _panelSurface is not { } there || (there.Width, there.Height) != (pw, ph))
-            {
-                var made = CreateSurface(pw, ph);
-                _panelVisual!.SetContent(made.Swap);
-                _panelSurface?.Dispose();
-                _panelSurface = made;
-                _uncommitted = true;
-            }
-            if (!keep)
-            {
-                _panelAlpha = _panelScale = -1;
-                _panelFade!.SetOpacity(0);
-                _uncommitted = true;
-            }
-            return (size, _panelRuns.Count, PanelPadY + main, titleLines);
+            _panelSurface = CreateSurface((int)MathF.Ceiling(size.X * _scale), (int)MathF.Ceiling(size.Y * _scale));
+            _panelVisual!.SetContent(_panelSurface.Swap);
+            _panelAlpha = _panelScale = -1;
+            _panelFade!.SetOpacity(0);
+            _uncommitted = true;
+            return (size, _panelRuns.Count, PanelPadY + main);
         }
 
         /// <summary>The panel's top-left, window client pixels: set once, it stays there.</summary>
@@ -400,7 +401,12 @@ internal sealed partial class ToyWindow
                 _dc.Target = null;
                 _panelSurface.Swap.Present(1, PresentFlags.None).CheckError();
             }
-            if (_panelAlpha == alpha) return;
+            FadePanel(alpha);
+        }
+
+        public void FadePanel(float alpha)
+        {
+            if (_panelSurface == null || _panelAlpha == alpha) return;
             _panelAlpha = alpha;
             _panelFade!.SetOpacity(alpha);
             _uncommitted = true;
@@ -413,11 +419,6 @@ internal sealed partial class ToyWindow
             _comp.Commit();
             _panelSurface.Dispose();
             _panelSurface = null;
-            DropPanelText();
-        }
-
-        private void DropPanelText()
-        {
             _panelLayout?.Dispose(); _panelLayout = null;
             foreach (var b in _panelBrushes) b.Dispose();
             _panelBrushes.Clear();

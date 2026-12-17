@@ -306,6 +306,8 @@ internal sealed partial class ToyWindow : IDisposable
         _dirty = true;
     }
 
+    private bool _layerMoving;                          // the panel is sliding, or the bubble popping up or fading: set each pass
+
     /// <summary>One pass of the frame loop. Returns how long to wait before the next pass, in ms; 0 means
     /// a full-rate frame was painted and the caller should wait for composition.</summary>
     private uint Step()
@@ -319,6 +321,7 @@ internal sealed partial class ToyWindow : IDisposable
         ChatTick(t);
         ScheduleTick(t);
         PicksNear(t);
+        _layerMoving = false;
         bool bubbleMoving = UpdatePanel(t);
         bubbleMoving |= UpdateBubble(t);
 
@@ -338,7 +341,8 @@ internal sealed partial class ToyWindow : IDisposable
 
         try { _gfx?.CommitIfNeeded(); } catch (SharpGenException) { }   // bubble moves without a repaint
 
-        if (painted && full) return 0;
+        // A layer sliding or popping goes with the screen's own frames: a timer is late and uneven, and shows.
+        if (painted && full || _layerMoving) return 0;
         if (bubbleMoving) return 16;
         if (_dirty || active) return (uint)Math.Max(1, (SlowFrame - (t - _lastPaint)) * 1000);
         return IdlePollMs;

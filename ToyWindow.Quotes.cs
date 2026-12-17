@@ -275,6 +275,7 @@ internal sealed partial class ToyWindow
             _gfx.PlaceBubble(px, alpha, scale, pivot);
             _bubblePlaced = (px, alpha, scale);
         }
+        _layerMoving |= t < _bubbleStart + PopTime || t >= _bubbleEnd;
         return t < _revealEnd || alpha < 1 || scale != 1 || t >= _bubbleEnd;
     }
 
