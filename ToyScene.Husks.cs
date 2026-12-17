@@ -101,15 +101,23 @@ public sealed partial class ToyScene
 
     private bool HuskRoom => !_leaving;
 
-    /// <summary>A fully shown husk picked at random, for an idle peek; null if there is none.</summary>
-    private Husk? RandomShownHusk()
+    /// <summary>The window's panel while one is up (scene DIPs): looked at now and then, as a husk is.</summary>
+    public Rect? Sheet { get; set; }
+
+    /// <summary>Where a fully shown husk or the panel is, picked at random, for an idle peek; null if there is none.</summary>
+    private Vector2? RandomLeftover()
     {
         int n = 0;
-        Husk? pick = null;
+        Vector2? pick = null;
         foreach (var h in _husks)
-            if (h.Revealed && _rng.Next(++n) == 0) pick = h;   // reservoir pick, no list
+            if (h.Revealed && _rng.Next(++n) == 0) pick = h.Center;   // reservoir pick, no list
+        if (Sheet is { } s && _rng.Next(++n) == 0) pick = new Vector2((float)(s.X + s.Width / 2), (float)(s.Y + s.Height / 2));
         return pick;
     }
+
+    /// <summary>From <paramref name="p"/> to the nearest point of <paramref name="r"/>; 0 inside it.</summary>
+    internal static float Distance(Rect r, Vector2 p) =>
+        Vector2.Distance(p, new Vector2(Math.Clamp(p.X, (float)r.Left, (float)r.Right), Math.Clamp(p.Y, (float)r.Top, (float)r.Bottom)));
 
     /// <summary>At the start of a trip: maybe lay a trail, if the way is long enough.</summary>
     private void PlanTrail()
@@ -331,12 +339,11 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// Break a flat sheet of dark glass (the panel) the way a husk breaks: cut into triangles on a jittered
-    /// grid, flying on with the cursor that touched it at <paramref name="at"/>.
+    /// grid, flying on with what touched it at <paramref name="at"/>.
     /// </summary>
-    public void BreakSheet(Rect box, Vector2 at)
+    public void BreakSheet(Rect box, Vector2 at, Vector2 push, bool sound = true)
     {
-        var push = _cursorVel;
-        GlassSfx.HuskBreak(push.Length(), at, push);
+        if (sound) GlassSfx.HuskBreak(push.Length(), at, push);
         if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
         float burst = 40 + 0.15f * push.Length();
         int nx = Math.Max(2, (int)(box.Width / 30)), ny = Math.Max(2, (int)(box.Height / 26));
@@ -372,6 +379,7 @@ public sealed partial class ToyScene
         }
     }
 
+    internal Vector2 CursorVel => _cursorVel;
     private Vector2 _cursorVel;                         // DIPs per second, over the last step
 
     /// <summary>All husks break (the toy is leaving).</summary>

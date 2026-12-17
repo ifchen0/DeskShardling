@@ -1105,7 +1105,7 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// A break or a knock may be coming: keep the speakers awake, so it isn't heard late (see
-    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing the shape or a husk, or a drag. Only the user's
+    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing the shape, a husk or the panel, or a drag. Only the user's
     /// doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
     /// A cursor left resting nearby (the user away, or the shape settling beside it) stops counting after
     /// <see cref="WarmStill"/> s: a click after that may be heard 0.3-0.4 s late.
@@ -1113,7 +1113,8 @@ public sealed partial class ToyScene
     private void WarmSound()
     {
         bool near = _still < WarmStill && Cursor is { } c && (Vector2.Distance(c, DisplayP) < BodyRadius + WarmRange ||
-                                        _husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange));
+                                        _husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange) ||
+                                        Sheet is { } s && Distance(s, c) < WarmRange);
         if (near || Dragging) GlassSfx.KeepWarm();
     }
 

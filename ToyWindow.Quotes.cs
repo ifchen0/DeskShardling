@@ -155,12 +155,12 @@ internal sealed partial class ToyWindow
     /// Put <paramref name="q"/> up: in the panel when it is material or a remark on some, else in a bubble.
     /// False if it couldn't be shown (no graphics right now).
     /// </summary>
-    private bool ShowQuote(Quote q, double t, bool recalled = false, bool quiet = false)
+    private bool ShowQuote(Quote q, double t, bool quiet = false)
     {
         if (q.Shown && _lines.Nod() is { } nod) q = q.With(nod);
-        if (q.Shown || q.Title != null) return ShowPanel(q, t, recalled);
-        if (_panel != null) { _gfx?.HidePanel(); _panel = null; }
-        return ShowBubble(q, t, recalled, quiet);
+        if (q.Shown || q.Title != null) return ShowPanel(q, t);
+        _panelRemark = null;                            // this takes its turn; the panel stays
+        return ShowBubble(q, t, quiet: quiet);
     }
 
     private bool ShowBubble(Quote q, double t, bool recalled = false, bool quiet = false)
@@ -186,15 +186,10 @@ internal sealed partial class ToyWindow
         return true;
     }
 
-    /// <summary>Send away what is up, the bubble and the panel.</summary>
+    /// <summary>Send away what it is saying, or about to say; a panel stays, as a husk would.</summary>
     private void DismissBubble(double t)
     {
-        if (_panel != null)
-        {
-            _panelRemark = null;
-            _panelEnd = Math.Min(_panelEnd, t);
-            _panelClosing = true;
-        }
+        _panelRemark = null;
         if (_bubble == null) return;
         _bubbleEnd = Math.Min(_bubbleEnd, t);
         _bubbleClosing = true;
@@ -212,8 +207,8 @@ internal sealed partial class ToyWindow
 
     /// <summary>
     /// The cursor just came onto the shape a few seconds after a bubble faded out on its own: show that one
-    /// again, as it was (no hop, no typewriter), without its panel if that was broken. Not one clicked away,
-    /// nor while the shape can't talk.
+    /// again, as it was (no hop, no typewriter); its panel still stands, unless it was broken. Not one clicked
+    /// away, nor while the shape can't talk.
     /// </summary>
     private void RecallBubble(double t)
     {
@@ -223,15 +218,14 @@ internal sealed partial class ToyWindow
         if (!entered || Showing || _lastFaded is not { } last) return;
         if (t - _bubbleGoneAt > RecallWindow) { _lastFaded = null; return; }
         if (_scene.Dragging || _pressed) return;
-        bool shown = ReferenceEquals(last.q, _brokenPanel) ? ShowBubble(last.q, t, recalled: true) : ShowQuote(last.q, t, recalled: true);
-        if (shown) _claudeBubble = last.claude;
+        if (ShowBubble(last.q, t, recalled: true)) _claudeBubble = last.claude;
     }
 
     /// <summary>Every frame while shown: follow the shape, fade in and out. True while it is still changing.</summary>
     private bool UpdateBubble(double t)
     {
         RecallBubble(t);
-        _scene.Talking = _bubble != null || _panelRemark != null && _panel != null;
+        _scene.Talking = Showing;
         if (_bubble == null || _gfx == null) return false;
         if (_scene.State != ToyState.Intact || _scene.Dragging) DismissBubble(t);
         // Held while the cursor is on it or on the shape (brought back if it had started to fade), then a moment more.

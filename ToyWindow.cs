@@ -300,6 +300,7 @@ internal sealed partial class ToyWindow : IDisposable
     {
         if (_exitAt >= 0) return;
         DismissBubble(_clock.Elapsed.TotalSeconds);
+        BreakPanel(PanelCenter, Vector2.Zero, sound: false);   // goes with the husks; the shape's own break is heard
         _scene.Leave();
         _exitAt = _clock.Elapsed.TotalSeconds;
         _dirty = true;
@@ -448,7 +449,7 @@ internal sealed partial class ToyWindow : IDisposable
             // shortly; the reset may still be in progress.
             try { _gfx.Dispose(); } catch (SharpGenException) { }
             _gfx = null;
-            _panel = null;
+            _panel = _panelRemark = null;
             _bubble = null;                             // its surface went with the device
             _gfxRetryAt = t + 0.5;
             return false;
@@ -756,6 +757,7 @@ internal sealed partial class ToyWindow : IDisposable
         var (x, y, w, h) = WindowBounds();
         SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         BuildField();
+        ShiftPanel(shift);
         if (_scene.Field != null) _scene.P = _scene.Field.Confine(_scene.P, _scene.BodyRadius).p;
         _gfx?.ReleaseWide();                    // its size no longer matches
         _wasActive = _dirty = true;

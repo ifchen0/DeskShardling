@@ -561,9 +561,9 @@ public sealed partial class ToyScene
                 _glanceAt = c; _glance = GlanceTime;
                 if (!Eager) PeekLook((float)GlanceTime);   // now and then a doubtful, winking or pleased one
             }
-            else if (_rng.Next(2) == 0 && RandomShownHusk() is { } h)
+            else if (_rng.Next(2) == 0 && RandomLeftover() is { } left)
             {
-                _glanceAt = h.Center; _glance = GlanceTime;   // one of its old shells
+                _glanceAt = left; _glance = GlanceTime;       // one of its old shells, or the panel
                 switch (_rng.Next(8))                          // mostly a plain look, else sizing it up
                 {
                     case 0: case 1: Express(Look.Peer, (float)GlanceTime); break;   // peering at it

@@ -14,120 +14,146 @@ namespace DeskShardling;
 /// it, as a bubble may), prints its lines one by one and stays where it is. A quote from the notes
 /// goes there, and gets a half-hearted word once there was time to read it (a bubble, to click on into the
 /// chat). One of Claude's remarks first has its source put up (what the matter is, and a few lines of
-/// it for the look of it); the toy looks at that, then says the remark in a bubble, and the two go together.
-/// Clicks pass through it. The cursor coming onto it breaks it like a husk, so it is never in the way for
-/// long: a remark not yet said then stays unsaid, one being said goes on.
+/// it for the look of it); the toy looks at that, then says the remark in a bubble.
+/// Once up it is left standing like a husk, one at a time: the bubble goes, the panel stays, and the next
+/// remark on the same matter is made on the one still there; one on anything else breaks it and puts up its
+/// own. Clicks pass through it. The cursor coming onto it breaks it, as does the toy coming back into it: a
+/// remark not yet said then stays unsaid, one being said goes on.
 /// </summary>
 internal sealed partial class ToyWindow
 {
     private const double PanelFadeIn = 0.2;
     private const double LinePrint = 0.14;              // seconds from one printed line to the next
     private const double LookBefore = 2.0, LookPerChar = 0.06;  // seconds it goes on looking at the printed panel before it speaks: time to read the title
+    private const double LookAgain = 1.5;               // the same, at a panel that was already there
 
     private Quote? _panel;
     private Quote? _panelRemark;                        // still to be said, once the panel is printed and looked at
-    private bool _panelRecalled;                        // brought back: all of it at once
-    private Quote? _brokenPanel;                        // whose panel was broken: brought back, only its bubble is
-    private bool _panelClosing;
     private bool _panelClear;                           // the cursor has been off it since it came up: a touch breaks it
-    private double _panelStart, _panelPrinted, _panelTalkAt, _panelEnd;
+    private bool _panelToyClear;                        // and so has the toy
+    private double _panelStart, _panelPrinted, _panelTalkAt;
     private int _panelLines;
     private Rect _panelRect;                            // scene DIPs, while shown
 
-    /// <summary>A panel or a bubble is up: anything else it might say by itself waits.</summary>
-    private bool Showing => _bubble != null || _panel != null;
+    /// <summary>Its panel is up, the remark on it still to come.</summary>
+    private bool Reading => _panel != null && _panelRemark != null;
 
-    /// <summary>Put <paramref name="q"/>'s panel up, in place of whatever is up; false if it couldn't be.</summary>
-    private bool ShowPanel(Quote q, double t, bool recalled)
+    /// <summary>It is saying something or about to: anything else it might say by itself waits. A panel left standing doesn't count.</summary>
+    private bool Showing => _bubble != null || Reading;
+
+    private Vector2 PanelCenter => new((float)(_panelRect.X + _panelRect.Width / 2), (float)(_panelRect.Y + _panelRect.Height / 2));
+
+    /// <summary>
+    /// Put <paramref name="q"/>'s panel up, breaking the one left standing, or use that one if it is on the
+    /// same matter; false if it couldn't be.
+    /// </summary>
+    private bool ShowPanel(Quote q, double t)
     {
         if (_gfx == null) return false;
-        Vector2 size;
-        float titleEnd;
-        try
-        {
-            _gfx.HideBubble();
-            _bubble = null;
-            (size, _panelLines, titleEnd) = _gfx.StartPanel(PanelText(q));
-        }
-        catch (SharpGenException) { _panel = null; return false; }
+        try { _gfx.HideBubble(); }
+        catch (SharpGenException) { return false; }
+        _bubble = null;
         _lastFaded = null;
         _claudeBubble = false;
+        if (_panel is { } old && q.Title != null && (old.Title, old.Source, old.Note, old.Transcript) == (q.Title, q.Source, q.Note, q.Transcript))
+        {
+            _panel = _panelRemark = q;
+            _panelTalkAt = Math.Max(t, _panelPrinted) + LookAgain;
+            _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);
+            return true;
+        }
+
+        BreakPanel(PanelCenter, Vector2.Zero);
+        Vector2 size;
+        float titleEnd;
+        try { (size, _panelLines, titleEnd) = _gfx.StartPanel(PanelText(q)); }
+        catch (SharpGenException) { return false; }
         _panel = q;
-        _brokenPanel = null;
         _panelRemark = q.Shown ? null : q;
-        _panelRecalled = recalled;
-        _panelClosing = false;
-        _panelClear = false;
+        _panelClear = _panelToyClear = false;
         _panelStart = t;
-        _panelPrinted = recalled ? t : t + PanelFadeIn + _panelLines * LinePrint;
-        _panelTalkAt = recalled ? t : _panelPrinted + (q.Nod ? Math.Clamp(1.5 + 0.06 * q.Title!.Length, 2, 6) : LookBefore + LookPerChar * (q.Title?.Length ?? 0));
-        _panelEnd = _panelRemark != null ? double.PositiveInfinity : _panelPrinted + Math.Clamp(3 + 0.1 * q.Text.Length, 4, 12);
+        _panelPrinted = t + PanelFadeIn + _panelLines * LinePrint;
+        _panelTalkAt = _panelPrinted + (q.Nod ? Math.Clamp(1.5 + 0.06 * q.Title!.Length, 2, 6) : LookBefore + LookPerChar * (q.Title?.Length ?? 0));
         _panelRect = PanelPlacement(size, titleEnd);
-        try { _gfx.PlacePanel(new Vector2(MathF.Round((float)_panelRect.X * _scale - 1), MathF.Round((float)_panelRect.Y * _scale - 1))); }
-        catch (SharpGenException) { }
+        PlacePanel();
         // It looks as soon as the panel is there, and keeps looking until it has something to say.
-        if (_panelRemark != null && !recalled)
-            _scene.LookToward(new Vector2((float)(_panelRect.X + _panelRect.Width / 2), (float)(_panelRect.Y + _panelRect.Height / 2)),
-                              _panelTalkAt - t + 0.3);
+        if (_panelRemark != null) _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);
         return true;
     }
 
-    /// <summary>Every frame while shown: print, have the remark said, go with its bubble. True while it is changing.</summary>
+    private void PlacePanel()
+    {
+        try { _gfx?.PlacePanel(new Vector2(MathF.Round((float)_panelRect.X * _scale - 1), MathF.Round((float)_panelRect.Y * _scale - 1))); }
+        catch (SharpGenException) { }
+    }
+
+    /// <summary>Break the panel, if one is up, hit at <paramref name="at"/> by something moving at <paramref name="push"/>.</summary>
+    private void BreakPanel(Vector2 at, Vector2 push, bool sound = true)
+    {
+        if (_panel == null) return;
+        try { _gfx?.HidePanel(); }
+        catch (SharpGenException) { }
+        _scene.BreakSheet(_panelRect, at, push, sound);
+        if (Reading)                                    // still looking at it: no staring on at where it was
+        {
+            _scene.LookToward(PanelCenter, 0.8);
+            if (_bubble == null) _bubbleGoneAt = _clock.Elapsed.TotalSeconds;
+        }
+        _panel = _panelRemark = null;
+        _scene.Sheet = null;
+    }
+
+    /// <summary>The monitors changed and the scene moved by <paramref name="shift"/>: the panel stays where it is on the real screen, or goes with its monitor.</summary>
+    private void ShiftPanel(Vector2 shift)
+    {
+        if (_panel == null) return;
+        _panelRect = _panelRect with { X = _panelRect.X + shift.X, Y = _panelRect.Y + shift.Y };
+        if (_scene.Field is { } field && !field.Areas.Any(a => Within(a, PanelCenter)))
+        {
+            try { _gfx?.HidePanel(); }
+            catch (SharpGenException) { }
+            _panel = _panelRemark = null;
+            _scene.Sheet = null;
+            return;
+        }
+        PlacePanel();
+    }
+
+    /// <summary>Every frame while it stands: print, have the remark said, break at a touch. True while it is changing.</summary>
     private bool UpdatePanel(double t)
     {
+        _scene.Sheet = _panel != null ? _panelRect : null;
         if (_panel == null || _gfx == null) return false;
-        if (_scene.State != ToyState.Intact || _scene.Dragging) DismissBubble(t);
+        if (Reading && (_scene.State != ToyState.Intact || _scene.Dragging)) DismissBubble(t);
 
         bool onIt = _scene.Cursor is { } c && Within(_panelRect, c) && !_scene.HitTest(c) && !(_bubble != null && Within(_bubbleRect, c));
         if (!onIt) _panelClear = true;
-        else if (_panelClear && !_panelClosing)
+        else if (_panelClear)
         {
-            _gfx.HidePanel();
-            _scene.BreakSheet(_panelRect, _scene.Cursor!.Value);
-            if (_panelRemark != null)                   // still looking at it: no staring on at where it was
-                _scene.LookToward(new Vector2((float)(_panelRect.X + _panelRect.Width / 2), (float)(_panelRect.Y + _panelRect.Height / 2)), 0.8);
-            _brokenPanel = _panel;
-            _panel = null;
-            _panelRemark = null;
-            if (_bubble == null) _bubbleGoneAt = t;
+            BreakPanel(_scene.Cursor!.Value, _scene.CursorVel);
+            return false;
+        }
+
+        // The toy breaks it only by coming back into it, well over its edge: it may come up right behind or beside the toy.
+        float off = ToyScene.Distance(_panelRect, _scene.P);
+        if (off > 1.3f * _scene.BodyRadius) _panelToyClear = true;
+        else if (_panelToyClear && off < 0.5f * _scene.BodyRadius && _scene.State == ToyState.Intact)
+        {
+            BreakPanel(_scene.P, _scene.Vel);
             return false;
         }
 
         if (_panelRemark is { } q && t >= _panelTalkAt)
         {
             _panelRemark = null;
-            ShowBubble(q, t, _panelRecalled);
-        }
-        else if (_panelRemark == null)
-        {
-            if (_panel.Shown)
-            {
-                if (!_panelClosing && (onIt || ShapeHovered())) _panelEnd = Math.Max(_panelEnd, t + HoverGrace);
-            }
-            else if (!_panelClosing) _panelEnd = ReferenceEquals(_bubble, _panel) ? _bubbleEnd : Math.Min(_panelEnd, t);   // the two go together
+            ShowBubble(q, t);
         }
 
         float alpha = (float)Math.Clamp((t - _panelStart) / PanelFadeIn, 0, 1);
-        if (t >= _panelEnd)
-        {
-            float f = (float)((t - _panelEnd) / FadeOut);
-            if (f >= 1)
-            {
-                _gfx.HidePanel();
-                if (_panel.Shown)
-                {
-                    _lastFaded = _panelClosing ? null : (_panel, false);
-                    _bubbleGoneAt = t;
-                }
-                _panel = null;
-                return false;
-            }
-            alpha *= 1 - f;
-        }
         int lines = t >= _panelPrinted ? _panelLines : Math.Clamp((int)((t - _panelStart - PanelFadeIn) / LinePrint) + 1, 0, _panelLines);
         try { _gfx.DrawPanel(lines, alpha); }
         catch (SharpGenException) { }
-        return t < _panelPrinted || alpha < 1 || _panelRemark != null || t >= _panelEnd;
+        return t < _panelPrinted || alpha < 1 || _panelRemark != null;
     }
 
     /// <summary>

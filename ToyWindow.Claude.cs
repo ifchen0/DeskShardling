@@ -88,7 +88,7 @@ internal sealed partial class ToyWindow
         // A sticky one (a turn is over) waits however long it takes; a step soon means nothing.
         if (next.stickyFor == null && t - next.at > ClaudeStale) { _claudeNext = null; return; }
         _scene.PullTogether();                          // in pieces: something to say brings it back
-        if (_panel != null || _bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
+        if (Reading || _bubble != null && !_claudeBubble) return;  // a quote or notice keeps its turn
         if (_bubbleSticky && next.stickyFor == null) { _claudeNext = null; return; }   // a step doesn't push out "your turn"
         if (_claudeBubble && (t - _claudeShownAt < ClaudeMinShow || BubbleHovered())) return; // being read: the next waits
         if (!CanShowClaude()) return;
