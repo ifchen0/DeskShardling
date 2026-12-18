@@ -29,6 +29,7 @@
     <!-- Built-in lines (tools\linepack); named by LogicalName so the language suffix is not read as a culture. -->
     <EmbeddedResource Include="assets\lines_*.txt" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets\nods_*.txt" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="assets\cutoffs_*.txt" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- WebView2's package always references its WPF and WinForms wrappers; the chat window uses only Core. -->

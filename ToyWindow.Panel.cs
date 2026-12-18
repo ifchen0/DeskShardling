@@ -19,6 +19,7 @@ namespace DeskShardling;
 /// coming onto the toy (<see cref="RecallBubble"/>), then slides back under the toy without a sound; at once
 /// if the bubble is sent away. Clicks pass through it. The cursor coming onto it breaks it, as do the toy
 /// coming back into it and the next panel: a remark not yet said then stays unsaid, one being said goes on.
+/// Broken by the cursor before its remark, it complains (<see cref="Complain"/>).
 /// </summary>
 internal sealed partial class ToyWindow
 {
@@ -26,6 +27,8 @@ internal sealed partial class ToyWindow
     private const double BlinkPeriod = 0.7;             // the block at the end, only until the toy speaks: a still panel costs nothing
     private const double LinePrint = 0.14;              // seconds from one printed line to the next
     private const double LookBefore = 2.0, LookPerChar = 0.06;  // seconds it goes on looking at the printed panel before it speaks: time to read the title
+    private const double ComplainGap = 60;              // seconds before a broken panel gets another complaint
+    private double _complainedAt = double.NegativeInfinity;
 
     private Quote? _panel;
     private Quote? _panelRemark;                        // still to be said, once the panel is printed and looked at
@@ -100,6 +103,18 @@ internal sealed partial class ToyWindow
         _scene.Sheet = null;
     }
 
+    /// <summary>
+    /// The cursor broke the panel before <paramref name="unsaid"/> was said: a short complaint, which says it
+    /// after all when clicked (<see cref="ClickBubble"/>). Not again within <see cref="ComplainGap"/>, so a
+    /// few panels broken in a row don't get a complaint each.
+    /// </summary>
+    private void Complain(Quote unsaid, double t)
+    {
+        if (t - _complainedAt < ComplainGap || _bubble != null || _scene.State != ToyState.Intact) return;
+        if (_lines.Cutoff() is not { } line) return;
+        if (ShowBubble(new Quote(line, unsaid.Source, Unsaid: unsaid), t)) _complainedAt = t;
+    }
+
     /// <summary>The monitors changed and the scene moved by <paramref name="shift"/>: the panel stays where it is on the real screen, or goes with its monitor.</summary>
     private void ShiftPanel(Vector2 shift)
     {
@@ -137,7 +152,9 @@ internal sealed partial class ToyWindow
         if (!onIt) _panelClear = true;
         else if (_panelClear && t >= _panelStart + PanelSlide)
         {
+            var unsaid = _panelRemark;
             BreakPanel(_scene.Cursor!.Value, _scene.CursorVel);
+            if (unsaid != null) Complain(unsaid, t);
             return false;
         }
 

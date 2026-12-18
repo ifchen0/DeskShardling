@@ -225,12 +225,18 @@ internal sealed partial class ToyWindow
     /// reply to. While Claude is still at work on the last chat it can't: the bubble says so instead. On a line
     /// about the chat window's work it opens that chat; on one about another session's work, it switches to that session's
     /// window (when none is found, the bubble just goes). Any other bubble is clicked away; a right-click sends any
-    /// bubble away. A line with a link (the "now on version" one after an update) opens its page.
+    /// bubble away. A line with a link (the "now on version" one after an update) opens its page. A complaint
+    /// about a broken panel puts that panel back up and says what was cut off.
     /// A single click rather than a double-click: a slow second click used to miss the bubble,
     /// already gone, and fall through to the window below.
     /// </summary>
     private void ClickBubble(double t)
     {
+        if (_bubble is { Unsaid: { } unsaid } && !_claudeBubble)
+        {
+            ShowQuote(unsaid, t);                       // its panel back up, and the remark said this time
+            return;
+        }
         if (_bubble is { Link: { } url } && !_claudeBubble)
         {
             DismissBubble(t);

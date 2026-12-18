@@ -81,6 +81,18 @@ internal sealed class LinePack
         return nod;
     }
 
+    private List<string>? _cutoffs;
+
+    /// <summary>
+    /// What it says when its panel is broken before it had its say ("I wasn't done."); null if they couldn't
+    /// be read.
+    /// </summary>
+    public string? Cutoff()
+    {
+        _cutoffs ??= Parse(Read(PackName(CultureInfo.CurrentUICulture), "cutoffs") ?? "").Select(l => l.Text).ToList();
+        return _cutoffs.Count == 0 ? null : _cutoffs[Random.Shared.Next(_cutoffs.Count)];
+    }
+
     /// <summary>Whether a line's tag holds at <paramref name="now"/> (seasons as north of the equator).</summary>
     internal static bool Holds(string tag, DateTime now) => tag switch
     {
