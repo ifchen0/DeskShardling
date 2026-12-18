@@ -13,10 +13,11 @@ namespace DeskShardling;
 /// built-in line that went by something real (the weather, an event-log entry) is Cited: its caption names
 /// that source, and it can be carried on in the chat too. A remark of Claude's has a Title: what the matter
 /// is, and an Excerpt of the source, both put up in a panel before it is said; its key is the source's path.
+/// A line with a Link opens that web page when its bubble is clicked.
 /// </summary>
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
                            string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null, bool Cited = false,
-                           string? Title = null, string? Excerpt = null, string? Tone = null)
+                           string? Title = null, string? Excerpt = null, string? Tone = null, string? Link = null)
 {
     /// <summary>The user's own words, quoted as they are: shown in a panel, not said in a bubble.</summary>
     public bool Shown => Note != null && Key == null;

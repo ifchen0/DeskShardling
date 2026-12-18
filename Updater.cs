@@ -239,9 +239,14 @@ internal sealed class Updater
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static void OpenReleasesPage()
+    /// <summary>The release page of the version running: what's new in it.</summary>
+    public static string CurrentReleasePage => $"https://github.com/{Repo}/releases/tag/v{Current}";
+
+    public static void OpenReleasesPage() => OpenPage(ReleasesPage);
+
+    public static void OpenPage(string url)
     {
-        try { Process.Start(new ProcessStartInfo(ReleasesPage) { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 }

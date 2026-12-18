@@ -54,7 +54,7 @@ internal sealed partial class ToyWindow
         if (_justUpdated && t > 2.5)                    // after the entrance
         {
             _justUpdated = false;
-            ShowQuote(new Quote($"Now on version {Updater.Current}.", "Update"), t);
+            ShowQuote(new Quote($"Now on version {Updater.Current}.\nClick for what's new.", "Update", Link: Updater.CurrentReleasePage), t);
         }
     }
 
