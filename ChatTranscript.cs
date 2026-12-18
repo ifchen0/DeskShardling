@@ -46,11 +46,12 @@ internal static class ChatTranscript
                 if (line.Contains("\"type\":\"custom-title\"")) custom = TitleIn(line, "customTitle");
                 else if (ai == null && line.Contains("\"type\":\"ai-title\"")) ai = TitleIn(line, "aiTitle");
                 else if (first == null && line.Contains("\"type\":\"user\""))
-                    foreach (var (kind, text) in Parse(line))
+                    foreach (var (kind, text, _) in Parse(line))
                         if (kind is ChatKind.User or ChatKind.Opening)
                         {
                             // A chat begun from a bubble is known by the bubble's line rather than the reply to it.
-                            first = kind == ChatKind.Opening && ChatOpening.TryParse(text, out var o, out _) ? o.Said : text;
+                            first = kind == ChatKind.Opening && ChatOpening.TryParse(text, out var o, out _) ? o.Said
+                                : text.Length > 0 ? text : "[Image]";
                             break;
                         }
                 if (ai != null && first != null) break;  // enough: a title given later (renamed elsewhere) is missed
@@ -216,9 +217,9 @@ internal static class ChatTranscript
     private static string DirectoryFor(string folder) =>
         Path.Combine(ProjectsRoot, new string(folder.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()));
 
-    public static List<(ChatKind kind, string text)> Read(string folder, string sessionId)
+    public static List<(ChatKind kind, string text, List<string>? images)> Read(string folder, string sessionId)
     {
-        var result = new List<(ChatKind, string)>();
+        var result = new List<(ChatKind, string, List<string>?)>();
         var file = Path.Combine(DirectoryFor(folder), sessionId + ".jsonl");
         if (!File.Exists(file)) return result;
 
@@ -229,10 +230,13 @@ internal static class ChatTranscript
         return result;
     }
 
-    /// <summary>What one transcript line holds for the chat: the user's words, Claude's text, its steps.</summary>
-    private static List<(ChatKind kind, string text)> Parse(string line)
+    /// <summary>
+    /// What one transcript line holds for the chat: the user's words (and the images they pasted, as data URLs),
+    /// Claude's text, its steps.
+    /// </summary>
+    private static List<(ChatKind kind, string text, List<string>? images)> Parse(string line)
     {
-        var result = new List<(ChatKind, string)>();
+        var result = new List<(ChatKind, string, List<string>?)>();
         try
         {
             using var doc = JsonDocument.Parse(line);
@@ -249,21 +253,27 @@ internal static class ChatTranscript
                         ? string.Join("\n", c.EnumerateArray().Where(b => b.TryGetProperty("type", out var bt) && bt.GetString() == "text")
                                              .Select(b => b.GetProperty("text").GetString()))
                         : "";
+                List<string>? images = null;
+                if (c.ValueKind == JsonValueKind.Array)
+                    foreach (var ib in c.EnumerateArray())
+                        if (ib.TryGetProperty("type", out var ibt) && ibt.GetString() == "image" && ib.TryGetProperty("source", out var src) &&
+                            src.TryGetProperty("type", out var st) && st.GetString() == "base64")
+                            (images ??= new()).Add($"data:{src.GetProperty("media_type").GetString()};base64,{src.GetProperty("data").GetString()}");
                 if (ChatOpening.TryParse(text, out _, out var reply))
                 {
-                    result.Add((ChatKind.Opening, text));
-                    result.Add((ChatKind.User, reply));
+                    result.Add((ChatKind.Opening, text, null));
+                    result.Add((ChatKind.User, reply, images));
                 }
-                else if (text.Length > 0 && !text.StartsWith('<')) result.Add((ChatKind.User, text));
+                else if ((text.Length > 0 && !text.StartsWith('<')) || images != null) result.Add((ChatKind.User, text, images));
             }
             else if (c.ValueKind == JsonValueKind.Array)
                 foreach (var b in c.EnumerateArray())
                 {
                     string? bt = b.TryGetProperty("type", out var x) ? x.GetString() : null;
-                    if (bt == "text" && b.GetProperty("text").GetString() is { Length: > 0 } text) result.Add((ChatKind.Assistant, text));
+                    if (bt == "text" && b.GetProperty("text").GetString() is { Length: > 0 } text) result.Add((ChatKind.Assistant, text, null));
                     else if (bt == "tool_use" && ToyWindow.StepLine(b.GetProperty("name").GetString() ?? "",
                                  b.TryGetProperty("input", out var inp) ? inp : default) is { } step)
-                        result.Add((ChatKind.Step, step));
+                        result.Add((ChatKind.Step, step, null));
                 }
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }

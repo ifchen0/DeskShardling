@@ -22,6 +22,8 @@ internal sealed class ChatEntry
     public string? Note;
     // The /mcp list: its rows as last built.
     public List<ChatMcpRow>? McpRows;
+    // A user message: the images pasted with it, as data URLs.
+    public List<string>? Images;
 }
 
 /// <summary>
@@ -142,10 +144,44 @@ internal sealed class ClaudeChat : IDisposable
         ["request"] = new JsonObject { ["subtype"] = "get_usage" },
     });
 
-    /// <summary>Send a message, starting (or resuming) the CLI first if it isn't running.</summary>
-    public void Send(string text)
+    /// <summary>
+    /// Send a message, starting (or resuming) the CLI first if it isn't running. <paramref name="images"/> are
+    /// pasted images as data URLs; they go before the text, as image blocks.
+    /// </summary>
+    public void Send(string text, List<string>? images = null)
     {
         text = text.Trim();
+        var blocks = new JsonArray();
+        foreach (var url in images ?? new())
+        {
+            // "data:image/png;base64,...."
+            int semi = url.IndexOf(";base64,", StringComparison.Ordinal);
+            if (!url.StartsWith("data:image/", StringComparison.Ordinal) || semi < 0) continue;
+            blocks.Add(new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = url[5..semi], ["data"] = url[(semi + 8)..] },
+            });
+        }
+        if (blocks.Count > 0)
+        {
+            if (_process == null && !Start()) return;
+            Add(ChatKind.User, text).Images = images;
+            Suggest("");
+            if (text.Length > 0)
+            {
+                if (_opening is { } op && !text.StartsWith('/')) { text = op.Format() + "\n\n" + text; _opening = null; }
+                blocks.Add(new JsonObject { ["type"] = "text", ["text"] = text });
+            }
+            Write(new JsonObject
+            {
+                ["type"] = "user",
+                ["message"] = new JsonObject { ["role"] = "user", ["content"] = blocks },
+            });
+            _turns++;
+            Changed = true;
+            return;
+        }
         if (text.Length == 0) return;
         if (text.Equals("/login", StringComparison.OrdinalIgnoreCase))
         {
@@ -440,8 +476,8 @@ internal sealed class ClaudeChat : IDisposable
     public void LoadTranscript()
     {
         if (Entries.Count > 0 || SessionId == null) return;
-        foreach (var (kind, text) in ChatTranscript.Read(Folder, SessionId))
-            if (kind != ChatKind.Opening) Add(kind, text);
+        foreach (var (kind, text, images) in ChatTranscript.Read(Folder, SessionId))
+            if (kind != ChatKind.Opening) Add(kind, text).Images = images;
             else if (ChatOpening.TryParse(text, out var o, out _)) AddOpening(o);
         if (Entries.Count > 0) Add(ChatKind.Info, "Earlier in this chat. New messages continue it.");
         Changed = true;

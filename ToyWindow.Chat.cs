@@ -59,7 +59,7 @@ internal sealed partial class ToyWindow
         if (_chatWindow is { IsOpen: true } open) { open.Activate(); return; }
         var at = ToPx(_scene.P.X, _scene.P.Y);
         var w = _loopContext!.Run(() => new ChatWindow((int)at.X, (int)at.Y));
-        w.SendRequested += text => _chat?.Send(text);
+        w.SendRequested += (text, images) => _chat?.Send(text, images);
         w.StopRequested += () => _chat?.Interrupt();
         w.NewChatRequested += () => { _chat?.NewChat(); _chatCleared = true; };
         w.PermissionAnswered += (id, allow) => _chat?.Answer(id, allow);

@@ -37,7 +37,8 @@ internal sealed class ChatWindow
     private bool _pageLoaded;
     private (CoreWebView2ScriptDialogOpeningEventArgs args, CoreWebView2Deferral deferral)? _dialog;   // a confirm() to show
 
-    public event Action<string>? SendRequested;
+    /// <summary>The text, and the pasted images as data URLs (null: none).</summary>
+    public event Action<string, List<string>?>? SendRequested;
     public event Action? StopRequested, NewChatRequested, Ready, Closed;
     /// <summary>The window came to the front (opened, clicked, or switched to).</summary>
     public event Action? Activated;
@@ -246,6 +247,13 @@ internal sealed class ChatWindow
                 return RenderMarkdown(e.Text);
             case ChatKind.Step:
                 return Enc(e.Text);
+            case ChatKind.User when e.Images is { Count: > 0 } images:
+            {
+                // Only images the page or a transcript gave as data URLs; nothing that would fetch from elsewhere.
+                string html = "<div class=\"imgs\">" + string.Concat(images.Where(u => u.StartsWith("data:image/", StringComparison.Ordinal))
+                                                                      .Select(u => $"<img src=\"{Enc(u)}\">")) + "</div>";
+                return e.Text.Length > 0 ? html + Enc(e.Text) : html;
+            }
             case ChatKind.Opening:
             {
                 string html = e.About != null ? $"<blockquote>{Enc(e.About)}</blockquote>" : "";
@@ -400,7 +408,15 @@ internal sealed class ChatWindow
                     Ready?.Invoke();
                     Post(new JsonObject { ["type"] = "focus" });
                     break;
-                case "send": SendRequested?.Invoke(m.GetProperty("text").GetString() ?? ""); break;
+                case "send":
+                {
+                    List<string>? images = null;
+                    if (m.TryGetProperty("images", out var im) && im.ValueKind == JsonValueKind.Array)
+                        foreach (var i in im.EnumerateArray())
+                            if (i.GetString() is { } url) (images ??= new()).Add(url);
+                    SendRequested?.Invoke(m.GetProperty("text").GetString() ?? "", images);
+                    break;
+                }
                 case "stop": StopRequested?.Invoke(); break;
                 case "new": NewChatRequested?.Invoke(); break;
                 case "perm": PermissionAnswered?.Invoke(m.GetProperty("id").GetInt32(), m.GetProperty("allow").GetBoolean()); break;

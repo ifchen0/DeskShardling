@@ -118,6 +118,16 @@
   #commands .name { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; white-space: nowrap; }
   #commands .hint { color: var(--dim); font-size: 12px; white-space: nowrap; }
   #commands .desc { color: var(--dim); font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Images pasted into the message, waiting to go with it; and those sent, in the user's bubble. */
+  #attach { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 10px 0; background: var(--panel); border-top: 1px solid var(--line); }
+  #attach:empty { display: none; }
+  #attach:not(:empty) + footer { border-top: none; }
+  #attach .thumb { position: relative; }
+  #attach img { display: block; height: 56px; max-width: 120px; object-fit: cover; border-radius: 6px; border: 1px solid var(--edge); }
+  #attach button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 9px; font-size: 11px; line-height: 1; }
+  .User .imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .User .imgs:last-child { margin-bottom: 0; }
+  .User .imgs img { display: block; max-width: 100%; max-height: 160px; border-radius: 6px; }
   body.dragging #main { outline: 2px dashed var(--accent); outline-offset: -6px; }
   ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-corner { background: transparent; } ::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
 </style>
@@ -125,10 +135,11 @@
 <body>
 <div id="main"><div id="log"></div><div id="history"></div><div id="commands"></div></div>
 <div id="status"></div>
+<div id="attach"></div>
 <footer>
   <button id="new" class="icon" title="New chat">&#xE710;</button>
   <button id="historyBtn" class="icon" title="Earlier chats">&#xE81C;</button>
-  <textarea id="input" rows="1" placeholder="Message Claude, / for commands" title="Enter to send, Shift+Enter for a new line, Tab to take a suggestion. Drop files to add their paths."></textarea>
+  <textarea id="input" rows="1" placeholder="Message Claude, / for commands" title="Enter to send, Shift+Enter for a new line, Tab to take a suggestion. Paste images to send them along, drop files to add their paths."></textarea>
   <button id="send" class="primary">Send</button>
 </footer>
 <script>
@@ -153,9 +164,10 @@
   }
   function submit() {
     const text = input.value;
-    if (!text.trim()) return;
-    post({ type: 'send', text });
+    if (!text.trim() && !pending.length) return;
+    post({ type: 'send', text, images: pending });
     input.value = ''; grow();
+    pending = []; showAttach();
     suggestion = ''; replying = false; placeholder();  // it was for the turn just answered
   }
   // The message box and Send are off while the list is open: a message there would go to the chat hidden under it.
@@ -229,7 +241,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && history.classList.contains('open')) { e.preventDefault(); closeHistory(); input.focus(); }
   });
-  send.addEventListener('click', () => { if (busy && !input.value.trim()) post({ type: 'stop' }); else submit(); input.focus(); });
+  send.addEventListener('click', () => { if (busy && !input.value.trim() && !pending.length) post({ type: 'stop' }); else submit(); input.focus(); });
   // Only one chat runs at a time: leaving it while Claude is at work stops that work, so ask first.
   const mayLeave = () => !busy || confirm('Claude is still working on this chat. Switching stops it. Switch anyway?');
   $('new').addEventListener('click', () => {
@@ -270,6 +282,49 @@
     const item = e.target.closest('.item');
     if (!item || (!item.classList.contains('current') && !mayLeave())) return;
     closeHistory(); post({ type: 'open', id: item.dataset.id }); input.focus();
+  });
+
+  // Pasted images go with the next message as image blocks, shown above the box until then. Text on the
+  // clipboard wins (an Office copy holds a picture of the cells too). Too big for the API (5 MB, 8000 px):
+  // made smaller first.
+  let pending = [];
+  const attach = $('attach');
+  function showAttach() {
+    attach.innerHTML = '';
+    pending.forEach((url, i) => {
+      const t = document.createElement('div'); t.className = 'thumb';
+      const img = document.createElement('img'); img.src = url;
+      const x = document.createElement('button'); x.textContent = '\u2715'; x.title = 'Remove'; x.dataset.i = i;
+      t.append(img, x); attach.append(t);
+    });
+  }
+  attach.addEventListener('click', e => {
+    const x = e.target.closest('button[data-i]');
+    if (x) { pending.splice(+x.dataset.i, 1); showAttach(); input.focus(); }
+  });
+  const readUrl = blob => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(blob); });
+  async function addImage(blob) {
+    try {
+      let url = await readUrl(blob);
+      const bmp = await createImageBitmap(blob), long = Math.max(bmp.width, bmp.height);
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(blob.type) || url.length > 5e6 || long > 8000) {
+        const k = Math.min(1, 2000 / long), c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        url = c.toDataURL('image/png');
+        if (url.length > 5e6) url = c.toDataURL('image/jpeg', 0.9);
+      }
+      bmp.close();
+      pending.push(url); showAttach();
+    } catch { }
+  }
+  input.addEventListener('paste', e => {
+    const d = e.clipboardData;
+    if (!d || d.types.includes('text/plain')) return;
+    const files = [...d.items].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    files.forEach(addImage);
   });
 
   // Dropped files: their paths go into the message (the page can't see paths; the app can).
@@ -332,7 +387,7 @@
   chrome.webview.addEventListener('message', ev => {
     const m = ev.data, stick = nearBottom();
     switch (m.type) {
-      case 'clear': log.innerHTML = ''; replying = false; placeholder(); closeHistory(); break;
+      case 'clear': log.innerHTML = ''; pending = []; showAttach(); replying = false; placeholder(); closeHistory(); break;
       case 'entry': {
         let el = document.getElementById('e' + m.id);
         if (!el) { el = document.createElement('div'); el.id = 'e' + m.id; log.appendChild(el); }
