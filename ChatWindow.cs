@@ -76,7 +76,10 @@ internal sealed class ChatWindow
             NativeWindow.RegisterClassEx(ref wc);
             _registered = true;
         }
-        var r = _lastRect ?? Place(anchorX, anchorY);
+        // The last place only while its title bar is on a monitor still attached (one unplugged since would hide it).
+        var r = _lastRect is { } last && NativeWindow.MonitorFromPoint(
+            new NativeWindow.POINT { X = (last.Left + last.Right) / 2, Y = last.Top + 10 }, 0) != IntPtr.Zero
+            ? last : Place(anchorX, anchorY);
         _hwnd = NativeWindow.CreateWindowEx(0, ClassName, "Claude", NativeWindow.WS_OVERLAPPEDWINDOW,
             r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
         Windows[_hwnd] = this;
