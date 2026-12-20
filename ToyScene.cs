@@ -863,6 +863,12 @@ public sealed partial class ToyScene
     public bool HasNews { get; set; }
     private const double NewsWait = 2;                  // seconds an idle act may still take before it is said
 
+    /// <summary>
+    /// Something full-screen is up (a borderless video or game, a presentation) or Do Not Disturb is on:
+    /// no new idle act, trip or visit starts on its own. One under way finishes; the user's doings still answer.
+    /// </summary>
+    public bool Hushed { get; set; }
+
     /// <summary>The trip can end here: between two rolls or hops, anywhere in a glide, not halfway vanished.</summary>
     private bool CanStopTrip => !_summoned && !_dodging && !_diceLanding && _travel switch
     {
@@ -917,7 +923,7 @@ public sealed partial class ToyScene
 
     /// <summary>True when the scene wants <see cref="PlanRoam"/> called with fresh window rects.</summary>
     public bool ReadyToRoam =>
-        Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None && !Talking && !HasNews &&
+        Calm && _calmTime > RoamDelay && _act == IdleAct.None && _roamTarget == null && _visit == VisitPhase.None && !Talking && !HasNews && !Hushed &&
         _sleep == 0 && !_sleepWanted && !_working;
 
     /// <summary>The user has been idle long enough that the toy may doze off; false wakes it.</summary>
@@ -1300,7 +1306,7 @@ public sealed partial class ToyScene
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
             if (NoAutoActs) return;
-            if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working || Talking || HasNews) return; // no tricks while travelling, dozing, updating or talking
+            if (_roamTarget != null || _sleep > 0 || _sleepWanted || _working || Talking || HasNews || Hushed) return; // no tricks while travelling, dozing, updating, talking or hushed
             _idleWait -= dt * (0.6 + 1.4 * _boredom) * (0.8 + 0.4 * _energy) * (Relaying ? RelayingPace : 1); // bored or lively hour: tricks come sooner
             if (_idleWait <= 0)
             {
@@ -2562,7 +2568,7 @@ public sealed partial class ToyScene
         switch (_visit)
         {
             case VisitPhase.None:
-                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || HasNews || Field == null || Wariness > 0) return;
+                if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || HasNews || Hushed || Field == null || Wariness > 0) return;
                 _visitWait -= dt * (0.5 + 1.5 * _boredom); // bored: comes looking for the user sooner
                 if (_visitWait > 0) return;
                 if (Cursor is not { } c) return;

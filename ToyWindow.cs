@@ -830,7 +830,16 @@ internal sealed partial class ToyWindow : IDisposable
         // Late at night it dozes off sooner.
         double away = DateTime.Now.Hour < 6 ? AwayNight : AwayDay;
         _scene.SetUserAway(UserInput.SecondsSince(tick) > away);
+
+        if (now - _hushCheckedAt >= HushCheckInterval)
+        {
+            _hushCheckedAt = now;
+            _scene.Hushed = SHQueryUserNotificationState(out int state) == 0 && state != QUNS_ACCEPTS_NOTIFICATIONS;
+        }
     }
+
+    private const double HushCheckInterval = 1;         // seconds between full-screen / Do Not Disturb checks
+    private double _hushCheckedAt = double.NegativeInfinity;
 
     // Shake to find: the cursor swung back and forth many times in a moment, with no button held
     // (so selecting, dragging, and Windows' own shake-a-window-to-minimise don't count).
