@@ -404,7 +404,8 @@
   chrome.webview.addEventListener('message', ev => {
     const m = ev.data, stick = nearBottom();
     switch (m.type) {
-      case 'clear': log.innerHTML = ''; pending = []; showAttach(); replying = false; placeholder(); closeHistory(); break;
+      // The list stays as it is: deleting the chat in use clears the page, and the list then shows it gone.
+      case 'clear': log.innerHTML = ''; pending = []; showAttach(); replying = false; placeholder(); break;
       case 'entry': {
         let el = document.getElementById('e' + m.id);
         if (!el) { el = document.createElement('div'); el.id = 'e' + m.id; log.appendChild(el); }
