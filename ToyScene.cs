@@ -342,8 +342,8 @@ public sealed partial class ToyScene
     private float _roamSpeed = RoamSpeed;
 
     // How a trip it sets off on by itself gets there: glide, tumble, hop or vanish, picked at random
-    // (weighted by the trip's length) among the ones it can do from where it is. Visits, summons and
-    // click-away trips always glide.
+    // (weighted by the trip's length) among the ones it can do from where it is; visits too, both ways.
+    // Summons and click-away trips always glide.
     private enum Travel { Glide, Tumble, Hop, Vanish }
 
     // Vanishing: swell a touch, then shrink away to nothing while twirling about the vertical; a moment
@@ -2570,16 +2570,22 @@ public sealed partial class ToyScene
             case VisitPhase.None:
                 if (!Calm || _roamTarget != null || _act != IdleAct.None || _sleep > 0 || _sleepWanted || Talking || HasNews || Hushed || Field == null || Wariness > 0) return;
                 _visitWait -= dt * (0.5 + 1.5 * _boredom); // bored: comes looking for the user sooner
+#if DEBUG
+                // Debug aid: DS_VISIT_GAP=<seconds> between visits.
+                if (double.TryParse(Environment.GetEnvironmentVariable("DS_VISIT_GAP"), out double gap)) _visitWait = Math.Min(_visitWait, gap);
+#endif
                 if (_visitWait > 0) return;
                 if (Cursor is not { } c) return;
                 _visitWait = Rand(180, 480);
                 if (_field!.AreaFor(c) != _field.AreaFor(P) || Vector2.Distance(c, P) < VisitMinDistance) return;   // every monitor: the home-only field puts the cursor on its own
                 _visitHome = P;
-                if (HeadFor(c)) _visit = VisitPhase.Going;
+                if (HeadFor(c)) { _visit = VisitPhase.Going; PickTravel(); }
                 break;
 
             case VisitPhase.Going:
-                // Follow a moving cursor; give up only if it leaves this monitor.
+                // Follow a moving cursor (gliding from then on); give up only if it leaves this monitor.
+                // A roll, hop or vanish under way finishes first.
+                if (!CanStopTrip) break;
                 if (Cursor is not { } g || _field == null || _field.AreaFor(g) != _field.AreaFor(P)) { GoHome(); break; }
                 if (Vector2.Distance(g, P) <= VisitGap + 5) { CancelRoam(); OnRoamArrived(); break; } // it came to us
                 if (Vector2.Distance(g, _visitCursor) > 30 && !HeadFor(g)) GoHome();
@@ -2612,7 +2618,8 @@ public sealed partial class ToyScene
     private void GoHome()
     {
         _visit = VisitPhase.Returning;
-        if (!SetRoamTarget(_visitHome, VisitSpeed)) _visit = VisitPhase.None;
+        if (SetRoamTarget(_visitHome, VisitSpeed)) PickTravel();
+        else _visit = VisitPhase.None;
     }
 
     private void OnRoamArrived()
