@@ -342,7 +342,7 @@ public sealed partial class ToyScene
     private float _roamSpeed = RoamSpeed;
 
     // How a trip it sets off on by itself gets there: glide, tumble, hop or vanish, picked at random
-    // (weighted by the trip's length) among the ones it can do from where it is; visits too, both ways.
+    // (weighted by the trip's length) among the ones it can do from where it is; visits too.
     // Summons and click-away trips always glide.
     private enum Travel { Glide, Tumble, Hop, Vanish }
 
@@ -374,8 +374,9 @@ public sealed partial class ToyScene
     private double _hopT = -1, _hopDur;                 // seconds into this hop, crouch included (< 0: none yet)
     private double _tumbleT = -1, _tumbleDur;           // seconds into the current roll (< 0: between rolls)
 
-    // Visits: now and then, drift over to rest beside a still cursor, greet it, then go home.
-    private enum VisitPhase { None, Going, Staying, Returning }
+    // Visits: now and then, drift over to rest beside a still cursor, greet it, then wander off to a
+    // new spot (the usual wander, see PlanRoam).
+    private enum VisitPhase { None, Going, Staying }
     private const float VisitSpeed = 140f;              // DIPs per second
     private const float VisitGap = 90f;                 // how far from the cursor to stop
     private const float VisitMinDistance = 200f;        // closer than this, there's nothing to visit
@@ -383,7 +384,8 @@ public sealed partial class ToyScene
     private VisitPhase _visit;
     private double _visitWait = 240;
     private double _visitStay;
-    private Vector2 _visitHome, _visitCursor;
+    private Vector2 _visitCursor;
+    private bool _leftVisit;                            // just left a visit: the next roam check wanders off, cursor near or not
     private double _calmTime;
     private Vector2 _settledAt = new(float.NaN);
     private List<Rect>? _settledRects;
@@ -1208,7 +1210,7 @@ public sealed partial class ToyScene
         if (_prevCursor is { } c) _prevCursor = c + d;
         if (Cursor is { } k) Cursor = k + d;
         _hopFrom += d; _hopTo += d;
-        _visitHome += d; _visitCursor += d;
+        _visitCursor += d;
         _morphHome += d;
         ShiftFlyer(d);
         _glanceAt += d;
@@ -2095,8 +2097,8 @@ public sealed partial class ToyScene
     /// </param>
     public void PlanRoam(IReadOnlyList<Rect> layout, Func<Vector2, float, float> busyness)
     {
-        // A nearby cursor means the user may be about to grab it: don't walk away.
-        if (Cursor is { } cur && Vector2.Distance(cur, P) < LookRange) return;
+        // A nearby cursor means the user may be about to grab it: don't walk away (unless leaving a visit).
+        if (!_leftVisit && Cursor is { } cur && Vector2.Distance(cur, P) < LookRange) return;
 
         // Settled here: only look again once windows moved, after a while, or when it's time to wander.
         bool wander = _time >= _wanderAt;
@@ -2110,6 +2112,7 @@ public sealed partial class ToyScene
         // NaN: the probe has no earlier capture to compare against yet; decide on the next check.
         float hereBusy = Busy(P);
         if (float.IsNaN(hereBusy)) return;
+        _leftVisit = false;
         int home = Field.AreaFor(P);
         bool herePlain = hereBusy <= QuietLevel;
 
@@ -2578,7 +2581,6 @@ public sealed partial class ToyScene
                 if (Cursor is not { } c) return;
                 _visitWait = Rand(180, 480);
                 if (_field!.AreaFor(c) != _field.AreaFor(P) || Vector2.Distance(c, P) < VisitMinDistance) return;   // every monitor: the home-only field puts the cursor on its own
-                _visitHome = P;
                 if (HeadFor(c)) { _visit = VisitPhase.Going; PickTravel(); }
                 break;
 
@@ -2586,15 +2588,15 @@ public sealed partial class ToyScene
                 // Follow a moving cursor (gliding from then on); give up only if it leaves this monitor.
                 // A roll, hop or vanish under way finishes first.
                 if (!CanStopTrip) break;
-                if (Cursor is not { } g || _field == null || _field.AreaFor(g) != _field.AreaFor(P)) { GoHome(); break; }
+                if (Cursor is not { } g || _field == null || _field.AreaFor(g) != _field.AreaFor(P)) { LeaveVisit(); break; }
                 if (Vector2.Distance(g, P) <= VisitGap + 5) { CancelRoam(); OnRoamArrived(); break; } // it came to us
-                if (Vector2.Distance(g, _visitCursor) > 30 && !HeadFor(g)) GoHome();
+                if (Vector2.Distance(g, _visitCursor) > 30 && !HeadFor(g)) LeaveVisit();
                 break;
 
             case VisitPhase.Staying:
-                if (CursorWandered()) { GoHome(); break; }
+                if (CursorWandered()) { LeaveVisit(); break; }
                 _visitStay -= dt;
-                if (_visitStay <= 0 && _act == IdleAct.None && !Talking && !HasNews) GoHome();
+                if (_visitStay <= 0 && _act == IdleAct.None && !Talking && !HasNews) LeaveVisit();
                 break;
         }
     }
@@ -2615,11 +2617,13 @@ public sealed partial class ToyScene
                Vector2.Distance(c, P) > Vector2.Distance(_visitCursor, P);
     }
 
-    private void GoHome()
+    /// <summary>The visit is over: wander off to a new spot on the next roam check.</summary>
+    private void LeaveVisit()
     {
-        _visit = VisitPhase.Returning;
-        if (SetRoamTarget(_visitHome, VisitSpeed)) PickTravel();
-        else _visit = VisitPhase.None;
+        if (_roamTarget != null) CancelRoam();
+        _visit = VisitPhase.None;
+        _leftVisit = true;
+        _wanderAt = _time;
     }
 
     private void OnRoamArrived()
@@ -2636,10 +2640,6 @@ public sealed partial class ToyScene
             _visit = VisitPhase.Staying;
             _visitStay = VisitStayTime;
             StartAct(_rng.Next(2) == 0 ? IdleAct.Hop : IdleAct.Spin); // say hello
-        }
-        else if (_visit == VisitPhase.Returning)
-        {
-            _visit = VisitPhase.None;
         }
     }
 
