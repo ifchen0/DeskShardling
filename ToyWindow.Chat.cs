@@ -300,7 +300,7 @@ internal sealed partial class ToyWindow
         if (!ClaudePicks.CliAvailable)
         {
             Log.Write("--chat: Claude Code's CLI not found; came over instead");
-            if (ReadCursor() is { } here) { _scene.Summon(here); _wasActive = true; }
+            if (ReadCursor() is { } here) { RevealForSummon(); _scene.Summon(here); _wasActive = true; }
             return;
         }
         OpenChat();

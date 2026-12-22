@@ -321,7 +321,9 @@ internal sealed partial class ToyWindow : IDisposable
         ChatTick(t);
         ScheduleTick(t);
         PicksNear(t);
-        _layerMoving = false;
+        // Hidden for a full-screen app: nothing is drawn, and the panel and bubble wait (a remark due is said on return).
+        if (_fsHidden) return IdlePollMs;
+        _layerMoving = FadeIn(t);
         bool bubbleMoving = UpdatePanel(t);
         bubbleMoving |= UpdateBubble(t);
 
@@ -364,6 +366,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (_summonAsked && cursor is { } here)
         {
             _summonAsked = false;
+            RevealForSummon();
             _scene.Summon(here);
             _wasActive = true;
         }
@@ -398,8 +401,8 @@ internal sealed partial class ToyWindow : IDisposable
             _lastCpuSample = t;
             _cpu.Sample();
             // GPU utilisation is costly to read (hundreds of counters), so only every few seconds;
-            // the glow fades slowly anyway.
-            if (t - _lastGpuSample >= GpuInterval)
+            // the glow fades slowly anyway. Not while hidden for a full-screen app: no glow to show.
+            if (t - _lastGpuSample >= GpuInterval && !_fsHidden)
             {
                 _lastGpuSample = t;
                 if (_gpu.Sample() is { } g) _gpuLoad = g;
@@ -409,7 +412,7 @@ internal sealed partial class ToyWindow : IDisposable
             _paging.Sample();
             if (_paging.Average is { } paging) _scene.SetPagingRate(paging);
             NoticeNewWindows();
-            if (t >= _topCheckAt)
+            if (t >= _topCheckAt && !_fsHidden)
             {
                 _topCheckAt = t + TopCheckInterval;
                 KeepOnTop();
@@ -834,7 +837,9 @@ internal sealed partial class ToyWindow : IDisposable
         if (now - _hushCheckedAt >= HushCheckInterval)
         {
             _hushCheckedAt = now;
-            _scene.Hushed = SHQueryUserNotificationState(out int state) == 0 && state != QUNS_ACCEPTS_NOTIFICATIONS;
+            bool known = SHQueryUserNotificationState(out int state) == 0;
+            _scene.Hushed = known && state != QUNS_ACCEPTS_NOTIFICATIONS;
+            UpdateFullScreenHide(known ? state : QUNS_ACCEPTS_NOTIFICATIONS);
         }
     }
 
@@ -861,6 +866,7 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _shake.Clear();
             _shakeQuietUntil = t + ShakeCooldown;
+            RevealForSummon();
             _scene.Summon(c);
             _wasActive = true;
         }
@@ -1350,6 +1356,30 @@ internal sealed partial class ToyWindow : IDisposable
             s.Swap.Present(0, PresentFlags.None).CheckError();
         }
 
+        private IDCompositionEffectGroup? _wholeFade;   // on the root only while the whole window fades in
+
+        /// <summary>Opacity of everything drawn, committed now; null takes the fade off the root again.</summary>
+        public void SetWholeOpacity(float? opacity)
+        {
+            if (opacity is { } a)
+            {
+                if (_wholeFade == null)
+                {
+                    _comp.CreateEffectGroup(out _wholeFade).CheckError();
+                    _root.SetEffect(_wholeFade);
+                }
+                _wholeFade.SetOpacity(Math.Clamp(a, 0, 1));
+            }
+            else
+            {
+                if (_wholeFade == null) return;
+                _root.SetEffect(null);
+                _wholeFade.Dispose();
+                _wholeFade = null;
+            }
+            _comp.Commit().CheckError();
+        }
+
         /// <summary>Apply bubble moves / fades that no shape repaint has committed this frame.</summary>
         public void CommitIfNeeded()
         {
@@ -1493,6 +1523,7 @@ internal sealed partial class ToyWindow : IDisposable
             HideBubble();
             DisposePanel();
             _dwrite?.Dispose();
+            _wholeFade?.Dispose();
             _bubbleFade.Dispose();
             _bubbleVisual.Dispose();
             _visual.Dispose();
