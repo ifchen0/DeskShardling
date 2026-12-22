@@ -379,7 +379,7 @@ internal sealed partial class ToyWindow : IDisposable
         UpdateClickThrough(cursor);
 
         FirePendingPoke(t);
-        if (_scene.ReadyToRoam && t - _lastRoamCheck > RoamCheckInterval)
+        if (!_fsHidden && _scene.ReadyToRoam && t - _lastRoamCheck > RoamCheckInterval)
         {
             _lastRoamCheck = t;
             _scene.PlanRoam(CollectObstacles(), MakeBusynessProbe(t));
@@ -393,8 +393,10 @@ internal sealed partial class ToyWindow : IDisposable
         }
 
         // Fixed-size substeps keep the physics stable when polling slowly while idle.
-        for (double left = dt; left > 1e-6; left -= 1.0 / 30)
-            _scene.Step(Math.Min(left, 1.0 / 30));
+        // Hidden for a full-screen app: the scene stands still (no unseen acts, no boredom), as it was when it went.
+        if (!_fsHidden)
+            for (double left = dt; left > 1e-6; left -= 1.0 / 30)
+                _scene.Step(Math.Min(left, 1.0 / 30));
 
         if (t - _lastCpuSample >= 1)
         {
