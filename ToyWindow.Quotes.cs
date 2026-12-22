@@ -105,7 +105,8 @@ internal sealed partial class ToyWindow
         PicksTick(t);
 
         if (Showing || t < _nextQuote) return;
-        if (CanTalk(t) && NextLine() is { } q)         // picks wait for the cursor (PicksNear)
+        // Not straight after another bubble (a remark, Claude's activity, a notice): the same wait as for picks.
+        if (CanTalk(t) && t - _bubbleGoneAt >= PickCooldown && NextLine() is { } q)   // picks wait for the cursor (PicksNear)
         {
             SayLine(q, t);
             ScheduleQuote(t);

@@ -135,6 +135,7 @@ internal sealed partial class ToyWindow
         if (_picks.Peek() is not { } q) { _refillDue = true; return false; }
         if (!SayLine(q, t)) return false;
         _picks.Commit(q);
+        ScheduleQuote(t);                               // the timed lines start their wait over, so they don't follow at once
         if (!_picks.HasPending) _refillDue = true;
         return true;
     }
