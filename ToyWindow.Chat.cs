@@ -17,6 +17,7 @@ internal sealed partial class ToyWindow
     private ChatWindow? _chatWindow;
     private double _chatFlushedAt = double.NegativeInfinity;
     private bool _chatBusyShown, _chatCleared;
+    private bool _chatClearKeepsList;                   // the pending clear comes from deleting the chat in use: the list stays up
     private string _chatStatusShown = "";
     private Rgb? _chatTintShown;
     private (double at, bool seen) _chatSeenCache = (double.NegativeInfinity, false);
@@ -46,14 +47,14 @@ internal sealed partial class ToyWindow
             if (_chat.SessionId != session)
             {
                 _chat.Open(session);
-                _chatCleared = true;
+                _chatCleared = true; _chatClearKeepsList = false;   // opened from outside: show it, not the list
             }
             else _chat.LoadTranscript();                // shown already, or read back after a restart
         }
         else if (newTopic && !_chat.Busy && !_chat.Waiting && (_chat.SessionId != null || _chat.Entries.Count > 0))
         {
             _chat.NewChat();
-            _chatCleared = true;
+            _chatCleared = true; _chatClearKeepsList = false;
         }
         else _chat.LoadTranscript();
         if (_chatWindow is { IsOpen: true } open) { open.Activate(); return; }
@@ -80,7 +81,7 @@ internal sealed partial class ToyWindow
             if (id.Length == 0) return;
             // The chat in use: start a new one, and move the file once its CLI has quit and stopped writing to it.
             var stopped = Task.CompletedTask;
-            if (_chat != null && id == _chat.SessionId) { stopped = _chat.NewChat(); _chatCleared = true; }
+            if (_chat != null && id == _chat.SessionId) { stopped = _chat.NewChat(); _chatCleared = _chatClearKeepsList = true; }
             Refresh(() => { stopped.Wait(); ChatTranscript.Delete(ClaudeChat.Folder, id); });
         };
         w.RestoreRequested += id => { if (id.Length > 0) Refresh(() => ChatTranscript.Restore(ClaudeChat.Folder, id)); };
@@ -153,7 +154,7 @@ internal sealed partial class ToyWindow
         if (!_chat.Changed || t - _chatFlushedAt < ChatFlushGap) return;
         _chatFlushedAt = t;
         _chat.Changed = false;
-        if (_chatCleared) { _chatCleared = false; w.Clear(); }
+        if (_chatCleared) { w.Clear(_chatClearKeepsList); _chatCleared = _chatClearKeepsList = false; }
         foreach (var e in _chat.Entries)
             if (e.Dirty) { e.Dirty = false; w.Show(e); }
         string status = _chat.Waiting ? "Waiting for your answer" : _chat.Busy ? "Working… (Esc to stop)" : "";

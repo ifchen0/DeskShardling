@@ -6,15 +6,15 @@ namespace DeskShardling;
 
 /// <summary>
 /// Out of the way of a full-screen game or video: while the app in front fills the monitor the cube is on
-/// (and Windows says so too), the whole window is hidden and nothing is drawn or sampled. Do Not Disturb
-/// alone doesn't hide it. It vanishes at once and fades back in. A summon (shake, relaunch) brings it back until that full-screen spell ends.
+/// (and Windows says so too), the whole window is hidden and nothing is drawn or sampled. Presentation
+/// mode alone doesn't hide it. It vanishes at once and fades back in. A summon (shake, relaunch) brings it back until that full-screen spell ends.
 /// </summary>
 internal sealed partial class ToyWindow
 {
     private bool _fsHidden;                             // hidden for a full-screen app
     private bool _fsKeep;                               // summoned while hidden: stay shown until full-screen ends
 
-    /// <summary>Called with each full-screen / Do Not Disturb check.</summary>
+    /// <summary>Called with each full-screen / presentation check.</summary>
     private void UpdateFullScreenHide(int quns)
     {
         bool full = (quns is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN) && ForegroundFillsToyMonitor();
@@ -81,7 +81,6 @@ internal sealed partial class ToyWindow
         return MonitorFromPoint(new POINT { X = (int)at.X, Y = (int)at.Y }, MONITOR_DEFAULTTONEAREST) == mon;
     }
 
-    private const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     private const int SW_HIDE = 0;
     private const uint MONITOR_DEFAULTTONULL = 0, MONITOR_DEFAULTTONEAREST = 2;
 

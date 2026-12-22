@@ -123,7 +123,8 @@ internal sealed class ChatWindow
         if (IsOpen) NativeWindow.DestroyWindow(_hwnd);
     }
 
-    public void Clear() => Post(new JsonObject { ["type"] = "clear" });
+    /// <summary>Empty the page; the history list closes unless <paramref name="keepHistory"/>.</summary>
+    public void Clear(bool keepHistory) => Post(new JsonObject { ["type"] = "clear", ["keepHistory"] = keepHistory });
 
     /// <summary>The commands offered when the message starts with "/".</summary>
     public void SetCommands(IEnumerable<(string name, string description, string hint)> commands)

@@ -838,12 +838,12 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _hushCheckedAt = now;
             bool known = SHQueryUserNotificationState(out int state) == 0;
-            _scene.Hushed = known && state != QUNS_ACCEPTS_NOTIFICATIONS;
+            _scene.Hushed = known && state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE;
             UpdateFullScreenHide(known ? state : QUNS_ACCEPTS_NOTIFICATIONS);
         }
     }
 
-    private const double HushCheckInterval = 1;         // seconds between full-screen / Do Not Disturb checks
+    private const double HushCheckInterval = 1;         // seconds between full-screen / presentation checks
     private double _hushCheckedAt = double.NegativeInfinity;
 
     // Shake to find: the cursor swung back and forth many times in a moment, with no button held
@@ -857,7 +857,8 @@ internal sealed partial class ToyWindow : IDisposable
 
     private void TrackShake(double t, Vector2? cursor)
     {
-        if (cursor is not { } c || UserInput.MouseButtonDown()) { _shake.Clear(); return; }
+        // Not while hidden for a full-screen app: quick sweeps in a game (panning an RTS) look like a shake.
+        if (cursor is not { } c || UserInput.MouseButtonDown() || _fsHidden) { _shake.Clear(); return; }
         if (_shake.Count == 0 || _shake[^1].p != c) _shake.Add((t, c));
         while (_shake.Count > 0 && t - _shake[0].t > ShakeWindow) _shake.RemoveAt(0);
         if (t < _shakeQuietUntil || _shake.Count < ShakeTurns) return;
@@ -866,7 +867,6 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _shake.Clear();
             _shakeQuietUntil = t + ShakeCooldown;
-            RevealForSummon();
             _scene.Summon(c);
             _wasActive = true;
         }
@@ -1556,7 +1556,7 @@ internal static class Win32
     public const uint WM_LBUTTONDBLCLK = 0x203, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
     public const long SPI_SETWORKAREA = 0x2F;
     public const uint MF_STRING = 0, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
-    public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
+    public const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4, QUNS_ACCEPTS_NOTIFICATIONS = 5;
     public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint GW_HWNDPREV = 3;

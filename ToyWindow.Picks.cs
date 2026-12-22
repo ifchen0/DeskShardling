@@ -113,7 +113,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private void PicksNear(double t)
     {
-        bool can = _picksPending && !Showing && t - _bubbleGoneAt >= PickCooldown && t - _lastNearPick >= PickGap &&
+        bool can = _picksPending && !Showing && !_fsHidden && t - _bubbleGoneAt >= PickCooldown && t - _lastNearPick >= PickGap &&
                    _scene.WatchingCursor && _scene.AtRest && !_pressed && !_scene.Dozing;
         if (!can) { _nearSince = t; return; }
         if (t - _nearSince < NearToHear) return;

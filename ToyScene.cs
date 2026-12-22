@@ -386,6 +386,10 @@ public sealed partial class ToyScene
     private double _visitStay;
     private Vector2 _visitCursor;
     private bool _leftVisit;                            // just left a visit: the next roam check wanders off, cursor near or not
+    private double _leftVisitAt;
+    // Past this the leaving is stale (held off while hushed or asleep): a cursor near it keeps it put again.
+    // A few roam checks fit well inside.
+    private const double LeftVisitKeep = 15;
     private double _calmTime;
     private Vector2 _settledAt = new(float.NaN);
     private List<Rect>? _settledRects;
@@ -866,7 +870,8 @@ public sealed partial class ToyScene
     private const double NewsWait = 2;                  // seconds an idle act may still take before it is said
 
     /// <summary>
-    /// Something full-screen is up (a borderless video or game, a presentation) or Do Not Disturb is on:
+    /// Something full-screen is up (a borderless video or game) or presentation mode is on (Windows 11's
+    /// Do Not Disturb doesn't show in the notification state, so it doesn't count):
     /// no new idle act, trip or visit starts on its own. One under way finishes; the user's doings still answer.
     /// </summary>
     public bool Hushed { get; set; }
@@ -1989,6 +1994,7 @@ public sealed partial class ToyScene
     {
         CancelRoam();
         _visit = VisitPhase.None;
+        _leftVisit = false;   // grabbed, poked or called over: the user is here, so no wandering off from the cursor
         _sleepWanted = false; // anything that interrupts also wakes it
         _falling = false;     // knocked or spun while landing as a die: tumble freely again first
         if (_act != IdleAct.None)
@@ -2098,6 +2104,7 @@ public sealed partial class ToyScene
     public void PlanRoam(IReadOnlyList<Rect> layout, Func<Vector2, float, float> busyness)
     {
         // A nearby cursor means the user may be about to grab it: don't walk away (unless leaving a visit).
+        if (_leftVisit && _time - _leftVisitAt > LeftVisitKeep) _leftVisit = false;
         if (!_leftVisit && Cursor is { } cur && Vector2.Distance(cur, P) < LookRange) return;
 
         // Settled here: only look again once windows moved, after a while, or when it's time to wander.
@@ -2623,6 +2630,7 @@ public sealed partial class ToyScene
         if (_roamTarget != null) CancelRoam();
         _visit = VisitPhase.None;
         _leftVisit = true;
+        _leftVisitAt = _time;
         _wanderAt = _time;
     }
 
