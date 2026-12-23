@@ -38,7 +38,7 @@
   /* Never scrolls sideways: wide things wrap (inline code) or scroll on their own (code blocks, tables). */
   #log { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 14px; }
   .entry { margin: 0 0 10px; }
-  .User { margin-left: 15%; background: var(--fill); border: 1px solid var(--accent); border-radius: 10px;
+  .User { width: fit-content; max-width: 85%; margin-left: auto; box-sizing: border-box; background: var(--fill); border: 1px solid var(--accent); border-radius: 10px;
           padding: 7px 11px; white-space: pre-wrap; word-wrap: break-word; }
   .Assistant { word-wrap: break-word; }
   .Assistant > :first-child { margin-top: 0; } .Assistant > :last-child { margin-bottom: 0; }
