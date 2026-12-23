@@ -180,8 +180,10 @@ public sealed partial class ToyScene
             c.Spin *= MathF.Exp(-1.5f * dt);
             c.Pos += c.Vel * dt;
             c.Rot = Integrate(c.Rot, c.Spin, dt);
-            if (Field == null) continue;
-            var (p, nx, ny) = Field.Confine(c.Pos, 1);
+            // Every monitor, even with StayOnScreen: that keeps the cube to its screen, not its chips
+            // (a husk thrown onto another screen breaks there).
+            if (_field == null) continue;
+            var (p, nx, ny) = _field.Confine(c.Pos, 1);
             c.Pos = p;
             if (nx != 0) c.Vel.X = MathF.Abs(c.Vel.X) * nx * 0.5f;
             if (ny != 0) c.Vel.Y = MathF.Abs(c.Vel.Y) * ny * 0.5f;
