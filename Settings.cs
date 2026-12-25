@@ -73,9 +73,9 @@ public sealed class Settings
 
     /// <summary>
     /// Sounds: glass knocks on bounces and cracks on breaks, and (with Claude activity shown) a soft chime
-    /// when a session waits on the user out of their sight. Off until turned on: not everyone sits alone.
+    /// when a session waits on the user out of their sight. On until turned off; a saved choice is kept.
     /// </summary>
-    public bool Sounds { get; set; }
+    public bool Sounds { get; set; } = true;
 
     /// <summary>Keep to the monitor it is on; only dragging or summoning it moves it to another (a throw stays on the monitor it was let go on).</summary>
     public bool StayOnScreen { get; set; }

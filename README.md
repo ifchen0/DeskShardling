@@ -155,7 +155,7 @@ app, or while you drag the cube. If it is lying in pieces, a line brings it back
 minute after the last line it counts as at work: quotes and the new-version notice wait, idle tricks
 come a third as often, and it doesn't toss the die.
 
-With *Sounds* ticked (Settings, off until ticked) a soft glass chime plays as one of those comes in, so you
+With *Sounds* ticked (Settings, on until unticked) a soft glass chime plays as one of those comes in, so you
 hear it even when you aren't looking: once for several close together, and not in Do Not Disturb, a
 full-screen app or with the screen locked.
 
