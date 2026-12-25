@@ -1160,20 +1160,20 @@ public sealed partial class ToyScene
         WarmSound();
     }
 
-    private const float WarmRange = 200;                // DIPs: the cursor this close to the shape or a husk wakes the speakers
+    private const float WarmRange = 200;                // DIPs: the cursor this close to a husk or the panel wakes the speakers
     private const float WarmStill = 3;                  // seconds: a cursor resting longer stops keeping them awake
 
     /// <summary>
     /// A break or a knock may be coming: keep the speakers awake, so it isn't heard late (see
-    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing the shape, a husk or the panel, or a drag. Only the user's
-    /// doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
-    /// A cursor left resting nearby (the user away, or the shape settling beside it) stops counting after
-    /// <see cref="WarmStill"/> s: a click after that may be heard 0.3-0.4 s late.
+    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing a husk or the panel (they break at a touch, with no other
+    /// warning), or a drag. The shape itself needs a press to make a sound, so the press wakes them (the window's
+    /// OnDown and OnSlingDown), not a cursor passing by; only a quick double-click's break may be heard a little late.
+    /// Only the user's doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
+    /// A cursor left resting nearby stops counting after <see cref="WarmStill"/> s.
     /// </summary>
     private void WarmSound()
     {
-        bool near = _still < WarmStill && Cursor is { } c && (Vector2.Distance(c, DisplayP) < BodyRadius + WarmRange ||
-                                        _husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange) ||
+        bool near = _still < WarmStill && Cursor is { } c && (_husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange) ||
                                         Sheet is { } s && Distance(s, c) < WarmRange);
         if (near || Dragging) GlassSfx.KeepWarm();
     }

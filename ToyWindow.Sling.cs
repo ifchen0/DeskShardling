@@ -17,6 +17,7 @@ internal sealed partial class ToyWindow
 
     private void OnSlingDown(Vector2 p)
     {
+        GlassSfx.KeepWarm();                            // a click, throw or shot may sound next
         _scene.Interrupt();
         _scene.Played();
         _wasActive = true;

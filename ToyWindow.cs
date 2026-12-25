@@ -596,6 +596,7 @@ internal sealed partial class ToyWindow : IDisposable
 
     private void OnDown(Vector2 p, bool doubleClick)
     {
+        GlassSfx.KeepWarm();                            // a click, throw or shot may sound next
         _scene.Interrupt();
         _scene.Played();
         _wasActive = true;
