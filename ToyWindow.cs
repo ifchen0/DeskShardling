@@ -860,8 +860,7 @@ internal sealed partial class ToyWindow : IDisposable
 
     private void TrackShake(double t, Vector2? cursor)
     {
-        // Not while hidden for a full-screen app: quick sweeps in a game (panning an RTS) look like a shake.
-        if (cursor is not { } c || UserInput.MouseButtonDown() || _fsHidden) { _shake.Clear(); return; }
+        if (cursor is not { } c || UserInput.MouseButtonDown() || ShakeIsGame) { _shake.Clear(); return; }
         if (_shake.Count == 0 || _shake[^1].p != c) _shake.Add((t, c));
         while (_shake.Count > 0 && t - _shake[0].t > ShakeWindow) _shake.RemoveAt(0);
         if (t < _shakeQuietUntil || _shake.Count < ShakeTurns) return;
@@ -870,6 +869,7 @@ internal sealed partial class ToyWindow : IDisposable
         {
             _shake.Clear();
             _shakeQuietUntil = t + ShakeCooldown;
+            RevealForSummon();
             _scene.Summon(c);
             _wasActive = true;
         }
