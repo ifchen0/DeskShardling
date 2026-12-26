@@ -234,7 +234,7 @@ internal static class ChatTranscript
     /// What one transcript line holds for the chat: the user's words (and the images they pasted, as data URLs),
     /// Claude's text, its steps.
     /// </summary>
-    private static List<(ChatKind kind, string text, List<string>? images)> Parse(string line)
+    internal static List<(ChatKind kind, string text, List<string>? images)> Parse(string line)
     {
         var result = new List<(ChatKind, string, List<string>?)>();
         try

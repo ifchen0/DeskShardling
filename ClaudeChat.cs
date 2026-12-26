@@ -24,6 +24,8 @@ internal sealed class ChatEntry
     public List<ChatMcpRow>? McpRows;
     // A user message: the images pasted with it, as data URLs.
     public List<string>? Images;
+    // An Info line: a web page to open, shown after the text.
+    public (string Url, string Label)? Link;
 }
 
 /// <summary>
@@ -55,6 +57,7 @@ internal sealed class ClaudeChat : IDisposable
     private const string McpActionRequest = "ds-mcp:"; // + action + ":" + server
     private const double McpPollGap = 3;                // seconds between MCP status asks while watching
     private const double McpWatchStart = 60;            // after /mcp or a button: until no server is still connecting
+    private const string RemoteRequest = "ds-remote:";  // + a number: only the latest one's answer counts
     private const double McpWatchLogin = 180;           // after a sign-in began: while the browser may still finish it
 
     public static string Folder =>
@@ -82,10 +85,26 @@ internal sealed class ClaudeChat : IDisposable
     private readonly Dictionary<string, string> _mcpPhase = new();   // a button's request under way: where it is
     private readonly Dictionary<string, string> _mcpNote = new();    // why the last one failed
     private double _mcpAskedAt = double.NegativeInfinity, _mcpWatchUntil, _mcpWatchWanted;
+    // Remote Control (/rc): this conversation open on claude.ai too. Never on by itself, and gone with the CLI.
+    private enum Remote { Off, Connecting, On, Reconnecting }
+    private Remote _remote;
+    private int _remoteAsk;                             // the latest request's number
+    private string? _remoteUrl;                         // the conversation's page, from the CLI's answer
+    private ChatEntry? _remoteEntry;                    // the line in the chat that says where it stands
+    private readonly HashSet<string> _sent = new();     // ids of messages sent from here, until the CLI echoes them
 
     public List<ChatEntry> Entries { get; } = new();
     public string? SessionId { get; private set; }
-    public bool Busy => _turns > 0;
+    /// <summary>A turn is running; with Remote Control on, one begun from claude.ai counts too.</summary>
+    public bool Busy => _turns > 0 || (_cliTurn && _remote != Remote.Off);
+    /// <summary>Remote Control's state in a word or two for the status line; "" when off.</summary>
+    public string RemoteStatus => _remote switch
+    {
+        Remote.On => "Remote Control on",
+        Remote.Connecting => "Remote Control connecting…",
+        Remote.Reconnecting => "Remote Control reconnecting…",
+        _ => "",
+    };
     /// <summary>The CLI's commands for "/" (skills included): name, description, argument hint. Kept for the run.</summary>
     public List<(string name, string description, string hint)> Commands { get; } = new();
     /// <summary>Something changed that the window should show: entries, or busy state.</summary>
@@ -173,11 +192,7 @@ internal sealed class ClaudeChat : IDisposable
                 if (_opening is { } op && !text.StartsWith('/')) { text = op.Format() + "\n\n" + text; _opening = null; }
                 blocks.Add(new JsonObject { ["type"] = "text", ["text"] = text });
             }
-            Write(new JsonObject
-            {
-                ["type"] = "user",
-                ["message"] = new JsonObject { ["role"] = "user", ["content"] = blocks },
-            });
+            WriteMessage(blocks);
             _turns++;
             Changed = true;
             return;
@@ -200,6 +215,14 @@ internal sealed class ClaudeChat : IDisposable
             Watch(McpWatchStart);
             return;
         }
+        var word = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+        if (word[0].Equals("/rc", StringComparison.OrdinalIgnoreCase) || word[0].Equals("/remote-control", StringComparison.OrdinalIgnoreCase))
+        {
+            // Nor /rc: the CLI takes a request for it instead, as VS Code sends.
+            Add(ChatKind.User, text);
+            ToggleRemote(word.Length > 1 ? word[1] : null);
+            return;
+        }
         if (_process == null && !Start()) return;
         Add(ChatKind.User, text);
         Suggest("");
@@ -209,13 +232,91 @@ internal sealed class ClaudeChat : IDisposable
             content = o.Format() + "\n\n" + text;
             _opening = null;
         }
+        WriteMessage(content);
+        _turns++;
+        Changed = true;
+    }
+
+    /// <summary>Hand a message to the CLI under an id, by which its echo is told from a message typed on claude.ai.</summary>
+    private void WriteMessage(JsonNode content)
+    {
+        string id = Guid.NewGuid().ToString();
+        _sent.Add(id);
         Write(new JsonObject
         {
             ["type"] = "user",
+            ["uuid"] = id,
             ["message"] = new JsonObject { ["role"] = "user", ["content"] = content },
         });
-        _turns++;
+    }
+
+    /// <summary>
+    /// /rc: open this conversation on claude.ai as well (what was said so far goes along), or stop that. The
+    /// request isn't in the SDK's documented set, so a CLI that refuses it only leaves the chat as it was.
+    /// </summary>
+    private void ToggleRemote(string? name)
+    {
+        bool on = _remote == Remote.Off;
+        if (on && _process == null && !Start()) return;
+        var request = new JsonObject { ["subtype"] = "remote_control", ["enabled"] = on };
+        if (on && name != null) request["name"] = name;
+        Write(new JsonObject
+        {
+            ["type"] = "control_request",
+            ["request_id"] = RemoteRequest + ++_remoteAsk,
+            ["request"] = request,
+        });
+        _remoteUrl = null;
+        _remoteEntry = Add(ChatKind.Info, "");
+        if (on) SetRemote(Remote.Connecting, "Turning on Remote Control…");
+        else SetRemote(Remote.Off, "Remote Control is off.");
+    }
+
+    private void SetRemote(Remote state, string text)
+    {
+        _remote = state;
+        if (_remoteEntry is { } e)
+        {
+            e.Text = text;
+            e.Link = state != Remote.Off && _remoteUrl is { } url ? (url, "Open on claude.ai") : null;
+            e.Dirty = true;
+        }
         Changed = true;
+    }
+
+    private void RemoteOn() => SetRemote(Remote.On, "Remote Control is on: this conversation is also on claude.ai, and stored there. /rc turns it off.");
+
+    /// <summary>The CLI's answer to /rc. The page's address comes only with it; the connection's state comes separately.</summary>
+    private void RemoteAnswered(JsonElement resp)
+    {
+        if (Str(resp, "request_id") != RemoteRequest + _remoteAsk) return;   // toggled again since
+        if (Str(resp, "subtype") == "error")
+            SetRemote(Remote.Off, $"Remote Control: {Str(resp, "error") ?? "it failed."}");
+        else if (_remote != Remote.Off && resp.TryGetProperty("response", out var r) && Str(r, "session_url") is { } url)
+        {
+            _remoteUrl = url;
+            RemoteOn();
+        }
+    }
+
+    /// <summary>The connection to claude.ai changed. One reported as failed may still come back by itself.</summary>
+    private void RemoteChanged(string? state, string? detail)
+    {
+        if (_remoteEntry == null) return;
+        if (state == "connected" && _remoteUrl != null) RemoteOn();
+        else if (state == "reconnecting" && _remote != Remote.Off) SetRemote(Remote.Reconnecting, "Remote Control lost its connection: reconnecting…");
+        else if (state is "failed" or "policy_disabled" && _remote != Remote.Off)
+            SetRemote(Remote.Off, $"Remote Control stopped{(detail is { Length: > 0 } ? $": {detail}" : ".")} /rc turns it on again.");
+    }
+
+    /// <summary>A message echoed by the CLI: one not sent from here was typed on claude.ai, so it is shown too.</summary>
+    private void Echoed(JsonElement e, string line)
+    {
+        if (Str(e, "uuid") is not { } id || _sent.Remove(id) || _remote == Remote.Off) return;
+        if (e.TryGetProperty("isSynthetic", out var made) && made.ValueKind == JsonValueKind.True) return;
+        foreach (var (kind, text, images) in ChatTranscript.Parse(line))
+            if (kind == ChatKind.User) Add(kind, text).Images = images;
+        Suggest("");
     }
 
     /// <summary>
@@ -446,6 +547,7 @@ internal sealed class ClaudeChat : IDisposable
     {
         var stopped = Stop();
         Entries.Clear();
+        _remoteEntry = null;
         _opening = null;
         ContextUsed = 0;
         Suggest("");
@@ -514,7 +616,8 @@ internal sealed class ClaudeChat : IDisposable
             }
         }
         // Infinity: just started. A sign-in under way needs the CLI (it waits on the browser's answer).
-        if (Busy || Waiting || _mcpPhase.Count > 0 || double.IsPositiveInfinity(_quietSince)) _quietSince = t;
+        // Remote Control needs it too: with the CLI gone, claude.ai could no longer reach this conversation.
+        if (Busy || Waiting || _remote != Remote.Off || _mcpPhase.Count > 0 || double.IsPositiveInfinity(_quietSince)) _quietSince = t;
         else if (_process != null && t - _quietSince > (_backgroundWork || _cliTurn ? BackgroundQuit : IdleQuit)) Stop();
     }
 
@@ -548,6 +651,7 @@ internal sealed class ClaudeChat : IDisposable
             "--permission-prompt-tool", "stdio",
             "--permission-mode", "auto",                // as VS Code runs it: only what auto mode won't pass is asked
             "--prompt-suggestions",                     // a next message to offer after each turn
+            "--replay-user-messages",                   // echo them: how those typed on claude.ai (/rc) get here
             "--disallowedTools", "AskUserQuestion",     // no UI for its questions yet: Claude asks in text
         };
         if (SessionId != null) { args.Add("--resume"); args.Add(SessionId); }
@@ -560,6 +664,7 @@ internal sealed class ClaudeChat : IDisposable
             lock (_stderr) _stderr.Clear();
             _quietSince = double.PositiveInfinity;      // the idle clock starts at the first Pump
             _backgroundWork = _cliTurn = false;
+            _sent.Clear();
             new Thread(() => ReadOut(p, run)) { IsBackground = true, Name = "chat stdout" }.Start();
             new Thread(() => ReadErr(p)) { IsBackground = true, Name = "chat stderr" }.Start();
             Write(new JsonObject
@@ -648,15 +753,17 @@ internal sealed class ClaudeChat : IDisposable
             _mcpPhase.Clear();
             UpdateMcpCards();
         }
+        if (_process == null && _remote != Remote.Off)  // and claude.ai's way in; not turned on again by itself
+            SetRemote(Remote.Off, "Remote Control ended with Claude Code's process. /rc turns it on again.");
         Changed = true;
     }
 
-    private void CancelWaiting(string? requestId = null)
+    private void CancelWaiting(string? requestId = null, string answer = "Cancelled")
     {
         foreach (var e in Entries)
             if (e is { Kind: ChatKind.Permission, Answer: null } && (requestId == null || e.RequestId == requestId))
             {
-                e.Answer = "Cancelled";
+                e.Answer = answer;
                 e.Dirty = Changed = true;
             }
     }
@@ -696,7 +803,7 @@ internal sealed class ClaudeChat : IDisposable
                     SessionId = id;
                     SessionChanged = true;
                 }
-                _cliTurn = true;                        // sent as each turn begins
+                _cliTurn = Changed = true;              // sent as each turn begins
                 _quietSince = double.PositiveInfinity;  // the idle clock starts over
                 break;
 
@@ -704,6 +811,14 @@ internal sealed class ClaudeChat : IDisposable
                                e.TryGetProperty("tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array:
                 _backgroundWork = tasks.GetArrayLength() > 0;   // all that still run, each time one starts or ends
                 _quietSince = double.PositiveInfinity;
+                break;
+
+            case "system" when Str(e, "subtype") == "bridge_state":
+                RemoteChanged(Str(e, "state"), Str(e, "detail"));
+                break;
+
+            case "user" when e.TryGetProperty("isReplay", out var replay) && replay.ValueKind == JsonValueKind.True:
+                Echoed(e, line);
                 break;
 
             case "stream_event" when e.TryGetProperty("event", out var ev):
@@ -763,8 +878,9 @@ internal sealed class ClaudeChat : IDisposable
                     });
                 break;
 
-            case "control_cancel_request":                // the CLI withdrew a question (an interrupt, say)
-                if (Str(e, "request_id") is { } cancelled) CancelWaiting(cancelled);
+            case "control_cancel_request":                // the CLI withdrew a question (an interrupt, say, or answered on claude.ai)
+                if (Str(e, "request_id") is { } cancelled)
+                    CancelWaiting(cancelled, _remote != Remote.Off ? "Answered on claude.ai, or cancelled" : "Cancelled");
                 break;
 
             case "control_response" when e.TryGetProperty("response", out var resp) && Str(resp, "request_id") == InitRequest:
@@ -779,6 +895,8 @@ internal sealed class ClaudeChat : IDisposable
                         Commands.Add(("login", "Sign in to your Anthropic account (in a window of its own)", ""));
                     if (!Commands.Exists(c => c.name == "mcp"))    // the same
                         Commands.Add(("mcp", "Show the MCP servers, and sign in to those that need it", ""));
+                    if (!Commands.Exists(c => c.name is "rc" or "remote-control"))   // and again
+                        Commands.Add(("rc", "Remote Control: go on with this chat from claude.ai or your phone, or stop that", "[name]"));
                     CommandsChanged = true;
                 }
                 break;
@@ -796,6 +914,11 @@ internal sealed class ClaudeChat : IDisposable
                 if (resp.TryGetProperty("response", out var status) && status.ValueKind == JsonValueKind.Object &&
                     status.TryGetProperty("mcpServers", out var servers) && servers.ValueKind == JsonValueKind.Array)
                     McpStatus(servers);
+                break;
+
+            case "control_response" when e.TryGetProperty("response", out var resp) &&
+                                         Str(resp, "request_id") is { } remoteId && remoteId.StartsWith(RemoteRequest, StringComparison.Ordinal):
+                RemoteAnswered(resp);
                 break;
 
             case "control_response" when e.TryGetProperty("response", out var resp) &&

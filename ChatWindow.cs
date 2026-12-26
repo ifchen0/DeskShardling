@@ -251,6 +251,8 @@ internal sealed class ChatWindow
                 return RenderMarkdown(e.Text);
             case ChatKind.Step:
                 return Enc(e.Text);
+            case ChatKind.Info when e.Link is { } link && IsWebUrl(link.Url):
+                return $"{Enc(e.Text)} <a href=\"{Enc(link.Url)}\">{Enc(link.Label)}</a>";
             case ChatKind.User when e.Images is { Count: > 0 } images:
             {
                 // Only images the page or a transcript gave as data URLs; nothing that would fetch from elsewhere.

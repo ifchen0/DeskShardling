@@ -158,6 +158,7 @@ internal sealed partial class ToyWindow
         foreach (var e in _chat.Entries)
             if (e.Dirty) { e.Dirty = false; w.Show(e); }
         string status = _chat.Waiting ? "Waiting for your answer" : _chat.Busy ? "Working… (Esc to stop)" : "";
+        if (_chat.RemoteStatus is { Length: > 0 } remote) status = status.Length > 0 ? $"{status} · {remote}" : remote;
         if (_chat.Busy != _chatBusyShown || status != _chatStatusShown)
         {
             _chatBusyShown = _chat.Busy;
