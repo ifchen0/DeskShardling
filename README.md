@@ -204,7 +204,8 @@ card with *Allow* / *Deny*. Its working folder is `%LOCALAPPDATA%\DeskShardling\
 - `/rc` turns on Remote Control for the chat shown, so you can go on with it from claude.ai/code or
   the Claude app on your phone: a line gives the link, and what you type there shows here too. `/rc`
   again turns it off. It is off unless you turn it on, chat by chat. While it is on the CLI doesn't quit
-  when idle; opening another chat, starting a new one or closing the toy ends it.
+  when idle; opening another chat, starting a new one or closing the toy ends the connection, and opening
+  that chat here again restores it, so claude.ai doesn't miss what is said in between.
 - History (the clock button) lists earlier chats, read from Claude Code's own transcripts in
   `~/.claude/projects/`; the + button starts a new one. Each time the window opens it starts blank
   (unless Claude is still answering the last chat); pick an earlier chat from the history to go on with it.

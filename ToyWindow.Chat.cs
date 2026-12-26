@@ -40,7 +40,7 @@ internal sealed partial class ToyWindow
     /// </summary>
     private void OpenChat(bool newTopic = false, string? session = null)
     {
-        _chat ??= new ClaudeChat(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero), _settings.ChatSession);
+        _chat ??= new ClaudeChat(() => PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero), _settings.ChatSession, _settings.ChatRemote);
         if (session != null)
         {
             ScheduleOpened(session);
@@ -128,6 +128,12 @@ internal sealed partial class ToyWindow
         {
             _chat.SessionChanged = false;
             _settings.ChatSession = _chat.SessionId;
+            SaveSettings();
+        }
+        if (_chat.RemoteSessionsChanged)
+        {
+            _chat.RemoteSessionsChanged = false;
+            _settings.ChatRemote = _chat.RemoteSessions.ToList();
             SaveSettings();
         }
         if (_chatWindow is not { IsReady: true } w) return;

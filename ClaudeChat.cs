@@ -85,7 +85,9 @@ internal sealed class ClaudeChat : IDisposable
     private readonly Dictionary<string, string> _mcpPhase = new();   // a button's request under way: where it is
     private readonly Dictionary<string, string> _mcpNote = new();    // why the last one failed
     private double _mcpAskedAt = double.NegativeInfinity, _mcpWatchUntil, _mcpWatchWanted;
-    // Remote Control (/rc): this conversation open on claude.ai too. Never on by itself, and gone with the CLI.
+    // Remote Control (/rc): this conversation open on claude.ai too. Gone with the CLI; a chat it was turned on
+    // for has it back as soon as the CLI runs again, before any message: claude.ai's copy is picked up where
+    // it was left, and what was said here in between would be missing from it.
     private enum Remote { Off, Connecting, On, Reconnecting }
     private Remote _remote;
     private int _remoteAsk;                             // the latest request's number
@@ -124,10 +126,18 @@ internal sealed class ClaudeChat : IDisposable
     public string Suggestion { get; private set; } = "";
     public bool SuggestionChanged;
 
-    public ClaudeChat(Action wake, string? sessionId)
+    /// <summary>The sessions with Remote Control turned on and not off again, most recent last.</summary>
+    public IReadOnlyList<string> RemoteSessions => _remoteSessions;
+    private readonly List<string> _remoteSessions;
+    private const int RemoteSessionsKept = 100;
+    /// <summary>That list changed: to be saved.</summary>
+    public bool RemoteSessionsChanged;
+
+    public ClaudeChat(Action wake, string? sessionId, IEnumerable<string> remoteSessions)
     {
         _wake = wake;
         SessionId = sessionId;
+        _remoteSessions = remoteSessions.ToList();
     }
 
     /// <summary>The tool a permission request just arrived for, once; null if none came since the last call.</summary>
@@ -257,7 +267,17 @@ internal sealed class ClaudeChat : IDisposable
     private void ToggleRemote(string? name)
     {
         bool on = _remote == Remote.Off;
-        if (on && _process == null && !Start()) return;
+        if (on && _process == null)
+        {
+            if (!Start()) return;
+            if (_remote != Remote.Off) return;          // this chat had it on: starting has asked for it already
+        }
+        if (!on) RememberRemote(false);
+        AskRemote(on, name);
+    }
+
+    private void AskRemote(bool on, string? name)
+    {
         var request = new JsonObject { ["subtype"] = "remote_control", ["enabled"] = on };
         if (on && name != null) request["name"] = name;
         Write(new JsonObject
@@ -270,6 +290,19 @@ internal sealed class ClaudeChat : IDisposable
         _remoteEntry = Add(ChatKind.Info, "");
         if (on) SetRemote(Remote.Connecting, "Turning on Remote Control…");
         else SetRemote(Remote.Off, "Remote Control is off.");
+    }
+
+    /// <summary>Keep in mind (or not) that the chat shown has Remote Control on. A blank one gets its id with its first turn.</summary>
+    private void RememberRemote(bool on)
+    {
+        if (SessionId is not { } id || on == _remoteSessions.Contains(id)) return;
+        if (!on) _remoteSessions.Remove(id);
+        else
+        {
+            _remoteSessions.Add(id);
+            if (_remoteSessions.Count > RemoteSessionsKept) _remoteSessions.RemoveAt(0);
+        }
+        RemoteSessionsChanged = true;
     }
 
     private void SetRemote(Remote state, string text)
@@ -295,6 +328,7 @@ internal sealed class ClaudeChat : IDisposable
         else if (_remote != Remote.Off && resp.TryGetProperty("response", out var r) && Str(r, "session_url") is { } url)
         {
             _remoteUrl = url;
+            RememberRemote(true);
             RemoteOn();
         }
     }
@@ -540,6 +574,7 @@ internal sealed class ClaudeChat : IDisposable
         if (sessionId == SessionId && Entries.Count > 0) return;
         Reset(sessionId);
         LoadTranscript();
+        if (_remoteSessions.Contains(sessionId)) Start();   // reachable from claude.ai again, without waiting for a message
     }
 
     /// <summary>Stop the CLI and clear what belongs to the shown conversation, then switch to <paramref name="sessionId"/>.</summary>
@@ -674,6 +709,7 @@ internal sealed class ClaudeChat : IDisposable
                 ["request"] = new JsonObject { ["subtype"] = "initialize" },
             });
             AskUsage();
+            if (SessionId != null && _remoteSessions.Contains(SessionId)) AskRemote(true, null);
             return true;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -753,8 +789,9 @@ internal sealed class ClaudeChat : IDisposable
             _mcpPhase.Clear();
             UpdateMcpCards();
         }
-        if (_process == null && _remote != Remote.Off)  // and claude.ai's way in; not turned on again by itself
-            SetRemote(Remote.Off, "Remote Control ended with Claude Code's process. /rc turns it on again.");
+        if (_process == null && _remote != Remote.Off)  // and claude.ai's way in, until it runs again
+            SetRemote(Remote.Off, "Remote Control ended with Claude Code's process. " +
+                                  (SessionId != null && _remoteSessions.Contains(SessionId) ? "It comes back with the next message." : "/rc turns it on again."));
         Changed = true;
     }
 
@@ -802,6 +839,7 @@ internal sealed class ClaudeChat : IDisposable
                 {
                     SessionId = id;
                     SessionChanged = true;
+                    if (_remote == Remote.On) RememberRemote(true);
                 }
                 _cliTurn = Changed = true;              // sent as each turn begins
                 _quietSince = double.PositiveInfinity;  // the idle clock starts over

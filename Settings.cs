@@ -48,6 +48,9 @@ public sealed class Settings
     /// <summary>The chat's session, continued the next time it opens; null for a new one.</summary>
     public string? ChatSession { get; set; }
 
+    /// <summary>Chats with Remote Control (/rc) on: it is turned on again whenever one is opened, until turned off there.</summary>
+    public List<string> ChatRemote { get; set; } = new();
+
     /// <summary>The day each scheduled prompt (<see cref="ScheduleFile"/>) last ran ("yyyy-MM-dd"), by prompt.</summary>
     public Dictionary<string, string> ScheduleLastRun { get; set; } = new();
 
@@ -165,6 +168,8 @@ public sealed class Settings
         Exclude.RemoveAll(string.IsNullOrWhiteSpace);
         if (ClaudeChime == true) Sounds = true;         // whoever wanted the chime wanted sound
         ClaudeChime = null;
+        ChatRemote ??= new();
+        ChatRemote.RemoveAll(string.IsNullOrWhiteSpace);
         ScheduleLastRun ??= new();
         ScheduleWaiting ??= new();
         ScheduleWaiting.RemoveAll(w => w == null || string.IsNullOrEmpty(w.Session));
