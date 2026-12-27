@@ -534,6 +534,41 @@ internal static class SceneTests
             Console.WriteLine(FormattableString.Invariant(
                 $"seed {seed}: went={went}, {time:0.0} s, husks {before.Count} -> {s.Husks.Count}, broke {string.Join(" ", gone.Select(c => $"({c.X:0},{c.Y:0})"))}, cube at ({s.P.X:0},{s.P.Y:0})"));
         }
+
+        // Few husks: tidies up any of them, the likelier the less bored: about 80% of the wanders at 0.2,
+        // none at 1 (but for one that happens to lie in the way).
+        // The left half of the first monitor is busy: it must not stay there after breaking the one on it.
+        foreach (bool stay in new[] { false, true })
+            foreach (float boredom in new[] { 0.2f, 0.6f, 1f })
+            {
+                int here = 0, there = 0, stuck = 0;
+                const int Runs = 60;
+                for (int seed = 1; seed <= Runs; seed++)
+                {
+                    var s = NewScene(stir: false);
+                    s.Field = stay ? new Playfield(new[] { field.Areas[0] }) : field;
+                    s.P = new Vector2(900, 450); s.OpaqueWater = false; s.HideEyes = false; s.StayOnScreen = stay;
+                    for (double t = 0; t < 1; t += Dt) s.Step(Dt);
+                    s.Reseed(seed);
+                    Vector2 a = new(400, 600), b = new(1700, 700), c = new(300, 200);
+                    s.TestPlaceHusk(a); s.TestPlaceHusk(b); s.TestPlaceHusk(c);
+                    var laid = s.Husks.ToArray();       // themselves, not their places: a trail may leave a new one there
+                    s.TestBoredom(boredom);
+                    s.TestWanderNow();
+                    float Busy(Vector2 at, float half) => at.X - half < 600 ? 1 : 0;
+                    s.PlanRoam(Array.Empty<Rect>(), Busy);
+                    for (double t = 0; t < 40 && s.TestRoaming; t += Dt) s.Step(Dt);
+                    for (double t = 0; t < 5; t += Dt) s.Step(Dt);
+                    if (!s.TestRoaming) s.PlanRoam(Array.Empty<Rect>(), Busy);
+                    for (double t = 0; t < 40 && s.TestRoaming; t += Dt) s.Step(Dt);
+                    if (Busy(s.P, 0) > 0) stuck++;
+                    if (!s.Husks.Contains(laid[0])) here++;
+                    if (!s.Husks.Contains(laid[1])) there++;
+                    if (!s.Husks.Contains(laid[2])) here++;
+                }
+                Console.WriteLine(FormattableString.Invariant(
+                    $"stay={stay}, boredom {boredom}: of {Runs} wanders broke {here} husks here, {there} on the other monitor; left on a busy spot {stuck}"));
+            }
     }
 
     public static void RunToss(string dir)

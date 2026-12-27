@@ -261,6 +261,7 @@ public sealed partial class ToyScene
     internal void Reseed(int seed) => _rng = new Random(seed);
     internal void TestAct(string name) => StartAct(Enum.Parse<IdleAct>(name));
     internal void TestWanderNow() => _wanderAt = 0;
+    internal void TestBoredom(float b) => _boredom = b;
     internal bool TestRoaming => _roamTarget != null;
     internal static string[] ActNames => RandomActs.Select(a => a.ToString()).ToArray();
     internal void TestLook(string name, float seconds) { _skew = 0; Express(Enum.Parse<Look>(name), seconds); }
@@ -334,7 +335,7 @@ public sealed partial class ToyScene
     private const double CrossWanderChance = 0.2;
     private const double CrossToCursorShare = 0.8;      // of those, with the cursor on another monitor: go to that one
     private const double CrossToCursorBored = 0.3;      // added to the chance at full boredom when the cursor is elsewhere
-    private const int HuskVisitFrom = MaxHusks - 2;     // husks lying about from which a wander goes to break an old one
+    private const int HuskVisitFrom = MaxHusks - 2;     // husks lying about from which a wander always goes to break one, the oldest
     private double _wanderAt = double.PositiveInfinity;
     private const float QuietLevel = 0.02f;             // max busyness for a spot to count as empty
     private Vector2? _roamTarget;                        // final destination
@@ -2145,20 +2146,23 @@ public sealed partial class ToyScene
             return;
         }
 
-        if (wander && _husks.Count >= HuskVisitFrom)
+        bool many = _husks.Count >= HuskVisitFrom;
+        if (wander && (many || _rng.NextDouble() >= _boredom))
         {
-            // Many husks about: wander over to an old one and bump it to bits, tidying up after itself
-            // (the oldest it can reach that lies on a plain spot, not right beside it). Kept to its screen,
-            // those thrown onto another stay there; one too near an edge to stand on is left alone too.
-            foreach (var h in _husks.Where(h => h.Revealed && h.Cleared && Vector2.Distance(h.Center, P) > 2 * BodyRadius &&
+            // Tidying up after itself: wander over to a husk, any of them, and bump it to bits, the likelier the
+            // less bored it is. With many about it always does, and the oldest goes.
+            // Not one right beside it, nor one too near an edge to stand on. Kept to its screen, those thrown
+            // onto another stay there.
+            IEnumerable<Husk> litter = many ? _husks : _husks.OrderBy(_ => _rng.Next());
+            foreach (var h in litter.Where(h => h.Revealed && h.Cleared && Vector2.Distance(h.Center, P) > 2 * BodyRadius &&
                                                 Vector2.DistanceSquared(Field.Confine(h.Center, 0).p, h.Center) < 0.01f))
             {
                 var c = Field.Confine(h.Center, m).p;
-                if (Vector2.Distance(c, h.Center) >= HuskBumpReach(h) || Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
-                System.Diagnostics.Debug.WriteLine("roam: off to break an old husk");
+                if (Vector2.Distance(c, h.Center) >= HuskBumpReach(h) || !SetRoamTarget(c)) continue;
+                System.Diagnostics.Debug.WriteLine("roam: off to break a husk");
                 _trailLeft = 0;                         // no trail of new husks on the way to tidy up
                 _wanderAt = double.PositiveInfinity;
-                _settleRectsOnArrival = layout.ToList();
+                // Not settled on arrival: the next check moves it on to a plain spot if it broke one on a busy spot.
                 PickTravel();
                 return;
             }
