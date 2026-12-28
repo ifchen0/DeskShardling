@@ -184,6 +184,9 @@ public sealed partial class ToyScene
     private double _idleWait = 12;
     private Vector3 _spinAxis;
     private float _hopHeight;
+
+    /// <summary>The highest it hops, DIPs, with nothing in the way above.</summary>
+    public float MaxHopHeight => Edge * 1.3f * _size;
     private Vector2 _idleOff;
     private Quaternion _idleRot = Quaternion.Identity;
     private float _glint, _glintX;
@@ -1460,12 +1463,12 @@ public sealed partial class ToyScene
 
         // Acts that can't be done here fall back to one that can.
         float headroom = Field == null ? 0 : P.Y - BodyRadius - (float)Field.Areas[Field.AreaFor(P)].Top;
-        if (_act == IdleAct.Hop && MathF.Min(Edge * 1.3f * _size, headroom) < 4) _act = IdleAct.Spin;
+        if (_act == IdleAct.Hop && MathF.Min(MaxHopHeight, headroom) < 4) _act = IdleAct.Spin;
         if (_act == IdleAct.Roll && !StartRoll()) _act = IdleAct.Spin;      // no room, or not sitting square
         if (_act == IdleAct.Bubbles && LiquidSolid() == null) _act = IdleAct.Glint;   // nothing to bubble
         // A toss rides on a hop or a spin (set up below, then fitted for the throw in StartToss).
         bool toss = _act == IdleAct.Toss;
-        if (toss) _act = MathF.Min(Edge * 1.3f * _size, headroom) >= 12 && _rng.Next(3) != 0 ? IdleAct.Hop : IdleAct.Spin;
+        if (toss) _act = MathF.Min(MaxHopHeight, headroom) >= 12 && _rng.Next(3) != 0 ? IdleAct.Hop : IdleAct.Spin;
         if (_act == IdleAct.Blend)
         {
             if (SampleBackdrop?.Invoke(P, BodyRadius) is { } bg) _blendTo = bg;
@@ -1487,7 +1490,7 @@ public sealed partial class ToyScene
                 _actDur = _variant == 1 ? Rand(1.2f, 1.6f) : Rand(0.8f, 1.1f) * (_spinTurns == 2 ? 1.5f : 1);
                 break;
             case IdleAct.Hop:
-                float maxHop = MathF.Min(Edge * 1.3f * _size, headroom);
+                float maxHop = MathF.Min(MaxHopHeight, headroom);
                 _variant = _rng.Next(4) switch { 2 => HopDouble, 3 => HopTwirl, _ => 0 };
                 if (_variant == HopTwirl && maxHop < 12) _variant = 0;     // too low to turn in the air
                 _hopHeight = _variant == HopTwirl ? maxHop : maxHop * Rand(0.55f, 1) * calm;

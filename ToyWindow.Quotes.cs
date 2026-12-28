@@ -39,6 +39,7 @@ internal sealed partial class ToyWindow
     private string _stickyProject = "";
     private double _lastFrontCheck = double.NegativeInfinity;
     private Vector2 _bubbleSize;                         // DIPs
+    private bool? _bubbleAbove;                         // the side of the shape it is on; null: not placed yet
     private Rect _bubbleRect;                           // scene DIPs, while shown
     private (Quote q, bool claude)? _lastFaded;          // the last bubble that faded out on its own, to bring back
     private Quote? _said;                               // the last line said, to say again when asked
@@ -200,6 +201,7 @@ internal sealed partial class ToyWindow
         if (!recalled && !quiet) GlassSfx.Mutter(_scene.P.X);     // and a soft tap with it; Claude lines have their own chime
         _lastFaded = null;
         _bubble = q;
+        _bubbleAbove = null;
         _bubbleClosing = false;
         _bubbleSticky = false;
         _claudeBubble = false;
@@ -337,20 +339,26 @@ internal sealed partial class ToyWindow
     /// <summary>
     /// The box (scene DIPs) above the shape with its tail pointing down at it, or below with the tail up
     /// near a monitor's top edge; kept inside the shape's monitor. Tail x is from the box's left.
+    /// The side goes by where the shape rests, not by its hops, and with room for a hop to start with; it
+    /// then stays there until the box no longer fits, so hopping near the limit doesn't flip it back and forth.
     /// </summary>
     private (Rect box, float tailX, bool tailDown) BubblePlacement()
     {
-        var c = _scene.ViewCenter;
-        var area = _scene.Field!.Areas[_scene.Field.AreaFor(c)];
+        Vector2 c = _scene.ViewCenter, rest = _scene.P;
+        var area = _scene.Field!.Areas[_scene.Field.AreaFor(rest)];
         double w = _bubbleSize.X, h = _bubbleSize.Y, tail = Graphics.BubbleTail;
         double x = Math.Max(area.Left + 4, Math.Min(c.X - w / 2, area.Right - 4 - w));
-        double y = c.Y - BubbleGap - tail - h;
-        bool down = true;
-        if (y < area.Top + 4)
+        double reach = BubbleGap + tail + h;            // from the shape's center to the box's far edge
+        double roomAbove = rest.Y - reach - (area.Top + 4), roomBelow = area.Bottom - 4 - (rest.Y + reach);
+        bool down = _bubbleAbove switch
         {
-            y = c.Y + BubbleGap + tail;
-            down = false;
-        }
+            null => roomAbove >= _scene.MaxHopHeight,
+            true => roomAbove >= 0,
+            false => roomBelow < 0 && roomAbove >= 0,
+        };
+        _bubbleAbove = down;
+        // Above, a hop may still reach past the top when the shape has moved up since: the box waits at the edge.
+        double y = down ? Math.Max(area.Top + 4, c.Y - BubbleGap - tail - h) : c.Y + BubbleGap + tail;
         // Keep the tail clear of the rounded corners; half-DIP steps avoid redrawing for tiny moves.
         float tailX = MathF.Round(Math.Clamp((float)(c.X - x), 17, (float)w - 17) * 2) / 2;
         return (new Rect(x, y, w, h), tailX, down);

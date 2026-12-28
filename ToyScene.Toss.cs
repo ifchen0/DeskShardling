@@ -274,7 +274,7 @@ public sealed partial class ToyScene
         float lift = 0;
         if (_act == IdleAct.Hop)
         {
-            float maxHop = MathF.Min(Edge * 1.3f * _size, headroom);
+            float maxHop = MathF.Min(MaxHopHeight, headroom);
             bool twirl = _rng.Next(2) == 0;
             _variant = twirl ? HopTwirl : 0;
             _hopHeight = twirl ? maxHop : maxHop * Rand(0.7f, 1) * calm;
