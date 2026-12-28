@@ -34,7 +34,8 @@
   button:hover { background: var(--fill-hover); }
   button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
   button.primary:hover { background: var(--accent-fill); filter: brightness(1.15); }
-  #main { flex: 1; position: relative; min-height: 0; }
+  /* The line under the title bar, whose colour alone is too close to the page's; as strong as the message box's edge. */
+  #main { flex: 1; position: relative; min-height: 0; border-top: 1px solid var(--edge); }
   /* Never scrolls sideways: wide things wrap (inline code) or scroll on their own (code blocks, tables). */
   #log { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 14px; }
   .entry { margin: 0 0 10px; }
