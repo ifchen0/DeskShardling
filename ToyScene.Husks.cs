@@ -31,14 +31,17 @@ public sealed class Husk
         Bounds = Bounds with { X = Bounds.X + d.X, Y = Bounds.Y + d.Y };
     }
 
-    internal bool Contains(Vector2 p)
+    internal bool Contains(Vector2 p) => Inside(Outline, p);
+
+    /// <summary>Whether a point is inside a convex outline.</summary>
+    internal static bool Inside(List<Vector2> outline, Vector2 p)
     {
-        if (Outline.Count < 3) return false;
+        if (outline.Count < 3) return false;
         bool? side = null;
-        for (int i = 0; i < Outline.Count; i++)
+        for (int i = 0; i < outline.Count; i++)
         {
-            var a = Outline[i];
-            var b = Outline[(i + 1) % Outline.Count];
+            var a = outline[i];
+            var b = outline[(i + 1) % outline.Count];
             float c = (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
             if (c == 0) continue;
             if (side == null) side = c > 0;
@@ -438,6 +441,10 @@ public sealed partial class ToyScene
         Vel = vel;
         StartTrail(thrown: true);
     }
+
+    internal double TestStateTime => _stateTime;
+
+    internal bool TestMorphDropped => State == ToyState.Shattered && !_morph && _onDesk;
 
     internal bool HasPendingHusk => _pendingHusks.Count > 0;
 

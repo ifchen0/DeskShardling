@@ -1158,6 +1158,7 @@ public sealed partial class ToyScene
             _flash = 0.6; // little glow when whole again
         }
         UpdateHusks(dt);
+        CheckMorphTouch();
         UpdateFlyer(dt);
         WarmSound();
     }
@@ -1167,7 +1168,7 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// A break or a knock may be coming: keep the speakers awake, so it isn't heard late (see
-    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing a husk (it breaks at a touch, with no other
+    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing a husk or a rearranged shape (they may break at a touch, with no other
     /// warning) or the panel (at a quick click), or a drag. The shape itself needs a press to make a sound, so the press wakes them (the window's
     /// OnDown and OnSlingDown), not a cursor passing by; only a quick double-click's break may be heard a little late.
     /// Only the user's doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
@@ -1176,6 +1177,7 @@ public sealed partial class ToyScene
     private void WarmSound()
     {
         bool near = _still < WarmStill && Cursor is { } c && (_husks.Any(h => Vector2.Distance(c, h.Center) < h.Radius + WarmRange) ||
+                                        _morph && Vector2.Distance(c, _morphHome) < 2 * BodyRadius + WarmRange ||
                                         Sheet is { } s && Distance(s, c) < WarmRange);
         if (near || Dragging) GlassSfx.KeepWarm();
     }

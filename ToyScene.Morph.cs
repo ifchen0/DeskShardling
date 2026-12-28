@@ -177,13 +177,15 @@ public sealed partial class ToyScene
 {
     // Rearrange: an idle trick on the shatter's footing. The pieces burst apart a little (the water
     // spills onto the desk), gather into a new shape grown from the same twelve triangles, turn it
-    // slowly about the vertical a few seconds, then pull back into the cube where it stood. A click
-    // pulls it back early, as with any break. The eyes stay where they were all along, floating if
+    // slowly about the vertical a few seconds, then pull back into the cube where it stood. The cursor
+    // coming onto the shape does one of three things, as likely: it pulls back into the cube at once,
+    // gathers into yet another shape, or breaks, the pieces dropping to lie strewn on the desk a while. A click pulls it back early, as with any break. The eyes stay where they were all along, floating if
     // no piece happens to be there.
     private const double MorphBurst = 0.3;              // seconds flying apart
     private const double MorphAssemble = 0.6;           // per-piece flight into the new shape
     private const double MorphStagger = 0.3;            // max start delay per piece
     private bool _morph, _morphCaptured;
+    private bool _morphOff;                             // the cursor has been off the shape since it began
     private double _morphEnd;                           // state time the cube comes back
     private float _morphYaw, _morphSpin;
     private Vector2 _morphHome;
@@ -211,19 +213,14 @@ public sealed partial class ToyScene
         _eyesFloat = true;
         _wide = MathF.Max(_wide, 0.8f);
         _morphCaptured = false;
+        _morphOff = false;
         _morphHome = P;
         _onDesk = false;
         _vanishing = false;
         _level = 0;                                     // refills once whole again
         _flash = 0.6;
 
-        // Centred on the axis, its lowest point on the desk where the cube's bottom was.
-        var centre = tris.Aggregate(Vector3.Zero, (a, t) => a + t.Centroid) / tris.Count;
-        float bottom = tris.Max(t => MathF.Max(t.A.Y, MathF.Max(t.B.Y, t.C.Y)));
-        var shift = new Vector3(-centre.X, Edge / 2 - bottom, -centre.Z);
-        var order = _shards.OrderBy(_ => _rng.Next()).ToArray();
-        for (int i = 0; i < order.Length; i++) Assign(order[i], tris[i], centre, shift);
-
+        AssignShape(tris);
         foreach (var s in _shards)
         {
             var outward = Vector3.Normalize(Vector3.Transform(s.C, q));
@@ -233,6 +230,41 @@ public sealed partial class ToyScene
         _morphYaw = _yaw;
         _morphSpin = Rand(0.35f, 0.7f) * (_rng.Next(2) == 0 ? -1 : 1);
         _morphEnd = MorphBurst + MorphAssemble + MorphStagger + Rand(3, 6);
+        return true;
+    }
+
+    /// <summary>Deal the pieces out over a new shape, centred on the axis, its lowest point on the desk where the cube's bottom was.</summary>
+    private void AssignShape(List<MorphTri> tris)
+    {
+        var centre = tris.Aggregate(Vector3.Zero, (a, t) => a + t.Centroid) / tris.Count;
+        float bottom = tris.Max(t => MathF.Max(t.A.Y, MathF.Max(t.B.Y, t.C.Y)));
+        var shift = new Vector3(-centre.X, Edge / 2 - bottom, -centre.Z);
+        var order = _shards.OrderBy(_ => _rng.Next()).ToArray();
+        for (int i = 0; i < order.Length; i++) Assign(order[i], tris[i], centre, shift);
+    }
+
+    /// <summary>Start the flight into the shape from where the pieces are now.</summary>
+    private void CaptureMorph()
+    {
+        _morphCaptured = true;
+        foreach (var s in _shards)
+        {
+            s.FromPos = s.Pos;
+            s.FromRot = s.Rot;
+            s.Delay = Rand(0, (float)MorphStagger);
+        }
+    }
+
+    /// <summary>From one shape straight into another, with a full stay there; false if none was found.</summary>
+    private bool ChangeMorph()
+    {
+        if (MorphShapes.Generate(_rng) is not { } tris) return false;
+        AssignShape(tris);
+        CaptureMorph();
+        _stateTime = MorphBurst;                        // no burst this time: gathering starts now
+        _morphOff = false;                              // the cursor has to leave before it can set it off again
+        _morphEnd = MorphBurst + MorphAssemble + MorphStagger + Rand(3, 6);
+        _wide = MathF.Max(_wide, 0.8f);
         return true;
     }
 
@@ -294,18 +326,50 @@ public sealed partial class ToyScene
 
     private void UpdateMorph(float dt)
     {
-        if (!_morphCaptured && _stateTime >= MorphBurst)
-        {
-            _morphCaptured = true;
-            foreach (var s in _shards)
-            {
-                s.FromPos = s.Pos;
-                s.FromRot = s.Rot;
-                s.Delay = Rand(0, (float)MorphStagger);
-            }
-        }
+        if (!_morphCaptured && _stateTime >= MorphBurst) CaptureMorph();
         if (_morphCaptured) _morphYaw += _morphSpin * dt;
         CheckMorphHuskMoment();
         if (_stateTime >= _morphEnd) BeginReform();
+    }
+
+    /// <summary>
+    /// The cursor moving onto the finished shape: back into the cube, into another shape, or it breaks, as likely each. Not a still cursor the shape turns into, and
+    /// not one that was on the cube all along until it has been off once.
+    /// </summary>
+    private void CheckMorphTouch()
+    {
+        if (!_morph || State != ToyState.Shattered || _leaving) return;
+        bool on = Cursor is { } c && Husk.Inside(
+            Hull.Of(_shards.SelectMany(s => s.V.Select(v => s.Pos + Vector3.Transform((v - s.C) * _size, s.Rot))).ToList()), c);
+        if (!on) { _morphOff = true; return; }
+        if (!_morphOff || _cursorVel == Vector2.Zero || _stateTime < MorphBurst + MorphAssemble + MorphStagger) return;
+        int next = _rng.Next(3);
+        if (next == 0) DropMorph(_cursorVel);
+        else if (next == 1 || !ChangeMorph()) BeginReform();
+    }
+
+    /// <summary>
+    /// The shape comes apart where it stands: no burst, the pieces fall onto the desk under it (where the
+    /// water already spilled), nudged a little along <paramref name="push"/>, and it pulls itself together there.
+    /// </summary>
+    private void DropMorph(Vector2 push)
+    {
+        const float Power = 45;                         // it gives way rather than bursts
+        push *= 0.1f;
+        if (push.Length() > 120) push = Vector2.Normalize(push) * 120;
+        GlassSfx.Shatter(140, P, push);                 // sounds like a die cracking on landing
+        _pendingHusks.RemoveAll(h => h.Broken);         // this pose is gone: no copy of it turns up later
+        SetState(ToyState.Shattered);                   // ends the rearrange
+        _onDesk = true;
+        _hueIndex = (_hueIndex + 1) % Tints.Length;
+        _flash = 1;
+        var middle = _shards.Aggregate(Vector3.Zero, (a, s) => a + s.Pos) / _shards.Length;
+        foreach (var s in _shards)
+        {
+            var outward = s.Pos - middle;
+            outward = outward.LengthSquared() < 1 ? -Down : Vector3.Normalize(outward);
+            s.Vel = new Vector3(push, 0) + outward * Rand(0.6f, 1.4f) * Power - Down * Rand(0, 40);
+            s.Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 14);
+        }
     }
 }

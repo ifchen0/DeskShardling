@@ -802,6 +802,44 @@ internal static class SceneTests
         }
         WriteSheet(Path.Combine(dir, "husks.png"), rows.ToArray());
 
+        // The cursor moving onto a rearranged shape: the pieces drop onto the desk, it pulls back into the cube, or it takes another shape.
+        // A row per seed; the last row's cursor is on the cube from the start and only leaves: nothing breaks.
+        rows.Clear();
+        for (int seed = 1; seed <= 10; seed++)
+        {
+            bool leaving = seed == 10;
+            var scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            scene.Reseed(Seed + seed);
+            var home = scene.P;
+            scene.Cursor = home + new Vector2(leaving ? 0 : -150, 0);
+            scene.Step(Dt);
+            scene.TestHuskAct("Morph");
+            using var cam = new Camera();
+            var frames = new List<byte[]>();
+            double broke = -1;
+            bool dropped = false, changed = false;
+            double[] shots = { 0, 0.1, 0.2, 0.35, 0.5, 0.8, 1.5, 2.6, 4 };
+            for (double time = 0; time < 9 && frames.Count < Columns; time += Dt)
+            {
+                if (time > 2.4 && broke < 0) scene.Cursor += new Vector2(leaving ? 4 : 10, 0);
+                if (frames.Count == 0 && time > 2.4) frames.Add(cam.Shoot(scene, home, Scale * 0.7f));
+                double was = scene.TestStateTime;
+                scene.Step(Dt);
+                changed |= time > 2.4 && broke < 0 && !scene.TestMorphDropped && scene.State == ToyState.Shattered && scene.TestStateTime < was;
+                dropped |= scene.TestMorphDropped;
+                if (broke < 0 && time > 2.4 && (dropped || changed || leaving || scene.State != ToyState.Shattered)) broke = time;
+                if (broke >= 0 && frames.Count <= shots.Length && time >= broke + shots[frames.Count - 1]) frames.Add(cam.Shoot(scene, home, Scale * 0.7f));
+            }
+            for (double t = 0; t < 8; t += Dt) scene.Step(Dt);     // all of them end whole
+            Console.WriteLine($"morph touch {seed}: {(dropped ? "dropped" : changed ? "changed" : leaving ? "left alone" : "pulled back")} at {broke:0.00} s, whole={scene.State == ToyState.Intact}, copies waiting={scene.HasPendingHusk}");
+            while (frames.Count < Columns) frames.Add(cam.Shoot(scene, home, Scale * 0.7f));
+            rows.Add(frames);
+        }
+        WriteSheet(Path.Combine(dir, "morph_touch.png"), rows.ToArray());
+
         // A trail: the toy gliding a long way right, zoomed out, a frame every 0.6 s, then the cursor across it.
         {
             var scene = NewScene(stir: false);
