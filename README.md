@@ -39,7 +39,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Boredom: left alone it grows bored, so idle tricks and cursor visits come sooner; clicks, drags, swipes and visits settle it.
 - Typing: input while the cursor stays still counts as a keystroke, and each one makes it nod a little. Only input timing is read, never which keys.
 - New windows: when a sizeable window appears it glances toward it for a moment.
-- Roaming: at rest it drifts to a plain spot on screen (single colour, not changing between two captures): it keeps a plain spot, and from a busy one moves to the nearest plain spot, its current monitor first; if nothing is plain it stays put. After resting a few minutes (sooner when bored) it drifts to another plain spot on the same monitor, 120 to 600 DIPs away.
+- Roaming: at rest it drifts to a plain spot on screen (single colour, not changing between two captures): it keeps a plain spot, and from a busy one moves to the nearest plain spot, its current monitor first; if nothing is plain, or two spots in a row don't stay plain (a game's scrolling map), it goes to the least cluttered spot along the screen's edge and stays there, or wherever you drag it, until a window moves or a plain spot lasts (checked every 5 minutes). After resting a few minutes (sooner when bored) it drifts to another plain spot on the same monitor, 120 to 600 DIPs away.
 - Visits: every few minutes when idle it flies over to rest beside the cursor (following it if it moves), says hello with a hop or spin, then returns home. It leaves early if the cursor moves away.
 - Load glow: a soft amber halo behind the cube (saturated enough to show on a white background too), with the cube's edges warming halfway from white toward the same amber whose strength follows how hard the machine is working: the larger of the CPU (whole-machine load, or the busiest core's load x 0.75, 5 s average) and the GPU (busiest engine, read every 10 s since its counters are costly). Invisible below about 30%, full past about 90%, fading between levels.
 
@@ -244,6 +244,7 @@ dotnet run -- --export-icon assets
 
 - `ToyScene.cs` — shape model (shards), physics, shatter/reform state machine, behaviour, drawing.
 - `ToyScene.Eyes.cs` — the eyes: placement on their face, turning that face back, expressions.
+- `ToyScene.EdgeStay.cs` — giving up on plain spots that don't last, and staying at the screen's edge.
 - `ToyWindow.cs` — entry point; click-through Win32 window over every monitor shown through DirectComposition (no redirection bitmap), frame loop, mouse input. While whole, the cube is drawn into a small swap chain moved by the visual's offset; while pieces fly, into a still one only as large as they go (`ToyScene.Layers.cs`), freed afterwards. Chips, drops and husks have small still layers of their own.
 - `Renderer.cs` — the few Direct2D drawing operations the scene uses.
 - `Geometry.cs` — small value types (rects, colours).

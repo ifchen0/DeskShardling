@@ -263,6 +263,7 @@ public sealed partial class ToyScene
     internal void TestWanderNow() => _wanderAt = 0;
     internal void TestBoredom(float b) => _boredom = b;
     internal bool TestRoaming => _roamTarget != null;
+    internal bool TestEdgeStay => _edgeStay;
     internal static string[] ActNames => RandomActs.Select(a => a.ToString()).ToArray();
     internal void TestLook(string name, float seconds) { _skew = 0; Express(Enum.Parse<Look>(name), seconds); }
     internal string CrackLookState => _crackLook < 0 ? "-" : _crackHidden ? "hidden" : "seen";
@@ -970,7 +971,7 @@ public sealed partial class ToyScene
     {
         bool released = _wasDragging && !Dragging;
         _wasDragging = Dragging;
-        if (Dragging) _userMove = true;
+        if (Dragging) _userMove = _edgePlaced = true;   // where the user puts it is where it stays
         else if (released) { _userMove = false; _homeField = null; }
         else if (_userMove && Calm && _roamTarget == null) { _userMove = false; _homeField = null; }
         if (_userMove || _homeField != null || _field == null) return;
@@ -1183,6 +1184,7 @@ public sealed partial class ToyScene
     private void Reappear()
     {
         _vanishing = false;
+        _edgePlaced = false;
         if (Field != null)
         {
             // A monitor picked by area, then a point on it clear of the edges.
@@ -1221,6 +1223,7 @@ public sealed partial class ToyScene
         ShiftFlyer(d);
         _glanceAt += d;
         _settledAt = new Vector2(float.NaN);            // laid out again on the next check
+        if (_edgeStay) EndEdgeStay(0);
         foreach (var s in _shards) { s.Pos += d3; s.FromPos += d3; }
         foreach (var b in _bubbles) b.Pos += d;
         ShiftBursts(d);
@@ -2094,19 +2097,26 @@ public sealed partial class ToyScene
     /// area the toy would cover is a single colour and did not change between two captures, or is
     /// bare desktop (the probe decides; wallpaper patterns don't count).
     /// A plain spot is kept; from a busy one it moves to the nearest plain spot, this monitor first.
-    /// After resting a while it wanders to another plain spot on the same monitor. Stays put when
-    /// nothing plain exists.
+    /// After resting a while it wanders to another plain spot on the same monitor. When nothing plain
+    /// exists or none lasts, it stays at the edge instead (<see cref="BeginEdgeStay"/>).
     /// </summary>
     /// <param name="layout">Window rects (scene DIPs), only used to notice that the screen may have changed.</param>
     /// <param name="busyness">
     /// (center, halfSize) in DIPs -> fraction of pixels in the square that stand out from its
     /// average colour or changed recently; NaN when it can't tell yet.
     /// </param>
-    public void PlanRoam(IReadOnlyList<Rect> layout, Func<Vector2, float, float> busyness)
+    /// <param name="clutter">
+    /// The same, but for comparing spots none of which is plain: a square of two flat colours (half over a
+    /// title bar) rates well here, though it is not plain. <paramref name="busyness"/> when not given.
+    /// </param>
+    public void PlanRoam(IReadOnlyList<Rect> layout, Func<Vector2, float, float> busyness, Func<Vector2, float, float>? clutter = null)
     {
+        clutter ??= busyness;
         // A nearby cursor means the user may be about to grab it: don't walk away (unless leaving a visit).
         if (_leftVisit && _time - _leftVisitAt > LeftVisitKeep) _leftVisit = false;
         if (!_leftVisit && Cursor is { } cur && Vector2.Distance(cur, P) < LookRange) return;
+
+        if (_edgeStay && Field != null && PlanEdgeStay(layout, busyness, clutter)) return;
 
         // Settled here: only look again once windows moved, after a while, or when it's time to wander.
         bool wander = _time >= _wanderAt;
@@ -2124,20 +2134,11 @@ public sealed partial class ToyScene
         int home = Field.AreaFor(P);
         bool herePlain = hereBusy <= QuietLevel;
 
-        // Grid of candidate centres over a monitor, kept clear of its edges by the toy's size.
-        IEnumerable<Vector2> Grid(Rect a)
+        JudgeStay(herePlain, layout);
+        if (!herePlain && _shortStays >= MaxShortStays)
         {
-            float l = (float)a.Left + m, r = (float)a.Right - m, t = (float)a.Top + m, bt = (float)a.Bottom - m;
-            if (l >= r || t >= bt) yield break;
-            for (float y = t; ; y = MathF.Min(y + RoamStep, bt))
-            {
-                for (float x = l; ; x = MathF.Min(x + RoamStep, r))
-                {
-                    yield return new Vector2(x, y);
-                    if (x >= r) break;
-                }
-                if (y >= bt) break;
-            }
+            BeginEdgeStay(layout, clutter);             // plain spots here don't last: stop chasing them
+            return;
         }
 
         if (herePlain && !wander)
@@ -2177,7 +2178,7 @@ public sealed partial class ToyScene
             // as when escaping a busy spot). Mostly the cursor's monitor, so it turns up where the user is.
             bool toCursor = cursorArea >= 0 && _rng.NextDouble() < CrossToCursorShare;
             foreach (var c in Enumerable.Range(0, Field.Areas.Count).Where(k => toCursor ? k == cursorArea : k != home)
-                         .SelectMany(k => Grid(Field.Areas[k])).OrderBy(_ => _rng.Next()).Take(40))
+                         .SelectMany(k => RoamGrid(Field.Areas[k])).OrderBy(_ => _rng.Next()).Take(40))
             {
                 if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
                 System.Diagnostics.Debug.WriteLine("roam: wandering to another monitor");
@@ -2191,7 +2192,7 @@ public sealed partial class ToyScene
         if (herePlain)
         {
             // Rested long enough: drift to another plain spot on this monitor, at random within a modest distance.
-            foreach (var c in Grid(Field.Areas[home])
+            foreach (var c in RoamGrid(Field.Areas[home])
                          .Where(c => Vector2.Distance(c, P) is >= WanderNear and <= WanderFar)
                          .OrderBy(_ => _rng.Next()))
             {
@@ -2209,7 +2210,7 @@ public sealed partial class ToyScene
 
         // On a busy spot: the nearest plain one, this monitor first.
         var candidates = Enumerable.Range(0, Field.Areas.Count)
-            .SelectMany(k => Grid(Field.Areas[k]).Select(c => (c, away: k == home ? 0 : 1, d: Vector2.DistanceSquared(c, P))))
+            .SelectMany(k => RoamGrid(Field.Areas[k]).Select(c => (c, away: k == home ? 0 : 1, d: Vector2.DistanceSquared(c, P))))
             .OrderBy(k => k.away).ThenBy(k => k.d);
         foreach (var (c, _, d) in candidates)
         {
@@ -2221,9 +2222,7 @@ public sealed partial class ToyScene
             return;
         }
 
-        System.Diagnostics.Debug.WriteLine("roam: screen too busy, staying put");
-        _wanderAt = double.PositiveInfinity;            // don't keep re-scanning every check
-        Settle(layout.ToList());
+        BeginEdgeStay(layout, clutter);                 // nothing plain anywhere
     }
 
     private void Settle(List<Rect> layout)
@@ -2261,6 +2260,7 @@ public sealed partial class ToyScene
         _roamTarget = target;
         _roamSpeed = speed;
         _settleRectsOnArrival = null;
+        _edgeBound = _edgePlaced = false;               // whatever this trip is for, it leaves the edge spot
         PlanTrail();
         System.Diagnostics.Debug.WriteLine($"roam: ({P.X:F0},{P.Y:F0}) -> ({target.X:F0},{target.Y:F0}) via {path.Count - 1} crossing(s)");
         return true;
@@ -2272,6 +2272,7 @@ public sealed partial class ToyScene
         _roamTarget = null;
         _roamPath.Clear();
         _settleRectsOnArrival = null;
+        _edgeBound = false;
         _summoned = false;
     }
 
@@ -2294,6 +2295,7 @@ public sealed partial class ToyScene
             if (!last) return;
             StopTravel();
             _roamTarget = null;
+            if (_edgeBound) { _edgeBound = false; _edgePlaced = true; }
             if (_settleRectsOnArrival != null)
             {
                 Settle(_settleRectsOnArrival);

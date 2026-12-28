@@ -124,7 +124,17 @@ internal sealed class ScreenCapture
     /// that group holds less than <paramref name="minShare"/> of the pixels (no clear main colour).
     /// Text and small icons are a minority, so they drop out instead of greying an average.
     /// </summary>
-    public Rgb? Dominant(double cx, double cy, double half, double hole, float minShare)
+    public Rgb? Dominant(double cx, double cy, double half, double hole, float minShare) =>
+        MainColour(cx, cy, half, hole) is { } main && main.Share >= minShare ? main.Colour : null;
+
+    /// <summary>
+    /// Fraction of the same pixels outside that biggest colour group. Unlike <see cref="Busyness"/> it stays
+    /// moderate for a square of two flat colours, whose average is neither.
+    /// </summary>
+    public float Clutter(double cx, double cy, double half, double hole) =>
+        MainColour(cx, cy, half, hole) is { } main ? 1 - main.Share : 1;
+
+    private (Rgb Colour, float Share)? MainColour(double cx, double cy, double half, double hole)
     {
         int x0 = Math.Max(Area.X, (int)(cx - half)), x1 = Math.Min(Area.X + Area.Width, (int)(cx + half));
         int y0 = Math.Max(Area.Y, (int)(cy - half)), y1 = Math.Min(Area.Y + Area.Height, (int)(cy + half));
@@ -146,8 +156,7 @@ internal sealed class ScreenCapture
         int best = 0;
         for (int k = 1; k < 512; k++) if (count[k] > count[best]) best = k;
         int m = count[best];
-        if (m < minShare * n) return null;
-        return new Rgb((byte)(sum[best * 3] / m), (byte)(sum[best * 3 + 1] / m), (byte)(sum[best * 3 + 2] / m));
+        return (new Rgb((byte)(sum[best * 3] / m), (byte)(sum[best * 3 + 1] / m), (byte)(sum[best * 3 + 2] / m)), (float)m / n);
     }
 
     private int Pixel(int x, int y) => _px[(y - Area.Y) / Step * _w + (x - Area.X) / Step];

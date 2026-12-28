@@ -571,6 +571,59 @@ internal static class SceneTests
             }
     }
 
+    /// <summary>
+    /// A game's map: plain patches that turn up anywhere and are gone at the next look, under a title bar that
+    /// makes the middle of the top edge the least cluttered. Prints the trips made and where it ends up, then
+    /// again after a drag, once a patch lasts, and once a window moved. Run with <c>--edge-stay-test [seed...]</c>.
+    /// </summary>
+    public static void RunEdgeStay(int[] seeds)
+    {
+        foreach (int seed in seeds.Length > 0 ? seeds : new[] { 3, 11, 29, 41 })
+            foreach (bool patches in new[] { true, false })
+            {
+                var s = NewScene(stir: false);
+                s.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1140) });
+                s.P = new Vector2(900, 600); s.OpaqueWater = false; s.HideEyes = false; s.NoAutoActs = true;
+                s.Reseed(seed);
+                var layout = new List<Rect> { new(0, 0, 1920, 1140) };
+                double now = 0;
+                Vector2? lasting = null;
+                float Busy(Vector2 c, float half)
+                {
+                    if (lasting is { } l && Vector2.Distance(c, l) < 60) return 0;
+                    int slot = (int)(now / 20);         // the map moves every 20 s
+                    return patches && new Random(HashCode.Combine(slot, (int)c.X / 40, (int)c.Y / 40)).Next(40) == 0 ? 0 : 0.6f;
+                }
+                float Clutter(Vector2 c, float half) => c.Y < 100 && c.X is > 600 and < 1300 ? 0.4f : 0.8f;
+                string Run(double seconds)
+                {
+                    int trips = 0;
+                    double last = 0, check = 0;
+                    bool was = s.TestRoaming;
+                    for (double t = 0; t < seconds; t += Dt, now += Dt)
+                    {
+                        if (s.ReadyToRoam && t >= check) { check = t + 2; s.PlanRoam(layout, Busy, Clutter); }
+                        if (s.TestRoaming && !was) { trips++; last = t; }
+                        was = s.TestRoaming;
+                        s.Step(Dt);
+                    }
+                    return FormattableString.Invariant($"{trips} trips, last at {last:0} s, at ({s.P.X:0},{s.P.Y:0}) edge={s.TestEdgeStay}");
+                }
+                Console.WriteLine($"seed {seed}, patches {patches}: {Run(280)}");
+                s.Interrupt(); s.Dragging = true; s.DragTarget = new Vector2(500, 500);
+                Run(2);
+                s.Dragging = false;
+                Console.WriteLine($"  dragged to (500,500): {Run(200)}");
+                lasting = new Vector2(1500, 800);
+                Console.WriteLine($"  lasting patch at (1500,800): {Run(500)}");
+                lasting = null;
+                Console.WriteLine($"  gone again: {Run(200)}");
+                layout = new List<Rect> { new(0, 0, 900, 1140) };
+                lasting = new Vector2(300, 300);
+                Console.WriteLine($"  window moved, plain at (300,300): {Run(60)}");
+            }
+    }
+
     public static void RunToss(string dir)
     {
         Directory.CreateDirectory(dir);

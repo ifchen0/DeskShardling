@@ -48,6 +48,11 @@ internal static class Program
             SceneTests.RunHuskVisit();
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--edge-stay-test")
+        {
+            SceneTests.RunEdgeStay(args.Skip(1).Select(int.Parse).ToArray());
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--toss-test")
         {
             SceneTests.RunToss(args[1]);
@@ -382,7 +387,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (!_fsHidden && _scene.ReadyToRoam && t - _lastRoamCheck > RoamCheckInterval)
         {
             _lastRoamCheck = t;
-            _scene.PlanRoam(CollectObstacles(), MakeBusynessProbe(t));
+            _scene.PlanRoam(CollectObstacles(), MakeBusynessProbe(t, out var clutter), clutter);
         }
         // Screen captures are only compared within a few seconds; between roaming checks
         // (asleep, gone, visiting, long settled) give the memory back.
@@ -685,7 +690,7 @@ internal sealed partial class ToyWindow : IDisposable
         if (_pendingPoke is not { } pp || t < pp.due) return;
         _pendingPoke = null;
         if (_scene.State == ToyState.Intact && !_scene.Dragging)
-            _scene.MoveAwayFrom(pp.at, CollectObstacles(), MakeBusynessProbe(t, single: true));
+            _scene.MoveAwayFrom(pp.at, CollectObstacles(), MakeBusynessProbe(t, out _, single: true));
         _wasActive = true;
     }
 
@@ -941,12 +946,17 @@ internal sealed partial class ToyWindow : IDisposable
     // returns NaN ("ask again next check"). The toy itself is left out of the capture.
     // Bare desktop (no window, no desktop icon in the square) counts as plain without looking
     // at pixels, so a patterned wallpaper doesn't read as busy.
-    private Func<Vector2, float, float> MakeBusynessProbe(double now, bool single = false)
+    // clutter: from the same captures, how much stands out from the main colour plus how much changed, to
+    // compare spots that aren't plain.
+    private Func<Vector2, float, float> MakeBusynessProbe(double now, out Func<Vector2, float, float> clutter, bool single = false)
     {
         ScreenCapture? shot = null, earlier = null;
         List<Int32Rect>? covers = null;
         bool tried = false;
-        return (c, half) =>
+        clutter = (c, half) => Judge(c, half, compare: true);
+        return (c, half) => Judge(c, half, compare: false);
+
+        float Judge(Vector2 c, float half, bool compare)
         {
             var p = ToPx(c.X, c.Y);
             double h = half * _scale, r = 0;
@@ -979,9 +989,10 @@ internal sealed partial class ToyWindow : IDisposable
                 // content may slip through, and the next routine check will move it off that.
                 return single ? shot.Busyness(p.X, p.Y, h, r) : float.NaN;
 
+            if (compare) return shot.Clutter(p.X, p.Y, h, r) + shot.Changed(earlier, p.X, p.Y, h, r);
             return Math.Max(Math.Max(shot.Busyness(p.X, p.Y, h, r), earlier.Busyness(p.X, p.Y, h, r)),
                             shot.Changed(earlier, p.X, p.Y, h, r));
-        };
+        }
     }
 
     /// <summary>
