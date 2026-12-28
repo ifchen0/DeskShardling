@@ -481,7 +481,8 @@ internal sealed partial class ToyWindow : IDisposable
     private void UpdateClickThrough(Vector2? cursor)
     {
         // Also while a click waits for a possible second one, so the second can't fall through.
-        bool over = _pressed || _pendingPoke != null || cursor is { } c && (_scene.HitTest(c) || BubbleHit(c));
+        bool over = _pressed || _pendingPoke != null || PanelJustSent ||
+                    cursor is { } c && (_scene.HitTest(c) || BubbleHit(c) || PanelHit(c));
         if (over == !_clickThrough) return;
         _clickThrough = !over;
         long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
@@ -502,11 +503,13 @@ internal sealed partial class ToyWindow : IDisposable
                 if (_slinging) return IntPtr.Zero;      // one button at a time
                 if (_scene.HitTest(p)) OnDown(p, doubleClick: false);
                 else if (BubbleHit(p)) ClickBubble(_clock.Elapsed.TotalSeconds);
+                else if (PanelHit(p)) OnPanelDown(p, click: true);
                 return IntPtr.Zero;
             case WM_LBUTTONDBLCLK:
                 var q = FromClient(lParam);
                 // The second click of a double-click on the shape counts even if it lands just off it.
                 if (_scene.HitTest(q) || _pendingPoke != null) OnDown(q, doubleClick: true);
+                else if (!BubbleHit(q) && PanelHit(q)) OnPanelDown(q, click: false);
                 // On the bubble the first click already acted; a second one must not dismiss what that put up
                 // (such as "Can't chat right now").
                 return IntPtr.Zero;
@@ -515,12 +518,15 @@ internal sealed partial class ToyWindow : IDisposable
             case WM_RBUTTONDOWN:
                 var r = FromClient(lParam);
                 if (!_pressed && _scene.State == ToyState.Intact && _scene.HitTest(r)) OnSlingDown(r);
+                else if (PanelHit(r)) GlassSfx.KeepWarm();      // letting go breaks it
                 return IntPtr.Zero;
             case WM_RBUTTONUP:
                 var u = FromClient(lParam);
                 if (_slinging) { if (OnSlingUp(u)) return IntPtr.Zero; }   // pulled and let go: no menu
                 if (BubbleHit(u)) DismissBubble(_clock.Elapsed.TotalSeconds);   // send the bubble away
-                else ShowMenu();
+                else if (_panelGrab != null) { }        // held by the other button
+                else if (!_scene.HitTest(u) && PanelHit(u)) SendPanelAway(u, _clock.Elapsed.TotalSeconds);
+                else if (_scene.HitTest(u) || !PanelJustSent) ShowMenu();
                 return IntPtr.Zero;
             case WM_TIMER when wParam.ToInt64() == MenuFrameTimer:
                 uint wait = Step();                      // composition isn't waited for here: the timer paces it
@@ -620,6 +626,7 @@ internal sealed partial class ToyWindow : IDisposable
     private void OnMove(Vector2 p)
     {
         if (_slinging) { OnSlingMove(p); return; }
+        if (_panelGrab != null) { OnPanelMove(p); return; }
         if (!_pressed) return;
         double t = _clock.Elapsed.TotalSeconds;
 
@@ -642,6 +649,7 @@ internal sealed partial class ToyWindow : IDisposable
 
     private void OnUp(Vector2 p)
     {
+        if (_panelGrab != null) { OnPanelUp(p); return; }
         if (!_pressed) return;
         _pressed = false;
         ReleaseCapture();

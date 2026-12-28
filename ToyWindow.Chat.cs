@@ -220,7 +220,9 @@ internal sealed partial class ToyWindow
     /// note or on a happening) or one of the toy's own lines that went by the weather or the event log; not
     /// the other built-in lines, notices or what a session is doing.
     /// </summary>
-    private bool Chattable => ChatEnabled && (_bubble?.Note != null || _bubble?.Key != null || _bubble?.Cited == true) && !_claudeBubble;
+    private bool Chattable => CanChatAbout(_bubble) && !_claudeBubble;
+
+    private bool CanChatAbout(Quote? q) => ChatEnabled && (q?.Note != null || q?.Key != null || q?.Cited == true);
 
     /// <summary>A line about the chat window's own work: a click opens that chat.</summary>
     private bool FromChat => ChatEnabled && _claudeBubble && _bubble?.ChatSession != null;
@@ -263,25 +265,28 @@ internal sealed partial class ToyWindow
             OpenChatSession(session, t);
             return;
         }
-        if (Chattable && _bubble is { } q)
-        {
-            if (_chat is { Busy: true } or { Waiting: true })
-            {
-                ShowQuote(new Quote("Can't chat right now.", "Chat"), t);
-                return;
-            }
-            OpenChat(newTopic: true);
-            if (q.Cited)
-            {
-                _chat!.Begin(new ChatOpening(q.Text, null, null, q.Source, BuiltIn: true));
-                DismissBubble(t);
-                return;
-            }
-            // A remark on a conversation has no note: which one, by when it was last active.
-            string? from = q.Note == null ? $"{q.Source} · {q.Edited:MM-dd HH:mm}" : null;
-            _chat!.Begin(new ChatOpening(q.Text, q.Title ?? q.Key, q.Note, from, q.Note == null ? q.Transcript : null));
-        }
+        if (Chattable && _bubble is { } q && !TakeToChat(q, t)) return;
         DismissBubble(t);
+    }
+
+    /// <summary>Begin a new chat with <paramref name="q"/>; false, saying so in a bubble, while Claude is still at work on the last one.</summary>
+    private bool TakeToChat(Quote q, double t)
+    {
+        if (_chat is { Busy: true } or { Waiting: true })
+        {
+            ShowQuote(new Quote("Can't chat right now.", "Chat"), t);
+            return false;
+        }
+        OpenChat(newTopic: true);
+        if (q.Cited)
+        {
+            _chat!.Begin(new ChatOpening(q.Text, null, null, q.Source, BuiltIn: true));
+            return true;
+        }
+        // A remark on a conversation has no note: which one, by when it was last active.
+        string? from = q.Note == null ? $"{q.Source} · {q.Edited:MM-dd HH:mm}" : null;
+        _chat!.Begin(new ChatOpening(q.Text, q.Title ?? q.Key, q.Note, from, q.Note == null ? q.Transcript : null));
+        return true;
     }
 
     /// <summary>

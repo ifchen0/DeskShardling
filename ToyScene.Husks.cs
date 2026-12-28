@@ -383,7 +383,6 @@ public sealed partial class ToyScene
         }
     }
 
-    internal Vector2 CursorVel => _cursorVel;
     private Vector2 _cursorVel;                         // DIPs per second, over the last step
 
     /// <summary>All husks break (the toy is leaving).</summary>

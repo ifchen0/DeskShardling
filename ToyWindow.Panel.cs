@@ -5,6 +5,7 @@ using Vortice.DirectComposition;
 using Vortice.DirectWrite;
 using Vortice.DXGI;
 using Vortice.Mathematics;
+using static DeskShardling.Win32;
 
 namespace DeskShardling;
 
@@ -17,9 +18,10 @@ namespace DeskShardling;
 /// it for the look of it); the toy looks at that, then says the remark in a bubble.
 /// One at a time, it stands for as long as what was said about it can still be brought back by the cursor
 /// coming onto the toy (<see cref="RecallBubble"/>), then slides back under the toy without a sound; at once
-/// if the bubble is sent away. Clicks pass through it. The cursor coming onto it breaks it, as do the toy
-/// coming back into it and the next panel: a remark not yet said then stays unsaid, one being said goes on.
-/// Broken by the cursor before its remark, it complains (<see cref="Complain"/>).
+/// if the bubble is sent away. The cursor treats it as it does a bubble: resting on it keeps it up, a click
+/// carries what it is about on in the chat, a right-click sends it away; but it breaks when it goes that way, and
+/// a left-drag moves it. The toy coming back into it and the next panel break it too: a remark not yet said
+/// then stays unsaid, one being said goes on. Sent away before its remark, the toy complains (<see cref="Complain"/>).
 /// </summary>
 internal sealed partial class ToyWindow
 {
@@ -32,8 +34,11 @@ internal sealed partial class ToyWindow
 
     private Quote? _panel;
     private Quote? _panelRemark;                        // still to be said, once the panel is printed and looked at
-    private bool _panelClear;                           // the cursor has been off it since it came up: a touch breaks it
-    private bool _panelToyClear;                        // and so has the toy
+    private bool _panelToyClear;                        // the toy has been off it since it came up or was moved: running into it breaks it
+    private Quote? _panelGrab;                          // the panel the left button is held on
+    private bool _panelDragged, _panelClickable;        // moved since the press / letting go unmoved is a click
+    private double _panelHoldUntil;                     // kept up by the cursor until then
+    private double _panelSentAt = double.NegativeInfinity;  // clicked away at
     private double _panelStart, _panelPrintFrom, _panelPrinted, _panelTalkAt;
     private double _panelLeaveAt;                       // started back under the shape; infinite until then
     private int _panelLines;                            // lines it prints in all
@@ -66,7 +71,8 @@ internal sealed partial class ToyWindow
         catch (SharpGenException) { return false; }
         _panel = q;
         _panelRemark = q.Shown ? null : q;
-        _panelClear = _panelToyClear = false;
+        _panelToyClear = false;
+        _panelHoldUntil = 0;
         _panelStart = t;
         _panelLeaveAt = double.PositiveInfinity;
         _panelPrintFrom = t + PanelSlide;
@@ -103,10 +109,71 @@ internal sealed partial class ToyWindow
         _scene.Sheet = null;
     }
 
+    /// <summary>On the panel while it stands: not on its way out or back.</summary>
+    private bool PanelHit(Vector2 p) =>
+        _panel != null && _panelLeaveAt == double.PositiveInfinity && _clock.Elapsed.TotalSeconds >= _panelStart + PanelSlide && Within(_panelRect, p);
+
+    /// <summary>It was just clicked away: a second click must not fall through to the window below.</summary>
+    private bool PanelJustSent => _clock.Elapsed.TotalSeconds < _panelSentAt + FadeOut;
+
+    /// <summary>Left button down on the panel. The second press of a double-click can only move it (<paramref name="click"/> false).</summary>
+    private void OnPanelDown(Vector2 p, bool click)
+    {
+        GlassSfx.KeepWarm();                            // it may break next
+        _panelGrab = _panel;
+        _panelDragged = false;
+        _panelClickable = click;
+        _pressed = true;
+        _downPos = p;
+        _grabOffset = new Vector2((float)_panelRect.X, (float)_panelRect.Y) - p;
+        SetCapture(_hwnd);
+    }
+
+    private void OnPanelMove(Vector2 p)
+    {
+        if (_panel == null || _panel != _panelGrab) return;     // gone under the cursor
+        if (!_panelDragged && Vector2.Distance(p, _downPos) <= DragThreshold) return;
+        _panelDragged = true;
+        _panelToyClear = false;                         // put down on the toy, it doesn't break
+        var at = p + _grabOffset;
+        _panelRect = _panelRect with { X = at.X, Y = at.Y };
+        PlacePanel();
+        double t = _clock.Elapsed.TotalSeconds;
+        if (Reading && t < _panelTalkAt) _scene.LookToward(PanelCenter, _panelTalkAt - t + 0.3);    // its eyes go along
+    }
+
+    private void OnPanelUp(Vector2 p)
+    {
+        bool click = _panelClickable && !_panelDragged && _panel != null && _panel == _panelGrab;
+        _panelGrab = null;
+        _pressed = false;
+        ReleaseCapture();
+        if (click) ClickPanel(p, _clock.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>A click: on into the chat with what it is about, as from its bubble (which goes too), else just away.</summary>
+    private void ClickPanel(Vector2 p, double t)
+    {
+        if (_panel is not { } q) return;
+        if (!CanChatAbout(q)) { SendPanelAway(p, t); return; }
+        if (!TakeToChat(q, t)) return;                  // Claude is busy: it stays
+        if (_bubble == q) DismissBubble(t);
+        SendPanelAway(p, t, complain: false);
+    }
+
+    /// <summary>Clicked away at <paramref name="p"/>: it breaks there.</summary>
+    private void SendPanelAway(Vector2 p, double t, bool complain = true)
+    {
+        var unsaid = _panelRemark;
+        BreakPanel(p, Vector2.Zero);
+        _panelSentAt = t;
+        if (complain && unsaid != null) Complain(unsaid, t);
+    }
+
     /// <summary>
-    /// The cursor broke the panel before <paramref name="unsaid"/> was said: a short complaint, which says it
+    /// The user sent the panel away before <paramref name="unsaid"/> was said: a short complaint, which says it
     /// after all when clicked (<see cref="ClickBubble"/>). Not again within <see cref="ComplainGap"/>, so a
-    /// few panels broken in a row don't get a complaint each.
+    /// few panels sent away in a row don't get a complaint each.
     /// </summary>
     private void Complain(Quote unsaid, double t)
     {
@@ -134,12 +201,13 @@ internal sealed partial class ToyWindow
 
     /// <summary>What goes with the panel is still to be said, being said, or can be brought back: until then it stands.</summary>
     private bool PanelHeld(double t) =>
+        t < _panelHoldUntil ||                          // the cursor is on it, or was a moment ago
         _panelRemark != null ||
         _bubble != null && _bubble == _panel && !_bubbleClosing ||
         _lastFaded is { } last && last.q == _panel && t - _bubbleGoneAt <= RecallWindow ||
         _panel!.Shown && t < _panelTalkAt + RecallWindow;   // a quote with nothing said about it: time to read it
 
-    /// <summary>Every frame while it stands: print, have the remark said, break at a touch, go back when done with. True while it is changing.</summary>
+    /// <summary>Every frame while it stands: print, have the remark said, break when the toy runs into it, go back when done with. True while it is changing.</summary>
     private bool UpdatePanel(double t)
     {
         _scene.Sheet = _panel != null ? _panelRect : null;
@@ -148,15 +216,8 @@ internal sealed partial class ToyWindow
 
         if (_panelLeaveAt < double.PositiveInfinity) return LeavePanel(t);
 
-        bool onIt = _scene.Cursor is { } c && Within(_panelRect, c) && !_scene.HitTest(c) && !(_bubble != null && Within(_bubbleRect, c));
-        if (!onIt) _panelClear = true;
-        else if (_panelClear && t >= _panelStart + PanelSlide)
-        {
-            var unsaid = _panelRemark;
-            BreakPanel(_scene.Cursor!.Value, _scene.CursorVel);
-            if (unsaid != null) Complain(unsaid, t);
-            return false;
-        }
+        // The shape and the bubble lie over it: on those the cursor isn't on the panel.
+        if (_panelGrab != null || _scene.Cursor is { } c && PanelHit(c) && !_scene.HitTest(c) && !BubbleHit(c)) _panelHoldUntil = t + HoverGrace;
 
         // The toy breaks it only by coming back into it, well over its edge: it may come up right behind or beside the toy.
         float off = ToyScene.Distance(_panelRect, _scene.P);
@@ -188,7 +249,7 @@ internal sealed partial class ToyWindow
             _gfx.DrawPanel(lines, block, alpha);
         }
         catch (SharpGenException) { }
-        _layerMoving |= slid < 1;
+        _layerMoving |= slid < 1 || _panelGrab != null && _panelDragged;
         return t < _panelPrinted || slid < 1 || _panelRemark != null || _panelLeaveAt < double.PositiveInfinity;
     }
 
@@ -375,7 +436,7 @@ internal sealed partial class ToyWindow
             return (size, _panelRuns.Count, PanelPadY + main);
         }
 
-        /// <summary>The panel's top-left, window client pixels: set once, it stays there.</summary>
+        /// <summary>The panel's top-left, window client pixels: set as it comes up, and while dragged.</summary>
         public void PlacePanel(Vector2 offset)
         {
             _panelVisual!.SetOffsetX(offset.X);

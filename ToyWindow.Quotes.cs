@@ -219,6 +219,7 @@ internal sealed partial class ToyWindow
     {
         _panelRemark = null;
         if (_bubble == null) return;
+        _panelHoldUntil = 0;                            // its panel goes with it, even if the cursor was just on that
         _bubbleEnd = Math.Min(_bubbleEnd, t);
         _bubbleClosing = true;
     }

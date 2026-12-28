@@ -1166,8 +1166,8 @@ public sealed partial class ToyScene
 
     /// <summary>
     /// A break or a knock may be coming: keep the speakers awake, so it isn't heard late (see
-    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing a husk or the panel (they break at a touch, with no other
-    /// warning), or a drag. The shape itself needs a press to make a sound, so the press wakes them (the window's
+    /// <see cref="GlassSfx.KeepWarm"/>): the cursor nearing a husk (it breaks at a touch, with no other
+    /// warning) or the panel (at a quick click), or a drag. The shape itself needs a press to make a sound, so the press wakes them (the window's
     /// OnDown and OnSlingDown), not a cursor passing by; only a quick double-click's break may be heard a little late.
     /// Only the user's doing: the shape wandering into a husk on its own may be heard late, but costs nothing while idle.
     /// A cursor left resting nearby stops counting after <see cref="WarmStill"/> s.
