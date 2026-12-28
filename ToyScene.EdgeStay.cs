@@ -45,6 +45,7 @@ public sealed partial class ToyScene
         _edgeLayout = layout.ToList();
         _edgeCheckAt = _time + EdgeCheckInterval;
         _settledAt = new Vector2(float.NaN);
+        if (_fitSize) _sizeTarget = FitSizes.Last();    // no room anywhere: in the way as little as can be
         GoToEdge(clutter);
     }
 
@@ -86,7 +87,7 @@ public sealed partial class ToyScene
             Settle(layout.ToList());
             return true;
         }
-        if (!SetRoamTarget(spot)) return true;
+        if (!RoamToPlain(spot, busyness)) return true;
         System.Diagnostics.Debug.WriteLine("roam: a plain spot lasted, leaving the edge");
         EndEdgeStay(MaxShortStays - 1);                 // on trial: if it doesn't last after all, straight back
         _settleRectsOnArrival = layout.ToList();
@@ -98,7 +99,7 @@ public sealed partial class ToyScene
     {
         int home = Field!.AreaFor(P);
         foreach (var c in Enumerable.Range(0, Field.Areas.Count)
-                     .SelectMany(k => RoamGrid(Field.Areas[k]).Select(c => (c, away: k == home ? 0 : 1)))
+                     .SelectMany(k => RoamGrid(Field.Areas[k], _sizeTarget).Select(c => (c, away: k == home ? 0 : 1)))
                      .OrderBy(k => k.away).ThenBy(k => Vector2.DistanceSquared(k.c, P)).Select(k => k.c))
             if (busyness(c, pad) <= QuietLevel) return c;
         return null;
@@ -109,10 +110,10 @@ public sealed partial class ToyScene
     {
         if (_edgeSpot is not { } spot)
         {
-            float m = BodyRadius + 6, pad = BodyRadius + 4;
+            float m = Radius * _sizeTarget + 6, pad = Radius * _sizeTarget + 4;
             var a = Field!.Areas[Field.AreaFor(P)];
             float l = (float)a.Left + m, r = (float)a.Right - m, t = (float)a.Top + m, b = (float)a.Bottom - m;
-            var rated = RoamGrid(a).Where(c => c.X <= l || c.X >= r || c.Y <= t || c.Y >= b)
+            var rated = RoamGrid(a, _sizeTarget).Where(c => c.X <= l || c.X >= r || c.Y <= t || c.Y >= b)
                 .Select(c => (c, much: clutter(c, pad))).ToList();
             if (rated.Any(k => float.IsNaN(k.much))) return;    // no earlier capture yet: next check
             if (rated.Count == 0) { _edgePlaced = true; return; }
@@ -125,10 +126,10 @@ public sealed partial class ToyScene
         PickTravel();
     }
 
-    /// <summary>Candidate centres over a monitor, kept clear of its edges by the toy's size.</summary>
-    private IEnumerable<Vector2> RoamGrid(Rect a)
+    /// <summary>Candidate centres over a monitor, kept clear of its edges by a toy of size <paramref name="size"/>.</summary>
+    private IEnumerable<Vector2> RoamGrid(Rect a, float size)
     {
-        float m = BodyRadius + 6;
+        float m = Radius * size + 6;
         float l = (float)a.Left + m, r = (float)a.Right - m, t = (float)a.Top + m, b = (float)a.Bottom - m;
         if (l >= r || t >= b) yield break;
         for (float y = t; ; y = MathF.Min(y + RoamStep, b))

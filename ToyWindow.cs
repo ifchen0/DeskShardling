@@ -48,6 +48,11 @@ internal static class Program
             SceneTests.RunHuskVisit();
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--fit-test")
+        {
+            SceneTests.RunFit();
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "--edge-stay-test")
         {
             SceneTests.RunEdgeStay(args.Skip(1).Select(int.Parse).ToArray());
@@ -429,7 +434,7 @@ internal sealed partial class ToyWindow : IDisposable
             if (t >= _sizeSaveAt)
             {
                 _sizeSaveAt = double.PositiveInfinity;
-                _settings.Size = _scene.SizeTarget;
+                _settings.Size = _scene.UserSize;
                 SaveSettings();
             }
         }

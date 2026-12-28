@@ -12,7 +12,7 @@ namespace DeskShardling;
 internal sealed partial class ToyWindow
 {
     private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33,
-                      MenuWaterRandom = 34, MenuStayOnScreen = 35, MenuSounds = 36;
+                      MenuWaterRandom = 34, MenuStayOnScreen = 35, MenuSounds = 36, MenuFitSize = 37;
 
     // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
     private static readonly IntPtr CustomSwatches = NewSwatches();
@@ -36,6 +36,7 @@ internal sealed partial class ToyWindow
         AppendMenu(menu, MF_STRING | (_settings.OpaqueWater ? MF_CHECKED : 0), MenuWaterOpaque, "Opaque water");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING | (_settings.StayOnScreen ? MF_CHECKED : 0), MenuStayOnScreen, "Stay on its screen (drag it to move)");
+        AppendMenu(menu, MF_STRING | (_settings.FitSize ? MF_CHECKED : 0), MenuFitSize, "Fit its size to the free space");
         AppendMenu(menu, MF_STRING | (_settings.Sounds ? MF_CHECKED : 0), MenuSounds, "Sounds");
     }
 
@@ -59,6 +60,12 @@ internal sealed partial class ToyWindow
                 _settings.StayOnScreen = !_settings.StayOnScreen;
                 SaveSettings();
                 _scene.StayOnScreen = _settings.StayOnScreen;
+                return true;
+            case MenuFitSize:
+                _settings.FitSize = !_settings.FitSize;
+                SaveSettings();
+                _scene.FitSize = _settings.FitSize;
+                _wasActive = true;                      // back to the user's size at once when turned off
                 return true;
             case MenuSounds:
                 _settings.Sounds = !_settings.Sounds;

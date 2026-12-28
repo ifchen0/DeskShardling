@@ -60,6 +60,9 @@ public sealed class Settings
     /// <summary>Size of the cube, 0.5 to 2 (mouse wheel over it).</summary>
     public double Size { get; set; } = 1;
 
+    /// <summary>Let the cube size itself to the free space where it settles, around <see cref="Size"/>; off until turned on.</summary>
+    public bool FitSize { get; set; }
+
     /// <summary>
     /// Colour of the liquid: "Default" (blue), "Accent" (follows the Windows accent colour),
     /// "Random" (the recolour trick keeps its last colour) or "#RRGGBB".

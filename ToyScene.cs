@@ -631,10 +631,11 @@ public sealed partial class ToyScene
     public float Size => _size;
     public float SizeTarget => _sizeTarget;
 
-    /// <summary>Set the size factor, clamped to 0.5x..2x; <paramref name="instant"/> skips the easing.</summary>
+    /// <summary>Set the user's size factor, clamped to 0.5x..2x; <paramref name="instant"/> skips the easing.</summary>
     public void SetSize(float size, bool instant = false)
     {
-        _sizeTarget = Math.Clamp(size, MinSize, MaxSize);
+        _userSize = _sizeTarget = Math.Clamp(size, MinSize, MaxSize);
+        _sizeOnArrival = null;
         if (instant) _size = _sizeTarget;
     }
 
@@ -2129,15 +2130,21 @@ public sealed partial class ToyScene
             return;
 
         if (Field == null) return;
-        float m = BodyRadius + 6, pad = BodyRadius + 4;
-        float Busy(Vector2 c) => busyness(c, pad);
+        float m = BodyRadius + 6, search = SearchSize;
+        float Busy(Vector2 c) => busyness(c, Radius * search + 4);
 
         // NaN: the probe has no earlier capture to compare against yet; decide on the next check.
-        float hereBusy = Busy(P);
+        float hereBusy = busyness(P, Radius * _sizeTarget + 4);
         if (float.IsNaN(hereBusy)) return;
         _leftVisit = false;
         int home = Field.AreaFor(P);
         bool herePlain = hereBusy <= QuietLevel;
+
+        if (!herePlain && ShrinkToFit(busyness))
+        {
+            Settle(layout.ToList());
+            return;
+        }
 
         JudgeStay(herePlain, layout);
         if (!herePlain && _shortStays >= MaxShortStays)
@@ -2183,9 +2190,9 @@ public sealed partial class ToyScene
             // as when escaping a busy spot). Mostly the cursor's monitor, so it turns up where the user is.
             bool toCursor = cursorArea >= 0 && _rng.NextDouble() < CrossToCursorShare;
             foreach (var c in Enumerable.Range(0, Field.Areas.Count).Where(k => toCursor ? k == cursorArea : k != home)
-                         .SelectMany(k => RoamGrid(Field.Areas[k])).OrderBy(_ => _rng.Next()).Take(40))
+                         .SelectMany(k => RoamGrid(Field.Areas[k], search)).OrderBy(_ => _rng.Next()).Take(40))
             {
-                if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+                if (Busy(c) > QuietLevel || !RoamToPlain(c, busyness)) continue;
                 System.Diagnostics.Debug.WriteLine("roam: wandering to another monitor");
                 _wanderAt = double.PositiveInfinity;
                 _settleRectsOnArrival = layout.ToList();
@@ -2197,11 +2204,11 @@ public sealed partial class ToyScene
         if (herePlain)
         {
             // Rested long enough: drift to another plain spot on this monitor, at random within a modest distance.
-            foreach (var c in RoamGrid(Field.Areas[home])
+            foreach (var c in RoamGrid(Field.Areas[home], search)
                          .Where(c => Vector2.Distance(c, P) is >= WanderNear and <= WanderFar)
                          .OrderBy(_ => _rng.Next()))
             {
-                if (Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
+                if (Busy(c) > QuietLevel || !RoamToPlain(c, busyness)) continue;
                 System.Diagnostics.Debug.WriteLine("roam: wandering");
                 _wanderAt = double.PositiveInfinity;    // rescheduled when it settles there
                 _settleRectsOnArrival = layout.ToList();
@@ -2214,17 +2221,21 @@ public sealed partial class ToyScene
         }
 
         // On a busy spot: the nearest plain one, this monitor first.
-        var candidates = Enumerable.Range(0, Field.Areas.Count)
-            .SelectMany(k => RoamGrid(Field.Areas[k]).Select(c => (c, away: k == home ? 0 : 1, d: Vector2.DistanceSquared(c, P))))
-            .OrderBy(k => k.away).ThenBy(k => k.d);
-        foreach (var (c, _, d) in candidates)
+        foreach (float size in SearchSizes)
         {
-            if (d < 1 || Busy(c) > QuietLevel || !SetRoamTarget(c)) continue;
-            // Settle on arrival: re-judging there would chase content that keeps changing.
-            _settleRectsOnArrival = layout.ToList();
-            _wanderAt = double.PositiveInfinity;        // a new stay starts there
-            PickTravel();
-            return;
+            search = size;
+            var candidates = Enumerable.Range(0, Field.Areas.Count)
+                .SelectMany(k => RoamGrid(Field.Areas[k], size).Select(c => (c, away: k == home ? 0 : 1, d: Vector2.DistanceSquared(c, P))))
+                .OrderBy(k => k.away).ThenBy(k => k.d);
+            foreach (var (c, _, d) in candidates)
+            {
+                if (d < 1 || Busy(c) > QuietLevel || !RoamToPlain(c, busyness)) continue;
+                // Settle on arrival: re-judging there would chase content that keeps changing.
+                _settleRectsOnArrival = layout.ToList();
+                _wanderAt = double.PositiveInfinity;    // a new stay starts there
+                PickTravel();
+                return;
+            }
         }
 
         BeginEdgeStay(layout, clutter);                 // nothing plain anywhere
@@ -2265,6 +2276,7 @@ public sealed partial class ToyScene
         _roamTarget = target;
         _roamSpeed = speed;
         _settleRectsOnArrival = null;
+        _sizeOnArrival = null;
         _edgeBound = _edgePlaced = false;               // whatever this trip is for, it leaves the edge spot
         PlanTrail();
         System.Diagnostics.Debug.WriteLine($"roam: ({P.X:F0},{P.Y:F0}) -> ({target.X:F0},{target.Y:F0}) via {path.Count - 1} crossing(s)");
@@ -2277,6 +2289,7 @@ public sealed partial class ToyScene
         _roamTarget = null;
         _roamPath.Clear();
         _settleRectsOnArrival = null;
+        _sizeOnArrival = null;
         _edgeBound = false;
         _summoned = false;
     }
@@ -2306,6 +2319,7 @@ public sealed partial class ToyScene
                 Settle(_settleRectsOnArrival);
                 _settleRectsOnArrival = null;
             }
+            if (_sizeOnArrival is { } grown) { _sizeTarget = grown; _sizeOnArrival = null; }
             OnRoamArrived();
             return;
         }
@@ -2366,6 +2380,7 @@ public sealed partial class ToyScene
             _roamPath.Clear();
             _roamPath.Enqueue(end);
             P = end;
+            if (_sizeOnArrival is { } grown) { _size = _sizeTarget = grown; _sizeOnArrival = null; }   // pops up at it
             _shrink = VanishMin;
             _idleRot = Quaternion.Identity;
             if (_dodging && Cursor is { } c) FaceAt(c);   // pops up already turned to keep an eye on the cursor
@@ -3060,7 +3075,7 @@ public sealed partial class ToyScene
         W = Vector3.Zero;
         var away = P - cursor;
         away = away.LengthSquared() > 1 ? Vector2.Normalize(away) : new Vector2(0, -1);
-        float m = BodyRadius + 6, pad = BodyRadius + 4;
+        float m = Radius * SearchSize + 6, pad = Radius * SearchSize + 4;
         var a = Field.Areas[Field.AreaFor(P)];
 
         var options = new List<(Vector2 c, bool ahead)>();
@@ -3074,7 +3089,7 @@ public sealed partial class ToyScene
         foreach (var (c, _) in options.OrderBy(o => o.ahead ? 0 : 1).ThenBy(_ => _rng.Next()))
         {
             float busy = busyness(c, pad);
-            if (float.IsNaN(busy) || busy > QuietLevel || !SetRoamTarget(c, Speed)) continue;
+            if (float.IsNaN(busy) || busy > QuietLevel || !RoamToPlain(c, busyness, Speed)) continue;
             _settleRectsOnArrival = layout.ToList();
             _wanderAt = double.PositiveInfinity;        // a new stay starts there
             StartDiceRoll();

@@ -624,6 +624,82 @@ internal static class SceneTests
             }
     }
 
+    /// <summary>
+    /// Sizing itself to the free space: open desk, a small gap only, something turning up beside it, nothing free,
+    /// the wheel and the switch off again; then what the searches cost on the real screen. <c>--fit-test</c>.
+    /// </summary>
+    public static void RunFit()
+    {
+        var area = new Rect(0, 0, 1920, 1140);
+        int bad = 0;
+        foreach (int seed in new[] { 3, 11, 29, 41, 53, 67, 71, 83 })
+        {
+            var s = NewScene(stir: false);
+            s.Field = new Playfield(new[] { area });
+            s.P = new Vector2(900, 600); s.OpaqueWater = false; s.HideEyes = false; s.NoAutoActs = true;
+            s.Reseed(seed);
+            var layout = new List<Rect> { area };
+            // Free: a square of this half width round a centre; null: all of it.
+            (Vector2 c, float half)? free = null;
+            float Busy(Vector2 c, float half) =>
+                free is not { } f || Math.Abs(c.X - f.c.X) + half <= f.half && Math.Abs(c.Y - f.c.Y) + half <= f.half ? 0 : 0.6f;
+            void Run(double seconds)
+            {
+                double check = 0;
+                for (double t = 0; t < seconds; t += Dt)
+                {
+                    if (s.ReadyToRoam && t >= check) { check = t + 2; s.PlanRoam(layout, Busy); }
+                    s.Step(Dt);
+                }
+            }
+            void Expect(string what, float size, bool edge = false)
+            {
+                bool ok = MathF.Abs(s.Size - size) < 0.01f && s.TestEdgeStay == edge &&
+                          Vector2.Distance(s.Field!.Confine(s.P, s.BodyRadius).p, s.P) < 0.5f;
+                if (!ok) bad++;
+                Console.WriteLine(FormattableString.Invariant(
+                    $"seed {seed}, {what}: size {s.Size:0.00} (want {size:0.00}), at ({s.P.X:0},{s.P.Y:0}), edge={s.TestEdgeStay} {(ok ? "ok" : "BAD")}"));
+            }
+            float R = s.BodyRadius;                     // at size 1
+            Run(20); Expect("off", 1);
+            s.FitSize = true;
+            Run(60); Expect("open desk", 1.3f);
+            free = (s.P, R + 5);
+            layout = new List<Rect> { area, area };
+            Run(10); Expect("crowded where it is", 1);
+            float g = R * 0.7f + 6;                     // on a spot of the smallest size's grid, too tight for size 1
+            free = (new Vector2(g + 40 * 34, g + 40 * 7), R * 0.85f + 4.5f);
+            layout = new List<Rect> { area };
+            Run(60); Expect("one small gap", 0.85f);
+            free = (new Vector2(-900, 0), 0);
+            layout = new List<Rect> { area, area };
+            Run(60); Expect("nothing free", 0.7f, edge: true);
+            s.SetSize(1.8f);
+            Run(3); Expect("wheel", 1.8f, edge: true);
+            s.FitSize = false;
+            free = null;
+            layout = new List<Rect> { area };
+            Run(30); Expect("off again", 1.8f);
+        }
+        Console.WriteLine(bad == 0 ? "all ok" : $"{bad} BAD");
+
+        var px = new Int32Rect(0, 0, 1920, 1080);
+        var one = ScreenCapture.Grab(px);
+        Thread.Sleep(200);
+        var two = ScreenCapture.Grab(px);
+        if (one == null || two == null) { Console.WriteLine("no capture"); return; }
+        foreach (float size in new[] { 1f, 0.7f })
+        {
+            double half = NewScene(stir: false).BodyRadius * size + 4;
+            int n = 0, plain = 0;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (double y = half; y <= px.Height - half; y += 40)
+                for (double x = half; x <= px.Width - half; x += 40, n++)
+                    if (Math.Max(Math.Max(two.Busyness(x, y, half, 0), one.Busyness(x, y, half, 0)), two.Changed(one, x, y, half, 0)) <= 0.02f) plain++;
+            Console.WriteLine(FormattableString.Invariant($"whole-screen search at {size}: {n} spots, {plain} plain, {sw.Elapsed.TotalMilliseconds:0.0} ms"));
+        }
+    }
+
     public static void RunToss(string dir)
     {
         Directory.CreateDirectory(dir);
