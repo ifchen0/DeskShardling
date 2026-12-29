@@ -358,12 +358,21 @@ public sealed partial class ToyScene
     private double _vanishT;
     private Travel _travel;
 
-    // Tumbling: edge over edge, face after face. Each roll goes whichever of the four ways its sides
-    // face brings it nearest the next waypoint, so the route is a staircase on the cube's own grid;
-    // the last bit (under half a roll) glides.
-    private const double TumbleFirst = 0.55, TumbleStep = 0.42;     // seconds: the first roll (from rest), the rest
+    // Tumbling: edge over edge, face after face. First it turns a side square to the next waypoint, so it
+    // rolls straight there (left as it stood it would zigzag between two sides, quickest straight up or
+    // down); the last bit (under half a roll) glides. A long run gathers pace: each roll is shorter than the
+    // one before down to TumbleFastest, and the last few slow down again the same way.
+    private const double TumbleFirst = 0.55, TumbleStep = 0.42;     // seconds: the first roll (from rest), the next at its slowest
+    private const double TumbleFastest = 0.22;          // seconds per roll at full pace
+    private const float TumbleGain = 0.87f;             // each roll's time against the one before, gathering pace
+    private const int TumbleRamp = 5;                   // rolls to get from TumbleStep to TumbleFastest
+    private const float AimTime = 0.18f, AimTimePerRad = 0.35f;     // seconds turning a side to the way it goes (45 degrees at most)
     private const float TumbleThud = 1.2f;              // squash kick at each landing
     private bool _tumbleFirst;                          // the next roll starts from rest
+    private Vector2? _aimedAt;                          // the waypoint a side was last turned to
+    private float _aimAngle, _aimT, _aimDur;            // that turn: rad about the vertical, seconds into it, its length
+    private int _tumbles;                               // rolls done in a row toward this waypoint
+    private float _tumblePace;                          // the current roll's pace: 0 at TumbleStep .. 1 at TumbleFastest
 
     // Hopping: straight at the next waypoint in hops of about two cubes. Each hop crouches and springs,
     // leans into the hop on the way up and stretches with its speed; the landing's squash flows into
@@ -2429,8 +2438,14 @@ public sealed partial class ToyScene
             if (pick < weight) { _travel = way; break; }
             pick -= weight;
         }
+#if DEBUG
+        // Debug aid: DS_TRAVEL=<way> makes every trip that can go that way do so.
+        if (Enum.TryParse(Environment.GetEnvironmentVariable("DS_TRAVEL"), out Travel forced) && ways.Any(w => w.way == forced)) _travel = forced;
+#endif
         System.Diagnostics.Debug.WriteLine($"roam: {length / (Edge * _size):F0} edges -> {_travel}");
         _tumbleFirst = true;
+        _tumbles = 0;
+        _aimedAt = null;
         _tumbleT = _hopT = -1;
         _hopFirst = true;
         _vanishT = 0;
@@ -2444,7 +2459,8 @@ public sealed partial class ToyScene
     {
         if (_tumbleT < 0)
         {
-            if (!NextTumble(to)) return false;
+            if (AimTumble(dt, to)) return true;
+            if (!NextTumble(to)) { _tumbles = 0; return false; }
             _tumbleT = 0;
         }
         _tumbleT += dt;
@@ -2454,8 +2470,9 @@ public sealed partial class ToyScene
         else
         {
             // Carried over from the last roll: quick off the face, slowest balanced on the edge, quick down.
-            float x = 2 * u - 1;
-            a = MathF.PI / 4 * (1 + 0.4f * x + 0.6f * x * x * x);
+            // At pace its momentum carries it over the edge with less of a pause.
+            float x = 2 * u - 1, pause = 0.6f - 0.35f * _tumblePace;
+            a = MathF.PI / 4 * (1 + (1 - pause) * x + pause * x * x * x);
         }
         RollPose(a);
         if (u >= 1)
@@ -2463,37 +2480,86 @@ public sealed partial class ToyScene
             CommitRoll();
             _tumbleT = -1;
             _tumbleFirst = false;
-            _squashVel += TumbleThud;
+            _tumbles++;
+            _squashVel += TumbleThud * (1 - 0.5f * _tumblePace);    // landings closer together: softer, or they pile up
         }
         return true;
     }
 
     /// <summary>
-    /// Pick the next roll: of the four ways the side faces point (along the desk), the one landing
-    /// nearest <paramref name="to"/>, if it lands closer than now and clear of the screen edges.
+    /// Before the first roll toward <paramref name="to"/>: turn about the vertical until the nearest side
+    /// faces it along the desk. True while turning.
     /// </summary>
+    private bool AimTumble(float dt, Vector2 to)
+    {
+        var up = -Down;
+        if (_aimedAt != to)
+        {
+            // The way there on the desk, whose depth shows foreshortened on screen.
+            var d = to - P;
+            var depth = Vector3.Cross(up, Vector3.UnitX);
+            var way = Vector3.Normalize(Vector3.UnitX * d.X + depth * (d.Y / depth.Y));
+            float step = new Vector2(way.X, way.Y).Length() * Edge * _size;
+            if (d.Length() <= step / 2) return false;       // no roll gets it closer: not worth turning for
+            _aimedAt = to;
+            _aimAngle = MathF.PI;
+            foreach (var axis in Axes)
+            {
+                var n = Vector3.Transform(axis, Q);
+                if (MathF.Abs(Vector3.Dot(n, up)) > 0.5f) continue;    // top or bottom
+                float a = MathF.Atan2(Vector3.Dot(Vector3.Cross(n, way), up), Vector3.Dot(n, way));
+                if (MathF.Abs(a) < MathF.Abs(_aimAngle)) _aimAngle = a;
+            }
+            _aimT = 0;
+            _aimDur = MathF.Abs(_aimAngle) < 0.01f ? 0 : AimTime + AimTimePerRad * MathF.Abs(_aimAngle);
+        }
+        if (_aimT >= _aimDur) return false;
+        float before = Smooth(0, 1, _aimT / _aimDur);
+        _aimT = MathF.Min(_aimDur, _aimT + dt);
+        float turn = _aimAngle * (Smooth(0, 1, _aimT / _aimDur) - before);
+        Q = Quaternion.Normalize(Quaternion.Concatenate(Q, Quaternion.CreateFromAxisAngle(up, turn)));
+        return true;
+    }
+
+    /// <summary>Set up the next roll toward <paramref name="to"/>; false if none gets it any closer.</summary>
     private bool NextTumble(Vector2 to)
     {
-        if (Field == null) return false;
+        if (TumbleFrom(P, to) is not { } next) return false;
+        _rollAlong = next.along;
+        _rollAxis = Vector3.Cross(-Down, next.along);   // turning about this tips the top toward _rollAlong
+        // Rolls still to come after this one, as far as they matter. A roll leaves the cube square on the
+        // same grid, so the later ones can be picked with the pose it has now.
+        int left = 0;
+        for (var at = next.land; left < Math.Min(_tumbles, TumbleRamp) && TumbleFrom(at, to) is { } later; at = later.land) left++;
+        double dur = Math.Max(TumbleFastest, TumbleStep * Math.Pow(TumbleGain, Math.Min(_tumbles, left)));
+        _tumblePace = _tumbleFirst ? 0 : (float)((TumbleStep - dur) / (TumbleStep - TumbleFastest));
+        _tumbleDur = _tumbleFirst ? TumbleFirst : dur;
+        return true;
+    }
+
+    /// <summary>
+    /// The roll to make from <paramref name="from"/>: of the four ways the side faces point (along the
+    /// desk), the one landing nearest <paramref name="to"/>, if it lands closer than now and clear of the
+    /// screen edges.
+    /// </summary>
+    private (Vector3 along, Vector2 land)? TumbleFrom(Vector2 from, Vector2 to)
+    {
+        if (Field == null) return null;
         var up = -Down;
-        float step = Edge * _size, best = Vector2.Distance(P, to);
-        Vector3? pick = null;
+        float step = Edge * _size, best = Vector2.Distance(from, to);
+        (Vector3, Vector2)? pick = null;
         foreach (var axis in Axes)
         {
             var n = Vector3.Transform(axis, Q);
             if (MathF.Abs(Vector3.Dot(n, up)) > 0.5f) continue;    // top or bottom
             n = Vector3.Normalize(n - up * Vector3.Dot(n, up));
-            var land = P + new Vector2(n.X, n.Y) * step;
+            var land = from + new Vector2(n.X, n.Y) * step;
             float d = Vector2.Distance(land, to);
             if (d >= best || Vector2.DistanceSquared(Field.Confine(land, BodyRadius).p, land) > 0.25f) continue;
             best = d;
-            pick = n;
+            pick = (n, land);
         }
-        if (pick is not { } along) return false;
-        _rollAlong = along;
-        _rollAxis = Vector3.Cross(up, along);           // turning about this tips the top toward _rollAlong
-        _tumbleDur = _tumbleFirst ? TumbleFirst : TumbleStep;
-        return true;
+        return pick;
     }
 
     /// <summary>How far it can rise at <paramref name="at"/> before its top meets the top of the screen.</summary>
