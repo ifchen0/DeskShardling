@@ -101,7 +101,7 @@ internal sealed partial class ToyWindow
             }
         }
 #if DEBUG
-        if (PanelDemo(t)) return;
+        if (PanelDemo(t) || FaceDemo(t)) return;
 #endif
         _quotes.RescanIfStale();
         PicksTick(t);
@@ -214,6 +214,7 @@ internal sealed partial class ToyWindow
         // Then long enough to read: longer lines stay longer.
         _bubbleEnd = _revealEnd + Math.Clamp(3 + 0.1 * _bubbleLen, 4, 12);
         _bubblePlaced = (new(float.NaN), -1, -1);
+        if (!recalled) _scene.SpeakWith(q.Face, (float)(_bubbleEnd - t));
         return true;
     }
 
@@ -225,6 +226,7 @@ internal sealed partial class ToyWindow
         _panelHoldUntil = 0;                            // its panel goes with it, even if the cursor was just on that
         _bubbleEnd = Math.Min(_bubbleEnd, t);
         _bubbleClosing = true;
+        _scene.EndLook();
     }
 
     private bool BubbleHit(Vector2 p) => _bubble != null && Within(_bubbleRect, p);

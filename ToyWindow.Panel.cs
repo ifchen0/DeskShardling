@@ -179,7 +179,7 @@ internal sealed partial class ToyWindow
     {
         if (t - _complainedAt < ComplainGap || _bubble != null || _scene.State != ToyState.Intact) return;
         if (_lines.Cutoff() is not { } line) return;
-        if (ShowBubble(new Quote(line, unsaid.Source, Unsaid: unsaid), t)) _complainedAt = t;
+        if (ShowBubble(new Quote(line, unsaid.Source, Unsaid: unsaid, Face: "Cross"), t)) _complainedAt = t;
     }
 
     /// <summary>The monitors changed and the scene moved by <paramref name="shift"/>: the panel stays where it is on the real screen, or goes with its monitor.</summary>
@@ -318,6 +318,30 @@ internal sealed partial class ToyWindow
                             Title: title, Excerpt: string.Join("\n", lines)), t);
         Log.Write($"panel demo {i}: {_panelRect.X:0},{_panelRect.Y:0} {_panelRect.Width:0}x{_panelRect.Height:0}, shape {_scene.P.X:0},{_scene.P.Y:0}, scale {_scale}");
         _demoAt = t + 14;
+        return true;
+    }
+
+    private static readonly (string Look, string Line)[] FaceLines =
+    {
+        ("Flat", "所以又是線沒插好？"),
+        ("Cross", "我還在看欸。"),
+        ("Sorry", "查了三天，辛苦了。"),
+        ("Pleased", "終於修好了。"),
+        ("Doubt", "真的是這個原因嗎？"),
+        ("Peer", "這個數字怪怪的。"),
+        ("Wink", "這次一定會過。"),
+    };
+
+    /// <summary>Debug aid: with DS_FACES set, a line with each look comes in turn, over and over, and nothing else is said.</summary>
+    private bool FaceDemo(double t)
+    {
+        if (Environment.GetEnvironmentVariable("DS_FACES") is not { Length: > 0 }) return false;
+        if (Showing || t < _demoAt || !_scene.AtRest) return true;
+        int i = _demoCount++ % FaceLines.Length;
+        var (look, line) = FaceLines[i];
+        if (!ShowBubble(new Quote(line, $"{i + 1}/{FaceLines.Length} {look}", Face: look), t)) return true;
+        Log.Write($"face demo {i + 1}: {look}");
+        _demoAt = t + 1;
         return true;
     }
 #endif

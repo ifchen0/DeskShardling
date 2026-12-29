@@ -8,7 +8,7 @@ namespace DeskShardling;
 /// The cube turns that face toward what it looks at, about the vertical only (see <see cref="UpdateFace"/>).
 /// Expressions follow what the toy is doing: blink now and then, look toward the cursor or a new
 /// window, look down while you type, close when asleep, squint "&gt; &lt;" when hit, open wide when it
-/// speaks or is called; on idle peeks now and then a passing look (doubtful, a wink, peering, pleased).
+/// speaks or is called, or take the look that fits what it says; on idle peeks now and then a passing look (doubtful, a wink, peering, pleased).
 /// </summary>
 public sealed partial class ToyScene
 {
@@ -58,9 +58,10 @@ public sealed partial class ToyScene
     private bool _meh;                                  // unimpressed "- -" after a swipe, until righted
 
     // A passing look, one at a time: doubtful (one eye narrowed), a wink (one eye shut), peering
-    // (both narrowed), pleased ("^ ^"). Eases in and out, and only the easing repaints; the held
+    // (both narrowed), pleased ("^ ^"); with something said also flat ("- -"), cross ("\ /")
+    // or sorry ("/ \"). Eases in and out, and only the easing repaints; the held
     // look costs nothing.
-    private enum Look { Doubt, Wink, Peer, Pleased }
+    private enum Look { Doubt, Wink, Peer, Pleased, Flat, Cross, Sorry }
     private const float SkewEase = 0.15f;               // seconds to ease into the look, and out of it again
     private float _skew, _skewDur;                      // seconds left of the look, and its length
     private Look _skewLook;
@@ -78,6 +79,19 @@ public sealed partial class ToyScene
         _skewLook = look;
         _skewSide = _rng.Next(2) == 0 ? -1 : 1;
     }
+
+    /// <summary>
+    /// The look it says something with, by name, held for <paramref name="seconds"/>, in place of any passing
+    /// one. None, or an unknown name: the plain eyes, opened wide for a moment (<see cref="Speak"/>).
+    /// </summary>
+    public void SpeakWith(string? face, float seconds)
+    {
+        _skew = 0;
+        if (Enum.TryParse(face, ignoreCase: true, out Look look) && Enum.IsDefined(look)) Express(look, seconds);
+    }
+
+    /// <summary>What it was saying was sent away: ease out of the look.</summary>
+    public void EndLook() => _skew = MathF.Min(_skew, SkewEase);
 
     /// <summary>
     /// The look on an idle peek at the cursor: mostly none, else one of the passing looks, so the
@@ -760,6 +774,18 @@ public sealed partial class ToyScene
                 var apex = new Vector2(0, -hgt + (hgt - 2.2f * k) * skew);
                 strokes.Add((V(-foot.X, bottom + foot.Y), V(apex.X, bottom + apex.Y)));
                 strokes.Add((V(apex.X, bottom + apex.Y), V(foot.X, bottom + foot.Y)));
+            }
+            else if (_skewLook == Look.Flat && skew > 0 && _drowsy == 0)
+            {
+                // - -: the stroke sinks to the middle and widens into a dash.
+                float half = hgt / 2 * (1 - skew), k = hgt * 0.32f * skew;
+                strokes.Add((V(-k, -half), V(k, half)));
+            }
+            else if (_skewLook is Look.Cross or Look.Sorry && skew > 0 && _drowsy == 0)
+            {
+                // \ / or / \: the strokes lean, their tops apart or together.
+                float k = hgt * 0.2f * skew * side * (_skewLook == Look.Cross ? 1 : -1), top = -hgt / 2 + hgt * 0.36f * skew;
+                strokes.Add((V(k, top), V(-k, hgt / 2)));
             }
             else
             {

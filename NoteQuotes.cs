@@ -14,18 +14,19 @@ namespace DeskShardling;
 /// that source, and it can be carried on in the chat too. A remark of Claude's has a Title: what the matter
 /// is, and an Excerpt of the source, both put up in a panel before it is said; its key is the source's path.
 /// A line with a Link opens that web page when its bubble is clicked. A complaint about a panel broken before
-/// its remark was said carries that remark as Unsaid: a click on it says it after all.
+/// its remark was said carries that remark as Unsaid: a click on it says it after all. Face names the look it
+/// is said with (<see cref="ToyScene.SpeakWith"/>); none, the plain one.
 /// </summary>
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
                            string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null, bool Cited = false,
                            string? Title = null, string? Excerpt = null, string? Tone = null, string? Link = null,
-                           Quote? Unsaid = null)
+                           Quote? Unsaid = null, string? Face = null)
 {
     /// <summary>The user's own words, quoted as they are: shown in a panel, not said in a bubble.</summary>
     public bool Shown => Note != null && Key == null;
 
     /// <summary>The same quote with a half-hearted <paramref name="nod"/> to say about it.</summary>
-    public Quote With(string nod) => this with { Text = nod, Title = Text, Key = Text };
+    public Quote With(string nod) => this with { Text = nod, Title = Text, Key = Text, Face = "Flat" };
 
     /// <summary>Such a nod: what it is about is the quote itself.</summary>
     public bool Nod => Title != null && Title == Key;

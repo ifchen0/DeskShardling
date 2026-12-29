@@ -198,7 +198,7 @@ internal sealed partial class ClaudePicks
             Log($"remarks  cost {cost ?? "?"} USD  {error ?? (reply!.Says.Count > 0 ? "ok" : "nothing chosen")}",
                 string.Join("\n", offer.Select((o, i) => $"{i + 1}. {o.source.Path}" +
                     (reply == null ? "" : reply.Unfit.Contains(i) ? "  (unfit)" : reply.Same.Contains(i) ? "  (same matter)" : ""))),
-                reply == null ? output : string.Join("\n", reply.Says.Select(s => $"{s.Text + 1}. [{s.Title}]\n    → ({s.Tone}) {s.Remark}")));
+                reply == null ? output : string.Join("\n", reply.Says.Select(s => $"{s.Text + 1}. [{s.Title}]\n    → ({s.Tone}, {s.Face ?? "plain"}) {s.Remark}")));
             if (reply == null) return (null, error);
 
             // A conversation always has a main matter: at times it is called unfit all the same, and isn't kept out for that.
@@ -216,7 +216,7 @@ internal sealed partial class ClaudePicks
                 string kind = Language.Traditional ? (source.Chat ? "對話" : "筆記") : source.Chat ? "Chat" : "Note";
                 return new Quote(s.Remark, kind, source.Edited, source.Path, source.Chat ? null : source.Path,
                                  Transcript: source.Chat ? source.Path : null, Title: s.Title,
-                                 Excerpt: RemarkSource.Excerpt(text, Random.Shared.NextDouble()), Tone: s.Tone);
+                                 Excerpt: RemarkSource.Excerpt(text, Random.Shared.NextDouble()), Tone: s.Tone, Face: s.Face);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -279,6 +279,9 @@ internal sealed partial class ClaudePicks
         sb.AppendLine("- Each takes a different tone (a dry jab, a doubt, sympathy, a bet on how it ends, a question, relief, an irony, " +
                       "...), named in a word or two, and no two are built alike." +
                       (tones.Count > 0 ? $" Lately used, so rather others: {string.Join(", ", tones)}." : ""));
+        sb.AppendLine("- The toy's face as it says it: \"plain\" is the usual one, for about half of them or more. Only when the remark clearly calls for it: " +
+                      "\"flat\" (a dry jab, resigned, ironic), \"doubt\" (doesn't quite believe it, suspects), \"wink\" (a bet, teasing), " +
+                      "\"pleased\" (relief, admiration), \"sorry\" (sympathy, worry). If in doubt, plain.");
         sb.AppendLine("- Mostly plain talk; at most one in a frame known at a glance (a news flash, a star rating, a bet).");
         sb.AppendLine($"- Title and remark in {Language.Name}, whatever the language of the text, as a native speaker would say it. " +
                       "No puns on technical terms, no emoji, no greetings; never mention being an AI. Others may see the screen: " +
@@ -291,7 +294,7 @@ internal sealed partial class ClaudePicks
             foreach (var s in latest) sb.AppendLine("- " + s.Text.Replace('\n', ' '));
         }
         sb.AppendLine();
-        sb.AppendLine("Reply with JSON only: {\"say\": [{\"text\": <number>, \"title\": \"<title>\", \"tone\": \"<tone>\", \"remark\": \"<remark>\"}, ...], " +
+        sb.AppendLine("Reply with JSON only: {\"say\": [{\"text\": <number>, \"title\": \"<title>\", \"tone\": \"<tone>\", \"face\": \"<face>\", \"remark\": \"<remark>\"}, ...], " +
                       "\"unfit\": [<number>, ...], \"same\": [<number>, ...]}");
         for (int i = 0; i < offer.Count; i++)
         {
@@ -305,8 +308,11 @@ internal sealed partial class ClaudePicks
         return sb.ToString();
     }
 
-    /// <summary>One remark in a reply; <paramref name="Text"/> is the index of the text it is on.</summary>
-    private sealed record Say(int Text, string Title, string? Tone, string Remark);
+    // The looks a remark may be said with (ToyScene's names); any other answer is the plain one.
+    private static readonly string[] Faces = { "Flat", "Doubt", "Wink", "Pleased", "Sorry" };
+
+    /// <summary>One remark in a reply; <paramref name="Text"/> is the index of the text it is on, <paramref name="Face"/> null when plain.</summary>
+    private sealed record Say(int Text, string Title, string? Tone, string? Face, string Remark);
 
     /// <summary>A reply: the remarks, and the indexes of the texts passed over for good or for a while.</summary>
     private sealed record Reply(List<Say> Says, List<int> Unfit, List<int> Same);
@@ -328,7 +334,7 @@ internal sealed partial class ClaudePicks
             if (!doc.RootElement.TryGetProperty("say", out var list) || list.ValueKind != JsonValueKind.Array)
                 return (null, cost, "no remarks in the reply");
             var says = list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object)
-                           .Select(e => new Say(e.TryGetProperty("text", out var n) ? Index(n) : -1, Line(e, "title", 150), Line(e, "tone", 30), Line(e, "remark", 200)))
+                           .Select(e => new Say(e.TryGetProperty("text", out var n) ? Index(n) : -1, Line(e, "title", 150), Line(e, "tone", 30), Faces.FirstOrDefault(f => f.Equals(Line(e, "face", 20), StringComparison.OrdinalIgnoreCase)), Line(e, "remark", 200)))
                            .Where(s => s.Text >= 0 && s.Title.Length > 0 && s.Remark.Length > 0)
                            .DistinctBy(s => s.Text).Take(Most).ToList();
             if (says.Count == 0 && list.GetArrayLength() > 0) return (null, cost, "no usable remark in the reply");
