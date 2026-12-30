@@ -30,6 +30,7 @@ A tiny desktop fidget toy: a translucent glass cube drawn purely from geometry
 - Squash and stretch: it flattens against walls it hits, when clicked and when brushed by a swipe, then wobbles back; hops crouch first and land with a squash; waking up, it stretches tall. Display only (collisions and clicks are unchanged), keeping its area.
 - Cracks: a hard hit against a screen edge cracks the glass where it struck, more and longer cracks the harder the hit, running round onto the next faces past an edge. They stay about 20 s, then fade as the glass heals; breaking clears them. Once it has settled it takes a look at the crack: it peers at one on a side in view, and turns after one on a side it can't see, which turns along with it, until it gives up with a doubtful look. Hits also knock chips of glass off the struck spot, by chance, on average more in proportion to the speed (about eight just short of shattering); they tumble, glint and fade within a second.
 - Glass husks: now and then (2% of idle tricks that change its pose, 10% of the times its pieces rearrange into another shape) it leaves that pose behind as an empty glass copy, without water, eyes or glow. The copy shows once the cube has moved clear of it and stays until the cursor passes over it or the cube bumps into it, then breaks into chips. Rarely a trip leaves a trail of five in a row instead, like a slow-motion exposure (10% of fast throws, 3% of longer trips). Carrying it about by hand leaves such a trail too, every 6000 pixels or so. Up to 10 stay; past that, each new one breaks the oldest as it appears, except that carrying leaves no more once there are 10. It also tidies up by itself: when it drifts to another spot it may go and bump one to bits instead, the likelier the less bored it is, and always the oldest once 8 or more are about. About 1 in 20 is tinted red: touched, that one bursts into fine crumbs that are gone at once, pushing the copies around it a little way off and making the cube flinch. All of them break when it exits.
+- Stained-glass husks: a quarter of the husks its idle tricks leave take the shape of something else, in stained glass: an umbrella or a frog when it rains, a moon or an owl late at night, a snowman when it is cold, bells and gifts at Christmas; if nothing fits the moment, the plain cube. With *Mimic pictures from the web* ticked, half of them are drawings found online instead. See [Pictures from the web](#pictures-from-the-web).
 
   <img src="assets/trail.gif" width="600" alt="A thrown cube leaves a row of empty glass copies of itself along its path">
 
@@ -94,9 +95,24 @@ once full, the old copy breaks apart and the new one assembles in its place. If 
 folder, it opens the download page instead. *Check for updates* asks right away. Turn checks off
 with `"CheckForUpdates": false` in the settings.
 
+## Pictures from the web
+
+With *Mimic pictures from the web* ticked (right-click → Settings, off until ticked) the toy looks up drawings on
+[Wikimedia Commons](https://commons.wikimedia.org/) by a random everyday word, straightens their lines, and keeps
+about ten as small files in `%LOCALAPPDATA%\DeskShardling\figures` until each is used once. It looks for more only when
+those run low, at most every 3 hours. Only the word is sent. The pictures are whatever comes up: some can't be made
+out, and nobody has looked them over. `FigureHusks` in the settings.
+
+The built-in shapes (`assets/figures.txt`, sources listed there) are made from open icon sets:
+[Material Design Icons](https://github.com/Templarian/MaterialDesign) and
+[MingCute](https://github.com/Richard9394/MingCute) (Apache 2.0),
+[Phosphor](https://github.com/phosphor-icons/core), [Fluent](https://github.com/microsoft/fluentui-system-icons)
+and Iconoven (MIT); their lines were straightened and cut into facets.
+
 ## Weather
 
-Some built-in lines are about rain, heat or cold. While the toy is saying built-in lines it looks up
+Some built-in lines are about rain, heat or cold. While the toy is saying built-in lines (or mimics pictures
+from the web, which go by the weather too) it looks up
 the weather at most once an hour: the place from your IP address once a run ([geojs.io](https://www.geojs.io/)),
 then the current weather there ([Open-Meteo](https://open-meteo.com/)); nothing else is sent. Rain lines come up
 only while it rains; hot (30 °C or more) and cold (15 °C or less) lines go by the season when offline.

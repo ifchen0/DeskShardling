@@ -30,6 +30,13 @@ internal sealed partial class ToyWindow
     {
         if (!_oldCleaned && t > 3) _oldCleaned = Updater.CleanUpOld(); // the previous exe may take a moment to exit
 
+        if (FiguresOn)
+        {
+            // Both hold back by themselves; the weather first, for what is looked for goes by it.
+            if (_settings.CheckWeather) Weather.Refresh();
+            if (t > 20) FigureStore.Refill();
+        }
+
         if (_settings.CheckForUpdates && t >= _nextUpdateCheck)
         {
             _nextUpdateCheck = t + CheckEvery;

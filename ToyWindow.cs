@@ -73,6 +73,26 @@ internal static class Program
             SceneTests.RunHusks(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--figure-test")
+        {
+            SceneTests.RunFigures(args[1]);
+            return 0;
+        }
+        if (args.Length >= 2 && args[0] == "--figure-set")
+        {
+            SceneTests.RunFigureSet(args[1]);
+            return 0;
+        }
+        if (args.Length >= 3 && args[0] == "--figure-gather")
+        {
+            SceneTests.RunFigureGather(args[1], args[2]);
+            return 0;
+        }
+        if (args.Length >= 2 && args[0] == "--figure-fetch")
+        {
+            SceneTests.RunFigureFetch(args[1], args.Length > 2 ? args[2..] : FigureStore.Shuffled().Take(8)).GetAwaiter().GetResult();
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--hot-test")
         {
             SceneTests.RunHot(args[1]);

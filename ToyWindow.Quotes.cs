@@ -61,6 +61,7 @@ internal sealed partial class ToyWindow
         _quotes.SetSource(_settings.UseNotes ? _settings.NotesFolder : null, _settings.Exclude);
         if ((float)_settings.Size != _scene.UserSize) _scene.SetSize((float)_settings.Size);   // eases to an edited value
         _scene.FitSize = _settings.FitSize;
+        ApplyFigures();
         ApplyWater();
         _scene.StayOnScreen = _settings.StayOnScreen;
         GlassSfx.Enabled = _settings.Sounds;

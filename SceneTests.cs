@@ -187,6 +187,168 @@ internal static class SceneTests
         }
     }
 
+    /// <summary>Husks that are drawings: the cube glides off one, then the cursor passes over it. A row each; even rows light, the last red.</summary>
+    public static void RunFigures(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var rows = new List<List<byte[]>>();
+        var made = new[] { Drawn(DrawTeapot), Drawn(DrawCup) };
+        for (int k = 0; k < 5; k++)
+        {
+            bool hot = k == 4;
+            var scene = NewScene(stir: false);
+            scene.OpaqueWater = false;
+            scene.HideEyes = false;
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            var home = scene.P;
+            using var cam = new Camera();
+            if (k % 2 == 1) cam.Backdrop = new Color4(214 / 255f, 222 / 255f, 230 / 255f, 1);
+            scene.TestFigureHusk(made[hot ? 0 : k / 2], hot);
+            var frames = new List<byte[]> { cam.Shoot(scene, home, 2) };
+            scene.TestGlide(home + new Vector2(200, 0));
+            double shown = -1, broke = -1;
+            for (double time = 0; time < 15 && frames.Count < Columns; time += Dt)
+            {
+                if (shown >= 0 && time > shown + 1.2) scene.Cursor = home + new Vector2(-120 + (float)(time - shown - 1.2) * 400, 0);
+                scene.Step(Dt);
+                if (shown < 0 && scene.Husks.Count > 0) shown = time;
+                if (shown >= 0 && broke < 0 && scene.Husks.Count == 0) broke = time;
+                double next = frames.Count switch { 1 => 0.2, 2 => 0.5, 3 => 1.1, _ => (frames.Count - 4) * 0.07 };
+                if (frames.Count < 4 ? shown >= 0 && time >= shown + next : broke >= 0 && time >= broke + next) frames.Add(cam.Shoot(scene, home, 2));
+            }
+            Console.WriteLine($"{(hot ? "red" : k / 2 == 0 ? "teapot" : "cup")}: shows at {shown:0.00} s, breaks at {broke:0.00} s, cube whole={scene.State == ToyState.Intact}");
+            while (frames.Count < Columns) frames.Add(cam.Shoot(scene, home, 2));
+            rows.Add(frames);
+        }
+        WriteSheet(Path.Combine(dir, "figures.png"), rows.ToArray());
+    }
+
+    /// <summary>A figure made from a plain drawing, through its text form and back.</summary>
+    private static Figure Drawn(Func<float, float, bool> ink)
+    {
+        const int S = 300;
+        var px = new float[S * S];
+        for (int i = 0; i < px.Length; i++) px[i] = ink(i % S, i / S) ? 1 : 0;
+        var f = FigureMaker.Make(new FigureMaker.Picture(S, S, px), out string why) ?? throw new InvalidOperationException($"the test drawing was refused: {why}");
+        return Figure.Parse(f.ToText());
+    }
+
+    // A solid one with a hole: a round pot, its spout and its handle.
+    private static bool DrawTeapot(float x, float y)
+    {
+        float body = MathF.Sqrt((x - 140) * (x - 140) + (y - 180) * (y - 180) * 1.6f), handle = MathF.Sqrt((x - 140) * (x - 140) + (y - 110) * (y - 110));
+        return body < 95 || handle is > 60 and < 78 && y < 125 || y is > 130 and < 180 && x > 200 && x < 340 - y * 0.6f;
+    }
+
+    // Lines: a cup with a band across it and an ear.
+    private static bool DrawCup(float x, float y)
+    {
+        bool side = MathF.Abs(x - 70 - (y - 60) * 0.15f) < 3 || MathF.Abs(x - 210 + (y - 60) * 0.15f) < 3;
+        bool wall = y is >= 60 and <= 240 && side, across = x > 67 + (y - 60) * 0.15f && x < 213 - (y - 60) * 0.15f && (MathF.Abs(y - 60) < 3 || MathF.Abs(y - 130) < 3 || MathF.Abs(y - 240) < 3);
+        float ear = MathF.Sqrt((x - 200) * (x - 200) + (y - 140) * (y - 140));
+        return wall || across || x > 198 && (MathF.Abs(ear - 60) < 3 || MathF.Abs(ear - 40) < 3);
+    }
+
+    /// <summary>All the built-in drawings on one sheet, and what fits at a few times of the year.</summary>
+    public static void RunFigureSet(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        using var cam = new Camera();
+        var cells = FigureStore.AllBuiltIn().Select((f, i) => ShootFigure(cam, f.Figure, i)).ToList();
+        while (cells.Count % Columns != 0) cells.Add(new byte[Cell * Cell * 4]);
+        WriteSheet(Path.Combine(dir, "set.png"), cells.Chunk(Columns).Select(r => r.ToList()).ToArray());
+        var have = FigureStore.AllBuiltIn().Select(f => f.Word).ToHashSet();
+        foreach (var t in new[] { "2026-12-25 15:00", "2027-01-01 10:00", "2027-02-06 15:00", "2027-04-10 08:00", "2027-07-15 15:00", "2027-10-05 23:00", "2027-10-30 15:00", "2027-05-10 15:00" })
+        {
+            var words = FigureStore.WordsAt(DateTime.Parse(t, System.Globalization.CultureInfo.InvariantCulture));
+            var missing = words.Where(w => !have.Contains(w)).ToArray();
+            Console.WriteLine($"{t}: {string.Join(' ', words)}{(missing.Length > 0 ? "  MISSING " + string.Join(' ', missing) : "")}");
+        }
+    }
+
+    /// <summary>
+    /// For choosing the built-in drawings: figures made of the pictures in <paramref name="from"/> (word-number.png), each
+    /// written as text to <paramref name="dir"/>, and numbered sheets of source and figure side by side.
+    /// </summary>
+    public static void RunFigureGather(string dir, string from)
+    {
+        Directory.CreateDirectory(dir);
+        var cells = new List<byte[]>();
+        using var cam = new Camera();
+        int sheet = 0;
+        void Write()
+        {
+            while (cells.Count % Columns != 0) cells.Add(new byte[Cell * Cell * 4]);
+            if (cells.Count > 0) WriteSheet(Path.Combine(dir, $"sheet{sheet++}.png"), cells.Chunk(Columns).Select(r => r.ToList()).ToArray());
+            cells.Clear();
+        }
+        foreach (var file in Directory.GetFiles(from, "*.png").Order())
+        {
+            Figure? f = null;
+            string why = "unreadable";
+            FigureMaker.Picture? pic = null;
+            try { pic = FigureMaker.Decode(File.ReadAllBytes(file)); f = FigureMaker.Make(pic, out why); }
+            catch (SharpGen.Runtime.SharpGenException) { }
+            string name = Path.GetFileNameWithoutExtension(file);
+            if (f == null || pic == null) { Console.WriteLine($"-- {name}: {why}"); continue; }
+            Console.WriteLine($"sheet {sheet} row {cells.Count / Columns + 1} place {cells.Count % Columns / 2 + 1}: {name}");
+            File.WriteAllText(Path.Combine(dir, name + ".txt"), f.ToText());
+            cells.Add(ShootFigure(cam, f, 7));                  // any colours, then its own
+            cells.Add(ShootFigure(cam, Figure.Parse(f.ToText(), FigureStore.ColoursOf(name[..name.LastIndexOf('-')])), 7));
+            if (cells.Count == Columns * 8) Write();
+        }
+        Write();
+    }
+
+    private static byte[] Thumb(FigureMaker.Picture p)
+    {
+        var px = new byte[Cell * Cell * 4];
+        float k = Math.Max(p.W, p.H) / (float)Cell;
+        for (int i = 0; i < Cell * Cell; i++)
+        {
+            int x = (int)(i % Cell * k), y = (int)(i / Cell * k);
+            px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = (byte)(255 * (1 - (x < p.W && y < p.H ? p.Ink[y * p.W + x] : 0)));
+            px[i * 4 + 3] = 255;
+        }
+        return px;
+    }
+
+    private static byte[] ShootFigure(Camera cam, Figure f, int seed)
+    {
+        var scene = NewScene(stir: false);
+        scene.Reseed(seed);
+        scene.TestFigureHusk(f, false, show: true);
+        var at = scene.Husks[0].Center;
+        scene.P = at + new Vector2(300, 0);
+        return cam.Shoot(scene, at, 2);
+    }
+
+    /// <summary>Look real drawings up and show each beside the figure made of it; the ones refused are listed with the reason.</summary>
+    public static async Task RunFigureFetch(string dir, IEnumerable<string> words)
+    {
+        Directory.CreateDirectory(dir);
+        var cells = new List<byte[]>();
+        int seen = 0, used = 0;
+        double ms = 0;
+        using var cam = new Camera();
+        await foreach (var c in FigureStore.Find(words))
+        {
+            seen++;
+            Console.WriteLine($"{c.Word}: {c.Title}: {(c.Figure == null ? "no, " + c.Why : "yes")}");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            FigureMaker.Make(c.Picture, out _);
+            ms = Math.Max(ms, watch.Elapsed.TotalMilliseconds);
+            if (c.Figure == null) continue;
+            used++;
+            cells.Add(Thumb(c.Picture));
+            cells.Add(ShootFigure(cam, c.Figure, seen));
+            // Written as it goes: the lookups are slow, and may be cut short.
+            var full = cells.Concat(Enumerable.Repeat(new byte[Cell * Cell * 4], (Columns - cells.Count % Columns) % Columns));
+            WriteSheet(Path.Combine(dir, "fetched.png"), full.Chunk(Columns).Select(r => r.ToList()).ToArray());
+        }
+        Console.WriteLine($"{used} of {seen} used, the slowest took {ms:0} ms");
+    }
+
     private static void WriteSheet(string path, params List<byte[]>[] rows)
     {
         int w = Cell * Columns, h = (Cell + 4) * rows.Length - 4;

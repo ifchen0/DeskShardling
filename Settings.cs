@@ -104,6 +104,12 @@ public sealed class Settings
     public bool CheckWeather { get; set; } = true;
 
     /// <summary>
+    /// Now and then leave a husk shaped like a drawing. The drawings are looked up on Wikimedia Commons by a random
+    /// word, a few at a time and seldom; nothing else is sent. Off until turned on.
+    /// </summary>
+    public bool FigureHusks { get; set; }
+
+    /// <summary>
     /// Read a few serious events from the Windows event logs (unexpected power loss, hardware and disk errors)
     /// for the built-in lines about them; read on the PC only, nothing is sent.
     /// </summary>

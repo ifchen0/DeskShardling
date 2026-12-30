@@ -5,7 +5,7 @@ namespace DeskShardling;
 /// <summary>An empty glass copy left where the toy stood: one frozen pose, no water, no eyes, no glow.</summary>
 public sealed class Husk
 {
-    internal readonly record struct Tri(Vector3[] W, Vector3 N, bool[] Edge, Rgb Fill, float FillA, bool Front);
+    internal readonly record struct Tri(Vector3[] W, Vector3 N, bool[] Edge, Rgb Fill, float FillA, bool Front, Rgb? Tint = null);
 
     public int Id { get; internal set; }
     internal Tri[] Tris = [];                     // back to front
@@ -19,6 +19,16 @@ public sealed class Husk
     internal bool Revealed => Opacity >= 1;
     internal bool Cleared;                              // the toy has been off it since it showed
     internal bool Hot;                                  // red: goes off when touched, instead of just breaking
+    internal Figure? Drawing;                           // a drawing instead of the cube (see ToyScene.Figure)
+    internal Quaternion Turn;                           // ...how it stands, and its size
+    internal float Size;
+    internal Rgb Fill;                                  // its flat face, back and sides
+    internal float FillA;
+
+    /// <summary>Points of the drawing, <paramref name="z"/> into its thickness, on the scene.</summary>
+    internal Vector3[] Place(Vector2[] pts, float z) =>
+        pts.Select(p => new Vector3(Center, 0) + Vector3.Transform(new Vector3(p, z) * Size, Turn)).ToArray();
+
     internal Vector2 Vel;                               // sliding a little, pushed by one going off, DIPs per second
 
     /// <summary>Drawing extent, scene DIPs (the rim included).</summary>
@@ -302,6 +312,7 @@ public sealed partial class ToyScene
         _husksChanged = false;
 #if DEBUG
         HotDemo();
+        FigureDemo();
 #endif
         if (_huskDue)
         {
@@ -309,7 +320,8 @@ public sealed partial class ToyScene
             if (_trailLeft == 0)
             {
                 _pendingHusks.Clear();                  // a later pose replaces one not yet left behind
-                if (HuskRoom) _pendingHusks.Add(CaptureHusk(_rng.NextDouble() < HotChance));
+                bool hot = _rng.NextDouble() < HotChance;
+                if (HuskRoom) _pendingHusks.Add(PickFigure() is { } f ? FigureHusk(f, hot) : CaptureHusk(hot));
             }
         }
         CheckThrowTrail();
@@ -488,7 +500,7 @@ public sealed partial class ToyScene
                 Vel = push * Rand(0.25f, 0.55f) + away * speed * Rand(0.6f, 1.3f),
                 V = t.W.Select(v => v - c).ToArray(),
                 N = t.N,
-                Tint = h.Hot ? HotTint : null,
+                Tint = h.Hot ? HotTint : t.Tint,
                 Rot = Quaternion.Identity,
                 Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 12),
                 Life = Rand(0.6f, 1.1f),
@@ -612,6 +624,13 @@ public sealed partial class ToyScene
         StartTrail(TrailBy.Trip);
     }
 
+    /// <summary>For the figure test: glide to <paramref name="target"/>, laying nothing.</summary>
+    internal void TestGlide(Vector2 target)
+    {
+        TestTrail(target);
+        _trailLeft = 0;
+    }
+
     /// <summary>For the husk test: let go at <paramref name="vel"/>, surely laying a trail.</summary>
     internal void TestThrowTrail(Vector2 vel)
     {
@@ -631,6 +650,7 @@ public sealed partial class ToyScene
     public void DrawHusk(Renderer r, Husk h)
     {
         r.Opacity = 1;
+        if (h.Drawing is { } f) { DrawFigureHusk(r, h, f); return; }
         if (h.Broken) foreach (var t in h.Tris) r.Rim(Hull.Of(t.W), h.LineScale * ShardRimWidth, ShardRimAlpha);
         else r.Rim(h.Outline, h.LineScale, 1);
         foreach (var t in h.Tris)

@@ -58,6 +58,24 @@ public sealed class Renderer : IDisposable
         _rt.FillGeometry(geo, Brush(c, alpha));
     }
 
+    /// <summary>Fill outlines of any shape as one: holes stay open, or with <paramref name="union"/> overlaps count once.</summary>
+    public void FillShape(IEnumerable<Vector3[]> outlines, Rgb c, float alpha, bool union = false)
+    {
+        using var geo = _factory.CreatePathGeometry();
+        using (var sink = geo.Open())
+        {
+            sink.SetFillMode(union ? FillMode.Winding : FillMode.Alternate);
+            foreach (var o in outlines)
+            {
+                sink.BeginFigure(new Vector2(o[0].X, o[0].Y), FigureBegin.Filled);
+                for (int i = 1; i < o.Length; i++) sink.AddLine(new Vector2(o[i].X, o[i].Y));
+                sink.EndFigure(FigureEnd.Closed);
+            }
+            sink.Close();
+        }
+        _rt.FillGeometry(geo, Brush(c, alpha));
+    }
+
     /// <summary>Outline a polygon edge by edge: separate segments have no joins, so no miter spikes.</summary>
     public void OutlinePolygon(IReadOnlyList<Vector3> pts, Rgb c, float alpha, float width)
     {

@@ -12,7 +12,7 @@ namespace DeskShardling;
 internal sealed partial class ToyWindow
 {
     private const int MenuWaterDefault = 30, MenuWaterAccent = 31, MenuWaterCustom = 32, MenuWaterOpaque = 33,
-                      MenuWaterRandom = 34, MenuStayOnScreen = 35, MenuSounds = 36, MenuFitSize = 37;
+                      MenuWaterRandom = 34, MenuStayOnScreen = 35, MenuSounds = 36, MenuFitSize = 37, MenuFigures = 38;
 
     // The colour dialog's 16 custom swatches, kept for the session (native memory it writes into).
     private static readonly IntPtr CustomSwatches = NewSwatches();
@@ -37,7 +37,32 @@ internal sealed partial class ToyWindow
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING | (_settings.StayOnScreen ? MF_CHECKED : 0), MenuStayOnScreen, "Stay on its screen (drag it to move)");
         AppendMenu(menu, MF_STRING | (_settings.FitSize ? MF_CHECKED : 0), MenuFitSize, "Fit its size to the free space");
+        AppendMenu(menu, MF_STRING | (_settings.FigureHusks ? MF_CHECKED : 0), MenuFigures, "Mimic pictures from the web");
         AppendMenu(menu, MF_STRING | (_settings.Sounds ? MF_CHECKED : 0), MenuSounds, "Sounds");
+    }
+
+    /// <summary>Turned on, or shown off by the debug aid (see ToyScene.FigureDemo).</summary>
+    private bool FiguresOn => _settings.FigureHusks
+#if DEBUG
+        || Environment.GetEnvironmentVariable("DS_FIGURE") is { Length: > 0 }
+#endif
+        ;
+
+    /// <summary>Where the husks' drawings come from: the built-in set, and the web if turned on.</summary>
+    private void ApplyFigures()
+    {
+        bool web = FiguresOn;                           // (its stock is kept up in UpdatesTick)
+        _scene.NextFigure = () => FigureStore.Next(web);
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("DS_FIGURE") is { Length: > 0 })
+        {
+            // Every built-in one in turn, now and then one from the web.
+            var all = FigureStore.AllBuiltIn().Select(f => f.Figure).ToArray();
+            Random.Shared.Shuffle(all);
+            int i = 0;
+            _scene.NextFigure = () => ++i % 4 == 0 && FigureStore.Take() is { } f ? f : all[i % all.Length];
+        }
+#endif
     }
 
     /// <summary>Handle a water colour menu command; false if it isn't one.</summary>
@@ -66,6 +91,11 @@ internal sealed partial class ToyWindow
                 SaveSettings();
                 _scene.FitSize = _settings.FitSize;
                 _wasActive = true;                      // back to the user's size at once when turned off
+                return true;
+            case MenuFigures:
+                _settings.FigureHusks = !_settings.FigureHusks;
+                SaveSettings();
+                ApplyFigures();
                 return true;
             case MenuSounds:
                 _settings.Sounds = !_settings.Sounds;
