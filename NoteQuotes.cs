@@ -20,7 +20,7 @@ namespace DeskShardling;
 public sealed record Quote(string Text, string Source, DateTime Edited = default, string? Key = null, string? Note = null,
                            string? ChatSession = null, ClaudeTarget? Jump = null, string? Transcript = null, bool Cited = false,
                            string? Title = null, string? Excerpt = null, string? Tone = null, string? Link = null,
-                           Quote? Unsaid = null, string? Face = null)
+                           Quote? Unsaid = null, string? Face = null, string? Weather = null)
 {
     /// <summary>The user's own words, quoted as they are: shown in a panel, not said in a bubble.</summary>
     public bool Shown => Note != null && Key == null;

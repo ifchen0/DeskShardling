@@ -159,6 +159,8 @@ internal sealed partial class ToyWindow
         if (q.Shown && _lines.Nod() is { } nod) q = q.With(nod);
         if (!ShowQuote(q, t)) return false;
         _said = q;
+        // Said about the weather, it leaves a picture of it where it stood: easy to miss otherwise.
+        if (q.Weather is { } w && FigureStore.ForWeather(w) is { } f) _scene.LeaveFigure(f);
         return true;
     }
 

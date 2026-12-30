@@ -19,6 +19,7 @@ public sealed class Husk
     internal bool Revealed => Opacity >= 1;
     internal bool Cleared;                              // the toy has been off it since it showed
     internal bool Hot;                                  // red: goes off when touched, instead of just breaking
+    internal bool Meant;                                // left on purpose: a chance pose doesn't take its place
     internal Figure? Drawing;                           // a drawing instead of the cube (see ToyScene.Figure)
     internal Quaternion Turn;                           // ...how it stands, and its size
     internal float Size;
@@ -317,7 +318,7 @@ public sealed partial class ToyScene
         if (_huskDue)
         {
             _huskDue = false;
-            if (_trailLeft == 0)
+            if (_trailLeft == 0 && !_pendingHusks.Any(h => h.Meant))
             {
                 _pendingHusks.Clear();                  // a later pose replaces one not yet left behind
                 bool hot = _rng.NextDouble() < HotChance;

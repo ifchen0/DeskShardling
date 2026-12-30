@@ -187,6 +187,41 @@ internal static class SceneTests
         }
     }
 
+    /// <summary>
+    /// A month of winter days, a line every 20 minutes for 9 hours a day: how often a weather line comes, and how far
+    /// apart; then a picture left for each kind of weather, with chance poses due meanwhile.
+    /// </summary>
+    public static void RunWeather()
+    {
+        var pack = new LinePack([]);
+        var at = new List<(DateTime When, string Text)>();
+        int lines = 0;
+        for (int day = 0; day < 30; day++)
+            for (int i = 0; i < 27; i++, lines++)
+            {
+                var now = new DateTime(2027, 1, 3, 9, 0, 0).AddDays(day).AddMinutes(20 * i);
+                if (pack.Next(now) is { Weather: not null } q) at.Add((now, q.Text));
+            }
+        double gap = at.Zip(at.Skip(1), (a, b) => (b.When - a.When).TotalHours).Min();
+        Console.WriteLine($"{at.Count} weather lines of {lines}, {at.Select(a => a.Text).Distinct().Count()} different, on {at.Select(a => a.When.Date).Distinct().Count()} of 30 days, at least {gap:0.0} h apart");
+        foreach (var tag in new[] { "rain", "hot", "cold" })
+            for (int run = 0; run < 4; run++)
+            {
+                var scene = NewScene(stir: false);
+                for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+                var home = scene.P;
+                var f = FigureStore.ForWeather(tag)!;
+                scene.LeaveFigure(f);
+                for (int i = 0; i < 60; i++) { scene.TestHuskDue(); scene.Step(Dt); }
+                bool early = scene.Husks.Count > 0;
+                scene.TestGlide(home + new Vector2(200, 0));
+                double shown = -1;
+                for (double t = 0; t < 15 && shown < 0; t += Dt) { scene.Step(Dt); if (scene.Husks.Count > 0) shown = t; }
+                bool right = scene.Husks.Count == 1 && scene.Husks[0].Drawing == f && Vector2.Distance(scene.Husks[0].Center, home) < 5;
+                Console.WriteLine($"{tag}: shows at {shown:0.00} s, the right picture where it stood={right}, early={early}");
+            }
+    }
+
     /// <summary>Husks that are drawings: the cube glides off one, then the cursor passes over it. A row each; even rows light, the last red.</summary>
     public static void RunFigures(string dir)
     {

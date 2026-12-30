@@ -9,7 +9,8 @@ namespace DeskShardling;
 /// Some lines are tagged with when they fit (Monday, lunch, winter, Lunar New Year, rain...): those come up
 /// half the time while their moment lasts; the weather ones go by <see cref="Weather"/>, the power-loss,
 /// hardware and disk ones by <see cref="SystemHealth"/> (once per event). Lines are dealt like a shuffled deck: none comes again until the
-/// whole pack has been said, and what was said is kept between runs.
+/// whole pack has been said, and what was said is kept between runs. The few weather lines are the exception: at
+/// most one every few hours, and over again once those that fit have all been said.
 /// </summary>
 internal sealed class LinePack
 {
@@ -17,6 +18,16 @@ internal sealed class LinePack
 
     private List<Line>? _lines;
     private HashSet<uint>? _said;
+    private readonly bool _keep = true;                 // write down what was said
+    private static readonly TimeSpan WeatherGap = TimeSpan.FromHours(4);
+    private DateTime _weatherAt = DateTime.MinValue;
+
+    public LinePack() { }
+
+    /// <summary>For tests: starts from <paramref name="said"/> and leaves the record on disk alone.</summary>
+    internal LinePack(IEnumerable<uint> said) { _said = new(said); _keep = false; }
+
+    private static string? WeatherTag(Line line) => line.Tags.FirstOrDefault(t => t is "rain" or "hot" or "cold");
     private static string StatePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskShardling", "lines.json");
 
@@ -26,7 +37,9 @@ internal sealed class LinePack
         _lines ??= Load();
         _said ??= LoadSaid();
         if (_lines.Count == 0) return null;
-        var timely = _lines.Where(l => l.Tags.Length > 0 && !_said.Contains(Hash(l.Text)) && l.Tags.All(tag => Holds(tag, now))).ToList();
+        var weather = now - _weatherAt < WeatherGap ? [] : _lines.Where(l => WeatherTag(l) != null && l.Tags.All(tag => Holds(tag, now))).ToList();
+        if (weather.All(l => _said.Contains(Hash(l.Text)))) foreach (var l in weather) _said.Remove(Hash(l.Text));
+        var timely = _lines.Where(l => l.Tags.Length > 0 && (WeatherTag(l) == null || weather.Contains(l)) && !_said.Contains(Hash(l.Text)) && l.Tags.All(tag => Holds(tag, now))).ToList();
         var plain = _lines.Where(l => l.Tags.Length == 0 && !_said.Contains(Hash(l.Text))).ToList();
         if (plain.Count == 0)
         {
@@ -43,10 +56,12 @@ internal sealed class LinePack
 #endif
         var line = pool[Random.Shared.Next(pool.Count)];
         _said.Add(Hash(line.Text));
-        SaveSaid(_said);
+        if (_keep) SaveSaid(_said);
+        string? about = WeatherTag(line);
+        if (about != null) _weatherAt = now;
         if (line.Tags.Length > 0) SystemHealth.Said(line.Tags);
         var (caption, cited) = Caption(line);
-        return new Quote(line.Text, caption, Cited: cited);
+        return new Quote(line.Text, caption, Cited: cited, Weather: about);
     }
 
     /// <summary>
@@ -56,7 +71,7 @@ internal sealed class LinePack
     /// </summary>
     private (string Caption, bool Cited) Caption(Line line)
     {
-        if (line.Tags.Any(t => t is "rain" or "hot" or "cold") && Weather.Reading is { } w)
+        if (WeatherTag(line) != null && Weather.Reading is { } w)
             return ($"Open-Meteo · {(w.Rain ? _words.Rain + " " : "")}{w.Temp.ToString("0", CultureInfo.InvariantCulture)}°C", true);
         if (line.Tags.Any(t => t is "powerloss" or "whea" or "disk") && SystemHealth.Cite(line.Tags) is { } ev)
             return ($"{_words.EventLog} · {ev}", true);

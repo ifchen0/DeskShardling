@@ -195,9 +195,14 @@ internal static class FigureStore
         return holds.SelectMany(m => m.Words.Split(' ')).ToArray();
     }
 
-    private static Figure? Fitting(DateTime now)
+    /// <summary>A built-in one for a weather line's tag (rain, hot, cold).</summary>
+    internal static Figure? ForWeather(string tag) => OneOf(Moments.First(m => m.Tag == tag).Words.Split(' '));
+
+    private static Figure? Fitting(DateTime now) => OneOf(WordsAt(now));
+
+    private static Figure? OneOf(string[] fitting)
     {
-        var words = WordsAt(now).Where(BuiltIn.Value.Contains).ToArray();
+        var words = fitting.Where(BuiltIn.Value.Contains).ToArray();
         if (words.Length == 0) return null;
         string word = words[Random.Shared.Next(words.Length)];
         var ways = BuiltIn.Value[word].ToArray();

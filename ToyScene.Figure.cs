@@ -67,6 +67,16 @@ public sealed partial class ToyScene
         return _rng.NextDouble() < FigureChance ? NextFigure() : null;
     }
 
+    /// <summary>Leave this drawing here once the toy steps off, in place of any pose waiting to be left.</summary>
+    internal void LeaveFigure(Figure f)
+    {
+        if (!HuskRoom || State != ToyState.Intact || _morph || _trailLeft > 0) return;
+        _pendingHusks.Clear();
+        var h = FigureHusk(f, false);
+        h.Meant = true;
+        _pendingHusks.Add(h);
+    }
+
     /// <summary>A husk of a drawing standing where the toy is, turned a little to one side.</summary>
     private Husk FigureHusk(Figure f, bool hot)
     {
@@ -213,6 +223,9 @@ public sealed partial class ToyScene
             yield return q;
         }
     }
+
+    /// <summary>For the weather test: a chance pose is due now.</summary>
+    internal void TestHuskDue() => _huskDue = true;
 
     /// <summary>For the figure tests: have a husk of a drawing waiting where the toy stands, or shown at once.</summary>
     internal void TestFigureHusk(Figure f, bool hot, bool show = false)

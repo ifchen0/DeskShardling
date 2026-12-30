@@ -78,6 +78,11 @@ internal static class Program
             SceneTests.RunFigures(args[1]);
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--weather-test")
+        {
+            SceneTests.RunWeather();
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--figure-set")
         {
             SceneTests.RunFigureSet(args[1]);
