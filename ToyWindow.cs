@@ -48,6 +48,11 @@ internal static class Program
             SceneTests.RunHuskVisit();
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--drag-husk-test")
+        {
+            SceneTests.RunDragHusks();
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "--fit-test")
         {
             SceneTests.RunFit();

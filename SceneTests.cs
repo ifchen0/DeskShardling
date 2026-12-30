@@ -508,6 +508,58 @@ internal static class SceneTests
     /// husk, then the cursor sweeping over it. Prints each flight's time and where it came down.
     /// Run with <c>--toss-test &lt;dir&gt;</c>.
     /// </summary>
+    /// <summary>
+    /// Husks left while carried by hand: how often a short move leaves one, then a long carry over fresh and over the same ground, and that a full
+    /// desktop keeps what it has. Run with <c>--drag-husk-test</c>.
+    /// </summary>
+    public static void RunDragHusks()
+    {
+        static ToyScene Fresh(int seed)
+        {
+            var s = NewScene(stir: false);
+            s.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1080) });
+            s.P = new Vector2(600, 540); s.OpaqueWater = false; s.HideEyes = false;
+            for (double t = 0; t < 1; t += Dt) s.Step(Dt);
+            s.Reseed(seed);
+            s.Dragging = s.PickedUp = true;
+            return s;
+        }
+        const int Runs = 100;
+        int left = 0;
+        for (int seed = 0; seed < Runs; seed++)
+        {
+            var s = Fresh(seed);
+            var from = s.P;
+            for (double t = 0; t < 1; t += Dt)
+            {
+                s.Cursor = s.DragTarget = from + new Vector2(500 * (float)Math.Min(1, t / 0.5), 0);
+                s.Step(Dt);
+            }
+            left += s.Husks.Count;
+        }
+        Console.WriteLine($"500 DIP moves: {left} husks in {Runs}");
+        foreach (var (name, full) in new[] { ("rows", 0), ("loops", 0), ("rows", 7), ("rows", 10) })
+            foreach (int seed in new[] { 7, 8, 9 })
+            {
+                var s = Fresh(seed);
+                for (int i = 0; i < full; i++) s.TestPlaceHusk(new Vector2(100 + 180 * i, 1040));
+                var before = s.Husks.ToList();
+                var seen = new HashSet<Husk>(before);
+                for (double t = 0; t < 6; t += Dt)
+                {
+                    // About 2000 DIP/s: down the screen in rows, or round and round over the same ground.
+                    float way = 2000 * (float)t, row = way / 1600;
+                    float x = row % 2 < 1 ? row % 1 : 1 - row % 1;
+                    s.Cursor = s.DragTarget = name == "rows"
+                        ? new Vector2(160 + 1600 * x, 60 + 110 * row)
+                        : new Vector2(900, 480) + 300 * new Vector2(MathF.Cos(way / 300), MathF.Sin(way / 300));
+                    s.Step(Dt);
+                    seen.UnionWith(s.Husks);
+                }
+                Console.WriteLine($"{name}, 12000 DIP from {full}: left {seen.Count - full}, {s.Husks.Count} there at the end, {before.Count(s.Husks.Contains)} of the first");
+            }
+    }
+
     /// <summary>With many husks about, a wander goes to an old one and breaks it: prints the husks before and after.</summary>
     public static void RunHuskVisit()
     {
