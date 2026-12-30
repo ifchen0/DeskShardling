@@ -175,7 +175,12 @@ public sealed partial class ToyScene
     /// </summary>
     private void StartDiceRoll(bool click = true)
     {
-        if (click) GlassSfx.Clack(_roamTarget is { } to ? Vector2.Distance(P, to) : 0, P.X);
+        if (click)
+        {
+            float far = _roamTarget is { } to ? Vector2.Distance(P, to) : 0;
+            GlassSfx.Clack(far, P.X);
+            if (far > 0 && _roamPath.TryPeek(out var next)) KickChips(next - P, far);
+        }
         _diceLanding = true;
         _falling = false;
         _dieHold = 0;
@@ -183,6 +188,21 @@ public sealed partial class ToyScene
         _idleToss = false;                                      // TossDie says so when it is one
         var r = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1));
         _diceWobble = r.LengthSquared() > 1e-4f ? Vector3.Normalize(r) * 0.35f : Vector3.Zero;
+    }
+
+    private const float KickLight = 350, KickHard = 1100;   // as chips off a wall hit at this speed: the shortest throw, the farthest
+
+    /// <summary>
+    /// Struck from behind as a click throws it: chips fly off that side, as off a wall, more the farther
+    /// it goes. No cracks: they would weaken it, and clicking again and again shouldn't break it.
+    /// </summary>
+    private void KickChips(Vector2 way, float distance)
+    {
+        if (State != ToyState.Intact || way.LengthSquared() < 1) return;
+        var back = -Vector2.Normalize(way);
+        var q = DisplayQ;
+        var spot = Corners.Select(c => ToVector2(Vector3.Transform(c * (Edge / 2 * _size), q))).MaxBy(c => Vector2.Dot(c, back));
+        SpawnChips(DisplayP + spot, back, KickLight + (KickHard - KickLight) * Math.Clamp(distance / 600, 0, 1));
     }
 
     /// <summary>
