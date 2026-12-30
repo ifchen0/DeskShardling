@@ -33,6 +33,17 @@ public sealed partial class ToyScene
         }
     }
 
+    /// <summary>
+    /// The user's size changed by a factor (the wheel). A size it gave itself goes along by the same factor, so a notch
+    /// up always looks bigger, but it is not taken for the user's.
+    /// </summary>
+    public void ScaleSize(float factor)
+    {
+        float shown = _sizeTarget;
+        SetSize(_userSize * factor);
+        if (_fitSize) _sizeTarget = Math.Clamp(shown * factor, FitSizes.Last(), FitSizes.First());
+    }
+
     private IEnumerable<float> FitSizes => Fits.Select(f => Math.Clamp(_userSize * f, MinSize, MaxSize)).Distinct();
 
     /// <summary>The size to look for plain spots at, when any will do for a wander.</summary>

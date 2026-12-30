@@ -111,11 +111,12 @@ and Iconoven (MIT); their lines were straightened and cut into facets.
 
 ## Weather
 
-Some built-in lines are about rain, heat or cold. While the toy is saying built-in lines (or mimics pictures
-from the web, which go by the weather too) it looks up
-the weather at most once an hour: the place from your IP address once a run ([geojs.io](https://www.geojs.io/)),
+Some built-in lines are about rain, heat or cold. When the toy is about to say a built-in line or leave a
+stained-glass husk (those go by the weather too) it looks up
+the weather, at most once an hour: the place from your IP address once a run ([geojs.io](https://www.geojs.io/)),
 then the current weather there ([Open-Meteo](https://open-meteo.com/)); nothing else is sent. Rain lines come up
 only while it rains; hot (30 °C or more) and cold (15 °C or less) lines go by the season when offline.
+A reading more than 3 hours old no longer counts.
 Having said one, it leaves a matching stained-glass picture where it stood once it moves on, so you can tell if you
 missed it (break the picture with the cursor and it says the line again): an umbrella or a cloud for rain, a sun or an ice cream for heat, a snowman or a glove for cold.
 Turn it off with `"CheckWeather": false` in the settings.

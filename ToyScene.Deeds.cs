@@ -75,7 +75,10 @@ public sealed partial class ToyScene
     /// <summary>A short way off, clear of what it leaves here and of the husks about if it can.</summary>
     private void StepAside()
     {
-        float near = MathF.Max(WanderNear, 3.2f * BodyRadius), far = MathF.Max(AsideMax, near + 2 * RoamStep);
+        float body = Radius * MathF.Max(_size, _sizeTarget);
+        float near = MathF.Max(WanderNear, 3.2f * body);
+        foreach (var h in _pendingHusks) near = MathF.Max(near, h.Radius + body + 6 * h.LineScale + 1);     // nearer, it wouldn't show
+        float far = MathF.Max(AsideMax, near + 2 * RoamStep);
         var spots = RoamGrid(Field!.Areas[Field.AreaFor(P)], _sizeTarget)
             .Where(c => Vector2.Distance(c, P) is var d && d >= near && d <= far)
             .OrderBy(c => _husks.Any(h => Vector2.Distance(h.Center, c) < h.Radius + BodyRadius) ? 1 : 0).ThenBy(_ => _rng.Next());

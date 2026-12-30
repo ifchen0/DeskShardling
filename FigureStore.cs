@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace DeskShardling;
@@ -18,6 +19,7 @@ internal static class FigureStore
     private static readonly HttpClient Http = CreateClient();
     private static DateTime _tried = DateTime.MinValue;
     private static int _busy;
+    private static CancellationTokenSource _stop = new();
 
     private static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskShardling", "figures");
@@ -64,6 +66,8 @@ internal static class FigureStore
     {
         if (DateTime.UtcNow - _tried < Every || Interlocked.Exchange(ref _busy, 1) == 1) return;
         _tried = DateTime.UtcNow;
+        _stop = new CancellationTokenSource();
+        var stop = _stop.Token;
         _ = Task.Run(async () =>
         {
             try
@@ -72,7 +76,7 @@ internal static class FigureStore
                 if (have > Low) return;
                 Directory.CreateDirectory(Folder);
                 int found = 0;
-                await foreach (var c in Find(Shuffled().Take(MaxSearches)))
+                await foreach (var c in Find(Shuffled().Take(MaxSearches), stop))
                 {
                     if (c.Figure == null) continue;
                     File.WriteAllText(Path.Combine(Folder, $"{c.Word}-{Guid.NewGuid():N}.txt"), c.Figure.ToText());
@@ -83,6 +87,14 @@ internal static class FigureStore
             catch (Exception e) when (IsOffline(e) || e is IOException or UnauthorizedAccessException) { Log.Write($"figures: {e.Message}"); }
             finally { Volatile.Write(ref _busy, 0); }
         });
+    }
+
+    /// <summary>The web was turned off: end a filling under way, and let one start at once when it is turned on again.</summary>
+    public static void Stop()
+    {
+        if (Volatile.Read(ref _busy) == 0) return;
+        _stop.Cancel();
+        _tried = DateTime.MinValue;
     }
 
     private static bool IsOffline(Exception e) =>
@@ -100,7 +112,7 @@ internal static class FigureStore
     }
 
     /// <summary>Search one word after another and try a few drawings of each.</summary>
-    internal static async IAsyncEnumerable<Candidate> Find(IEnumerable<string> words)
+    internal static async IAsyncEnumerable<Candidate> Find(IEnumerable<string> words, [EnumeratorCancellation] CancellationToken stop = default)
     {
         foreach (var word in words)
         {
@@ -109,7 +121,7 @@ internal static class FigureStore
                          "&prop=imageinfo&iiprop=url&iiurlwidth=500&gsrsearch=" +
                          Uri.EscapeDataString($"intitle:{word} -intitle:map -intitle:flag -intitle:logo -intitle:diagram filetype:drawing");
             var found = new List<(string Title, string Url)>();
-            using (var doc = JsonDocument.Parse(await Http.GetStringAsync(url)))
+            using (var doc = JsonDocument.Parse(await Http.GetStringAsync(url, stop)))
             {
                 if (doc.RootElement.TryGetProperty("error", out var err)) throw new HttpRequestException(err.GetProperty("code").GetString());
                 if (doc.RootElement.TryGetProperty("query", out var query))
@@ -117,19 +129,19 @@ internal static class FigureStore
                         if (page.Value.TryGetProperty("imageinfo", out var info) && info[0].TryGetProperty("thumburl", out var thumb))
                             found.Add((page.Value.GetProperty("title").GetString()!, thumb.GetString()!));
             }
-            await Task.Delay(SearchPauseMs);
+            await Task.Delay(SearchPauseMs, stop);
             foreach (var (title, thumb) in found.OrderBy(_ => Random.Shared.Next()).Take(PerWord))
             {
                 Candidate? c = null;
                 try
                 {
-                    var pic = FigureMaker.Decode(await Http.GetByteArrayAsync(thumb));
+                    var pic = FigureMaker.Decode(await Http.GetByteArrayAsync(thumb, stop));
                     var figure = FigureMaker.Make(pic, out string why);
                     c = new Candidate(word, title, pic, figure, why);
                 }
                 catch (Exception e) when (e is HttpRequestException { StatusCode: not null and not System.Net.HttpStatusCode.TooManyRequests } or SharpGen.Runtime.SharpGenException) { }   // this one can't be had
                 if (c != null) yield return c;
-                await Task.Delay(PauseMs);
+                await Task.Delay(PauseMs, stop);
             }
         }
     }

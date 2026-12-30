@@ -645,7 +645,7 @@ internal sealed partial class ToyWindow : IDisposable
         int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
         int x = (short)(lParam.ToInt64() & 0xFFFF), y = (short)((lParam.ToInt64() >> 16) & 0xFFFF); // screen pixels
         if (!_scene.HitTest(FromPx(x, y))) return;
-        _scene.SetSize(_scene.SizeTarget * MathF.Pow(1.1f, delta / 120f));
+        _scene.ScaleSize(MathF.Pow(1.1f, delta / 120f));
         _sizeSaveAt = _clock.Elapsed.TotalSeconds + 1;
         _wasActive = true;
     }

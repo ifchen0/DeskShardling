@@ -156,7 +156,14 @@ internal sealed partial class ToyWindow
     {
         if (_panel is not { } q) return;
         if (!CanChatAbout(q)) { SendPanelAway(p, t); return; }
-        if (!TakeToChat(q, t)) return;                  // Claude is busy: it stays
+        var unsaid = _panelRemark;
+        if (!TakeToChat(q, t))                          // Claude is busy: it stays, and what it was about to say comes after the notice
+        {
+            if (unsaid == null || _panel != q) return;
+            _panelRemark = unsaid;
+            _panelTalkAt = Math.Max(_panelTalkAt, _bubbleEnd + 1);
+            return;
+        }
         if (_bubble == q) DismissBubble(t);
         SendPanelAway(p, t, complain: false);
     }

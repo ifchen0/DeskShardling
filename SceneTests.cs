@@ -216,6 +216,57 @@ internal static class SceneTests
                 }
                 Console.WriteLine($"{act} from {from}: begins at {began:0.00} s as {did}{(act == ToyScene.PictureDeed ? $", picture at {picture:0.00} s" : "")}, after 40 s whole={scene.State == ToyState.Intact}");
             }
+        foreach (float size in new[] { 0.5f, 1f, 1.7f, 2f })
+        {
+            // Every built-in picture shows once it has stepped aside, however big it is.
+            int shown = 0, all = 0;
+            foreach (var (_, f) in FigureStore.AllBuiltIn())
+            {
+                var scene = NewScene(stir: false);
+                scene.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1140) });
+                scene.P = new Vector2(900, 600);
+                scene.SetSize(size, instant: true);
+                scene.NoAutoActs = true;
+                scene.Reseed(all + 1);                  // else it always steps the same way off
+                for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+                scene.Perform(new ToyScene.Deed(ToyScene.PictureDeed, f));
+                for (double t = 0; t < 15; t += Dt) scene.Step(Dt);
+                all++;
+                if (scene.Husks.Any(h => h.Drawing == f)) shown++;
+            }
+            Console.WriteLine($"pictures at size {size}: {shown} of {all} show {(shown == all ? "ok" : "BAD")}");
+        }
+        int kept = 0, crowded = 0, bumped = 0;
+        for (int run = 0; run < 40; run++)
+        {
+            // Wandering about for half an hour, the picture left on purpose is not what it tidies up. It may still
+            // go as the oldest of too many husks, or be run into in passing.
+            var scene = NewScene(stir: false);
+            scene.Field = new Playfield(new[] { new Rect(0, 0, 1920, 1140) });
+            scene.P = new Vector2(900, 600);
+            scene.NoAutoActs = true;
+            scene.Reseed(run + 1);
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            var f = FigureStore.Any()!;
+            scene.Perform(new ToyScene.Deed(ToyScene.PictureDeed, f));
+            var layout = new List<Rect> { new(0, 0, 1920, 1140) };
+            double check = 0;
+            int before = 0;
+            bool was = false, gone = false;
+            for (double t = 0; t < 1800 && !gone; t += Dt)
+            {
+                if (scene.ReadyToRoam && t >= check) { check = t + 2; scene.PlanRoam(layout, (_, _) => 0); }
+                scene.Step(Dt);
+                bool there = scene.Husks.Any(h => h.Drawing == f);
+                gone = was && !there;
+                if (gone && before >= 8) crowded++;
+                else if (gone) bumped++;
+                was = there;
+                before = scene.Husks.Count;
+            }
+            if (was) kept++;
+        }
+        Console.WriteLine($"picture still there after half an hour of wandering: {kept} of 40, {crowded} went as one of many, {bumped} bumped into");
         for (int run = 0; run < 5; run++)
         {
             // Asked for with the cursor on the cube: it stands there under a still cursor, then a moving one, until that comes back.
@@ -924,6 +975,10 @@ internal static class SceneTests
                 Run(2);
                 s.Dragging = false;
                 Console.WriteLine($"  dragged to (500,500): {Run(200)}");
+                var clicked = s.P;
+                s.MoveAwayFrom(clicked + new Vector2(5, 5), layout, Busy);
+                string after = Run(200);
+                Console.WriteLine($"  clicked away: {after}, {Vector2.Distance(s.P, clicked):0} away {(Vector2.Distance(s.P, clicked) > 100 ? "ok" : "BAD")}");
                 lasting = new Vector2(1500, 800);
                 Console.WriteLine($"  lasting patch at (1500,800): {Run(500)}");
                 lasting = null;
@@ -984,8 +1039,11 @@ internal static class SceneTests
             free = (new Vector2(-900, 0), 0);
             layout = new List<Rect> { area, area };
             Run(60); Expect("nothing free", 0.7f, edge: true);
+            s.ScaleSize(1.1f);                          // a notch: the size it shows and the user's, each by as much
+            Run(3); Expect("a wheel notch while squeezed", 0.77f, edge: true);
+            if (MathF.Abs(s.UserSize - 1.1f) > 0.001f) { bad++; Console.WriteLine($"user's size {s.UserSize:0.00} BAD"); }
             s.SetSize(1.8f);
-            Run(3); Expect("wheel", 1.8f, edge: true);
+            Run(3); Expect("set", 1.8f, edge: true);
             s.FitSize = false;
             free = null;
             layout = new List<Rect> { area };

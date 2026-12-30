@@ -2177,9 +2177,9 @@ public sealed partial class ToyScene
             // Tidying up after itself: wander over to a husk, any of them, and bump it to bits, the likelier the
             // less bored it is. With many about it always does, and the oldest goes.
             // Not one right beside it, nor one too near an edge to stand on. Kept to its screen, those thrown
-            // onto another stay there.
+            // onto another stay there. A picture left on purpose is for the user to find: only when there are many.
             IEnumerable<Husk> litter = many ? _husks : _husks.OrderBy(_ => _rng.Next());
-            foreach (var h in litter.Where(h => h.Revealed && h.Cleared && Vector2.Distance(h.Center, P) > 2 * BodyRadius &&
+            foreach (var h in litter.Where(h => h.Revealed && h.Cleared && (many || !h.Meant) && Vector2.Distance(h.Center, P) > 2 * BodyRadius &&
                                                 Vector2.DistanceSquared(Field.Confine(h.Center, 0).p, h.Center) < 0.01f))
             {
                 var c = Field.Confine(h.Center, m).p;
@@ -3137,7 +3137,11 @@ public sealed partial class ToyScene
     {
         const float Near = 150, Far = 600, Speed = 400;
         if (Field == null) return;
-        if (DodgeClick(cursor)) return;                 // wary: runs off instead of rolling away
+        if (DodgeClick(cursor))                         // wary: runs off instead of rolling away
+        {
+            _edgeBound = _edgeStay;
+            return;
+        }
         Interrupt();
         EndDie();                                       // starts again below if it rolls off
         Vel = Vector2.Zero;
@@ -3160,12 +3164,17 @@ public sealed partial class ToyScene
             float busy = busyness(c, pad);
             if (float.IsNaN(busy) || busy > QuietLevel || !RoamToPlain(c, busyness, Speed)) continue;
             _settleRectsOnArrival = layout.ToList();
+            _edgeBound = _edgeStay;                     // sent away from its spot at the edge: it stays there now, not back
             _wanderAt = double.PositiveInfinity;        // a new stay starts there
             StartDiceRoll();
             return;
         }
         // Nothing plain in reach: just step away from the cursor.
-        if (SetRoamTarget(Field.Confine(P + away * Near, BodyRadius).p, Speed)) StartDiceRoll();
+        if (SetRoamTarget(Field.Confine(P + away * Near, BodyRadius).p, Speed))
+        {
+            _edgeBound = _edgeStay;
+            StartDiceRoll();
+        }
         else TossDie();                                 // nowhere to go: roll the die where it stands
     }
 

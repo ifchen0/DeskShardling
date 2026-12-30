@@ -52,7 +52,12 @@ internal sealed partial class ToyWindow
     private void ApplyFigures()
     {
         bool web = FiguresOn;                           // (its stock is kept up in UpdatesTick)
-        _scene.NextFigure = () => FigureStore.Next(web);
+        if (!web) FigureStore.Stop();
+        _scene.NextFigure = () =>
+        {
+            if (_settings.CheckWeather) Weather.Refresh();      // serves the next ones
+            return FigureStore.Next(web);
+        };
 #if DEBUG
         if (Environment.GetEnvironmentVariable("DS_FIGURE") is { Length: > 0 })
         {

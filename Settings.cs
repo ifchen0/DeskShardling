@@ -99,7 +99,7 @@ public sealed class Settings
 
     /// <summary>
     /// Look up the weather outside (place from the IP address, then the current weather there) for the
-    /// built-in lines about rain, heat and cold; off, those go by the season and rain lines never come up.
+    /// built-in lines about rain, heat and cold and the drawings husks take; off, those go by the season and rain never comes up.
     /// </summary>
     public bool CheckWeather { get; set; } = true;
 
