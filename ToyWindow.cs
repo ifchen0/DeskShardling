@@ -68,6 +68,11 @@ internal static class Program
             SceneTests.RunHusks(args[1]);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--hot-test")
+        {
+            SceneTests.RunHot(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--husk-gif")
         {
             SceneTests.RunHuskGif(args[1]);
@@ -1080,6 +1085,7 @@ internal sealed partial class ToyWindow : IDisposable
 
         private sealed class HuskLayer : IDisposable
         {
+            public Vector2 Offset, From, At;            // where it was made (pixels, and the husk's centre) and where the husk is now
             public required IDCompositionVisual Visual;
             public required IDCompositionEffectGroup Fade;
             public required Surface Surface;
@@ -1308,8 +1314,16 @@ internal sealed partial class ToyWindow : IDisposable
                     visual.SetOffsetX(offset.X);
                     visual.SetOffsetY(offset.Y);
                     _root.AddVisual(visual, false, _visual);   // under the shape
-                    layer = new HuskLayer { Visual = visual, Fade = fade, Surface = s };
+                    layer = new HuskLayer { Visual = visual, Fade = fade, Surface = s, Offset = offset, At = h.Center, From = h.Center };
                     _huskLayers[h.Id] = layer;
+                }
+                if (layer.At != h.Center)
+                {
+                    // Pushed: the layer slides, not drawn again; on whole pixels, or its lines would blur.
+                    var o = layer.Offset + (h.Center - layer.From) * _scale;
+                    layer.Visual.SetOffsetX(MathF.Round(o.X));
+                    layer.Visual.SetOffsetY(MathF.Round(o.Y));
+                    layer.At = h.Center;
                 }
                 float opacity = h.Id == _flyerPendingId ? 0 : h.Opacity;
                 if (layer.Opacity != opacity)

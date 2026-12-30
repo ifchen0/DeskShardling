@@ -18,6 +18,8 @@ public sealed class Husk
     public float Opacity { get; internal set; }
     internal bool Revealed => Opacity >= 1;
     internal bool Cleared;                              // the toy has been off it since it showed
+    internal bool Hot;                                  // red: goes off when touched, instead of just breaking
+    internal Vector2 Vel;                               // sliding a little, pushed by one going off, DIPs per second
 
     /// <summary>Drawing extent, scene DIPs (the rim included).</summary>
     public Rect Bounds { get; internal set; }
@@ -58,6 +60,8 @@ public sealed class Husk
 /// per frame. The cursor passing over it, or the toy bumping into it, breaks it into chips.
 /// Rarely a trip leaves a trail of them instead: one every short step, like a slow-motion exposure.
 /// At most <see cref="MaxHusks"/> stay: each new one past that breaks the oldest as it shows.
+/// A few are red (<see cref="Husk.Hot"/>): touched, one goes off, pushing the husks around it
+/// a little way off and making the toy flinch. It breaks nothing else, so none sets off another.
 /// </summary>
 public sealed partial class ToyScene
 {
@@ -66,9 +70,11 @@ public sealed partial class ToyScene
     private const double HuskChance = 0.02;             // per act that changes the shape's pose: a rare sight
     private const double MorphHuskChance = 0.1;         // per rearrange: the shapes are the best part
 #if DEBUG
-    private const double TrailChance = 0.5;             // easy to see while trying it out
+    private const double HotChance = 0.5;               // easy to see while trying it out
+    private const double TrailChance = 0.5;
     private const double ThrowTrailChance = 0.5;
 #else
+    private const double HotChance = 0.05;              // per husk left
     private const double TrailChance = 0.03;            // per trip long enough to lay one
     private const double ThrowTrailChance = 0.1;        // per throw: trips are mostly short, throws go far
 #endif
@@ -78,6 +84,13 @@ public sealed partial class ToyScene
     private const float TrailToSpeed = 0.3f;            // and end by this, so none sit at the release or the stop
     private const float TrailSpin = 8;                  // rad/s at least, given at the release, so the copies turn
     private const int TrailCount = 5;
+    private static readonly Rgb HotTint = new(255, 0, 0);  // the glass only: its edges stay white, so it differs just a little
+    private const float BlastRange = 6;                 // body radii from the red one's centre
+    private const float BlastSlide = 20;                // DIPs a husk right beside it is pushed, less farther off
+    private const float SlideDrag = 9;                  // per second
+    private const float BlastNudge = 60;                // and to the toy right beside it: a flinch, it stays about where it is
+    private const float CrumbSpeed = 1500;              // DIPs per second the fastest bits start at
+    private const float CrumbDrag = 9;                  // per second: nearly all the way in the first moment
     private const float TrailGap = 1.5f;                // body radii between copies: they overlap a little
 
     private static readonly IdleAct[] HuskActs =
@@ -179,7 +192,7 @@ public sealed partial class ToyScene
             if (dist < gap) return;
             back = d / dist * (dist - gap);         // a fast throw passes the mark between frames: back onto it, for even gaps
         }
-        var h = CaptureHusk();
+        var h = CaptureHusk(_rng.NextDouble() < HotChance);
         h.Move(-back);
         _trailLast = DisplayP - back;
         _trailLeft--;
@@ -214,13 +227,13 @@ public sealed partial class ToyScene
         _huskDue = true;
     }
 
-    /// <summary>The glass as drawn right now, without water, eyes, glow or flashes.</summary>
-    private Husk CaptureHusk()
+    /// <summary>The glass as drawn right now, without water, eyes, glow or flashes; red if <paramref name="hot"/>.</summary>
+    private Husk CaptureHusk(bool hot = false)
     {
         bool broken = State != ToyState.Intact;
         var deform = broken ? Matrix3x2.Identity : Deform();
         var centre = DisplayP;
-        var tint = Tints[_hueIndex];
+        var tint = hot ? HotTint : Tints[_hueIndex];
         var tris = new List<(Husk.Tri t, float z)>();
         foreach (var s in _shards)
         {
@@ -252,6 +265,7 @@ public sealed partial class ToyScene
             Outline = outline,
             LineScale = lineScale,
             Broken = broken,
+            Hot = hot,
             Center = c,
             Radius = outline.Count == 0 ? 0 : outline.Max(p => Vector2.Distance(p, c)),
             Bounds = new Rect(minX, minY, maxX - minX, maxY - minY),
@@ -262,13 +276,16 @@ public sealed partial class ToyScene
     private void UpdateHusks(float dt)
     {
         _husksChanged = false;
+#if DEBUG
+        HotDemo();
+#endif
         if (_huskDue)
         {
             _huskDue = false;
             if (_trailLeft == 0)
             {
                 _pendingHusks.Clear();                  // a later pose replaces one not yet left behind
-                if (HuskRoom) _pendingHusks.Add(CaptureHusk());
+                if (HuskRoom) _pendingHusks.Add(CaptureHusk(_rng.NextDouble() < HotChance));
             }
         }
         CheckThrowTrail();
@@ -293,6 +310,18 @@ public sealed partial class ToyScene
             _husksChanged = true;
         }
 
+        // Pushed by one going off: a short slide, stopped by the edges.
+        foreach (var k in _husks)
+        {
+            if (k.Vel == Vector2.Zero) continue;
+            var to = k.Center + k.Vel * dt;
+            if (Field != null) to = Field.Confine(to, k.Radius).p;
+            k.Move(to - k.Center);
+            k.Vel *= MathF.Exp(-SlideDrag * dt);
+            if (k.Vel.LengthSquared() < 9) k.Vel = Vector2.Zero;
+            _husksChanged = true;
+        }
+
         // Touched: by the cursor passing over it, or by the toy running into it.
         var cursor = Cursor;
         var cursorVel = cursor is { } now && _huskPrevCursor is { } before && dt > 0 ? (now - before) / dt : Vector2.Zero;
@@ -304,15 +333,115 @@ public sealed partial class ToyScene
             if (!k.Revealed) continue;
             // The toy only breaks it by coming back: not while still stepping out of it.
             bool bumped = State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < HuskBumpReach(k);
-            if (!bumped) k.Cleared = true;
-            if (cursor is { } p && k.Contains(p)) Crumble(k, p, cursorVel);
-            else if (bumped && k.Cleared) Crumble(k, DisplayP, Vel);
+            if (k.Vel != Vector2.Zero) k.Cleared = false;   // pushed up against the toy: not its doing either
+            else if (!bumped) k.Cleared = true;
+            if (cursor is { } p && k.Contains(p)) Break(k, p, cursorVel);
+            else if (bumped && k.Cleared) Break(k, DisplayP, Vel);
         }
         if (cursor is { } q && _flyerHusk is { } fh && fh.Contains(q)) BreakFlyer(q, cursorVel);   // caught in the air
     }
 
     /// <summary>How near the toy's centre must come to a husk's to bump it.</summary>
     private float HuskBumpReach(Husk h) => 0.75f * BodyRadius + 0.6f * h.Radius;
+
+    /// <summary>A husk touched: it crumbles, or a red one goes off.</summary>
+    private void Break(Husk h, Vector2 at, Vector2 push)
+    {
+        if (h.Hot) Blast(h, push);
+        else Crumble(h, at, push);
+    }
+
+    /// <summary>Each face cut into small uneven triangles; those facing away more coarsely, being hardly seen.</summary>
+    private (Husk.Tri, Vector3[])[] CrumbsOf(Husk h)
+    {
+        var bits = new List<(Husk.Tri, Vector3[])>();
+        foreach (var t in h.Tris)
+        {
+            int n = t.Front ? 3 : 2;
+            var g = new Vector3[n + 1, n + 1];
+            for (int i = 0; i <= n; i++)
+                for (int j = 0; i + j <= n; j++)
+                {
+                    // Corners stay, points on a side slide along it, those inside move about.
+                    float a = i, b = j, c = n - i - j;
+                    if (a > 0 && b > 0) { float d = Rand(-0.3f, 0.3f); a += d; b -= d; }
+                    if (b > 0 && c > 0) { float d = Rand(-0.3f, 0.3f); b += d; c -= d; }
+                    if (a > 0 && c > 0) { float d = Rand(-0.3f, 0.3f); a += d; c -= d; }
+                    g[i, j] = (t.W[0] * a + t.W[1] * b + t.W[2] * c) / n;
+                }
+            for (int i = 0; i < n; i++)
+                for (int j = 0; i + j < n; j++)
+                {
+                    bits.Add((t, [g[i, j], g[i + 1, j], g[i, j + 1]]));
+                    if (i + j < n - 1) bits.Add((t, [g[i + 1, j], g[i + 1, j + 1], g[i, j + 1]]));
+                }
+        }
+        return bits.ToArray();
+    }
+
+    /// <summary>
+    /// A red husk gone in one go: small bits shoot out from its middle at all speeds, so they fill the space rather than
+    /// fly as a shell, nearly all the way in the first moment, and shrink to nothing.
+    /// </summary>
+    private void BurstApart(Husk h, Vector2 push)
+    {
+        _husks.Remove(h);
+        _husksChanged = true;
+        var burst = new Burst();
+        foreach (var (t, w) in CrumbsOf(h))
+        {
+            var c = (w[0] + w[1] + w[2]) / 3;
+            var away = new Vector2(c.X, c.Y) - h.Center;
+            away = away.LengthSquared() < 1 ? new Vector2(Rand(-1, 1), Rand(-1, 1)) : Vector2.Normalize(away);
+            float a = Rand(-0.35f, 0.35f);
+            away = Vector2.Transform(away, Matrix3x2.CreateRotation(a));
+            burst.Chips.Add(new Chip
+            {
+                Pos = new Vector2(c.X, c.Y),
+                Vel = push + away * CrumbSpeed * Rand(0.15f, 1),
+                V = w.Select(v => v - c).ToArray(),
+                N = t.N,
+                Tint = HotTint,
+                Rot = Quaternion.Identity,
+                Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(10, 30),
+                Life = Rand(0.1f, 0.2f),
+                Drag = CrumbDrag,
+                Crumb = true,
+            });
+        }
+        AddBurst(burst);
+    }
+
+    /// <summary>
+    /// A red husk goes off like a balloon: small bits all round, gone at once; the husks in range slide
+    /// a little way off and the toy flinches and gives a little, more the nearer it is. A toy held in the hand stays there.
+    /// </summary>
+    private void Blast(Husk h, Vector2 push)
+    {
+        GlassSfx.Pop(h.Center.X);
+        if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
+        BurstApart(h, push * 0.3f);
+        float range = BlastRange * BodyRadius;
+        foreach (var k in _husks)
+        {
+            var d = k.Center - h.Center;
+            float dist = d.Length();
+            if (dist < range) k.Vel += (dist > 1 ? d / dist : new Vector2(0, -1)) * (BlastSlide * SlideDrag * (1 - dist / range));
+        }
+
+        if (State != ToyState.Intact || Dragging || _leaving || _pop != Pop.None) return;
+        var off = DisplayP - h.Center;
+        float away = off.Length();
+        if (away >= range) return;
+        var dir = away > 1 ? off / away : new Vector2(0, -1);
+        float near = Math.Clamp((range - away) / (range - BodyRadius), 0, 1);
+        Interrupt();
+        // Several going off in a row add up only so far.
+        float speed = Vector2.Dot(Vel, dir), kick = BlastNudge * near;
+        Vel += dir * MathF.Max(0, MathF.Min(kick, BlastNudge - speed));
+        Squash(dir, 3f * near);
+        W += new Vector3(-dir.Y, dir.X, Rand(-0.6f, 0.6f)) * (1.2f * near);
+    }
 
     /// <summary>Break a husk into chips flying on with what touched it.</summary>
     private void Crumble(Husk h, Vector2 at, Vector2 push, bool sound = true)
@@ -321,7 +450,7 @@ public sealed partial class ToyScene
         _husks.Remove(h);
         _husksChanged = true;
         if (push.Length() > 1500) push = Vector2.Normalize(push) * 1500;
-        float burst = 40 + 0.15f * push.Length();
+        float speed = 40 + 0.15f * push.Length();
         var chips = new Burst();
         foreach (var t in h.Tris)
         {
@@ -331,9 +460,10 @@ public sealed partial class ToyScene
             chips.Chips.Add(new Chip
             {
                 Pos = new Vector2(c.X, c.Y),
-                Vel = push * Rand(0.25f, 0.55f) + away * burst * Rand(0.6f, 1.3f),
+                Vel = push * Rand(0.25f, 0.55f) + away * speed * Rand(0.6f, 1.3f),
                 V = t.W.Select(v => v - c).ToArray(),
                 N = t.N,
+                Tint = h.Hot ? HotTint : null,
                 Rot = Quaternion.Identity,
                 Spin = new Vector3(Rand(-1, 1), Rand(-1, 1), Rand(-1, 1)) * Rand(4, 12),
                 Life = Rand(0.6f, 1.1f),
@@ -406,9 +536,9 @@ public sealed partial class ToyScene
     }
 
     /// <summary>Test: lay a husk of the cube as it stands now, centred on <paramref name="at"/>.</summary>
-    internal void TestPlaceHusk(Vector2 at)
+    internal void TestPlaceHusk(Vector2 at, bool hot = false)
     {
-        var h = CaptureHusk();
+        var h = CaptureHusk(hot);
         h.Move(at - h.Center);
         h.Id = _nextHuskId++;
         h.Opacity = 1;
@@ -416,6 +546,28 @@ public sealed partial class ToyScene
         _husks.Add(h);
         _husksChanged = true;
     }
+
+#if DEBUG
+    private double _hotDemoAt = 4;
+    private int _hotDemo;
+
+    /// <summary>
+    /// Debug aid: with DS_HOT set, whenever no husks are left and the toy rests, the next layout is laid by it:
+    /// a red one alone, one amid plain ones, and two of them mixed with plain ones.
+    /// </summary>
+    private void HotDemo()
+    {
+        if (Environment.GetEnvironmentVariable("DS_HOT") is not { Length: > 0 } || Field == null) return;
+        if (_husks.Count > 0 || _bursts.Count > 0 || !AtRest) { _hotDemoAt = _time + 2; return; }
+        if (_time < _hotDemoAt) return;
+        // Toward the middle of its screen, where there is room.
+        var a = Field.Areas[Field.AreaFor(P)];
+        float gap = 2.2f * BodyRadius, side = P.X < a.X + a.Width / 2 ? 1 : -1;
+        string row = (_hotDemo++ % 3) switch { 0 => "R", 1 => "ppRpp", _ => "pRpRp" };
+        for (int i = 0; i < row.Length; i++)
+            TestPlaceHusk(Field.Confine(P + new Vector2(side * gap * (i + 1.2f), 0), BodyRadius).p, row[i] == 'R');
+    }
+#endif
 
     /// <summary>For the husk test: start an act that surely leaves a husk halfway through.</summary>
     internal void TestHuskAct(string name)

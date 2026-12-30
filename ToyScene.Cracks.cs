@@ -58,6 +58,8 @@ public sealed partial class ToyScene
         public Quaternion Rot;
         public Vector3 Spin;                             // rad/s
         public float Life, Age;
+        public float Drag = ChipDrag;                    // per second
+        public bool Crumb;                               // of a burst husk: shrinks away as it flies, instead of fading at the end
         public Rgb? Tint;                                // of another glass than the cube's
     }
 
@@ -87,7 +89,7 @@ public sealed partial class ToyScene
         foreach (var c in b.Chips)
         {
             // Drag stops a chip within this; off a wall it comes back at half speed, so at most half of it behind the start.
-            var way = c.Vel * ((1 - MathF.Exp(-ChipDrag * c.Life)) / ChipDrag);
+            var way = c.Vel * ((1 - MathF.Exp(-c.Drag * c.Life)) / c.Drag);
             float pad = c.V.Max(v => v.Length()) + 2;
             box.Add(c.Pos + way, pad);
             box.Add(c.Pos - way / 2, pad);
@@ -176,7 +178,7 @@ public sealed partial class ToyScene
             var c = chips[i];
             c.Age += dt;
             if (c.Age >= c.Life) { chips.RemoveAt(i); continue; }
-            c.Vel *= MathF.Exp(-ChipDrag * dt);
+            c.Vel *= MathF.Exp(-c.Drag * dt);
             c.Spin *= MathF.Exp(-1.5f * dt);
             c.Pos += c.Vel * dt;
             c.Rot = Integrate(c.Rot, c.Spin, dt);
@@ -202,8 +204,9 @@ public sealed partial class ToyScene
         var tint = Tints[_hueIndex];
         foreach (var c in burst.Chips)
         {
-            float fade = Math.Clamp((c.Life - c.Age) / 0.3f, 0, 1);
-            var pts = c.V.Select(v => new Vector3(c.Pos, 0) + Vector3.Transform(v, c.Rot)).ToArray();
+            float fade = c.Crumb ? 1 : Math.Clamp((c.Life - c.Age) / 0.3f, 0, 1);
+            float u = c.Age / c.Life, scale = c.Crumb ? 1 - u * u : 1;
+            var pts = c.V.Select(v => new Vector3(c.Pos, 0) + Vector3.Transform(v * scale, c.Rot)).ToArray();
             var n = Vector3.Transform(c.N, c.Rot);
             if (n.Z < 0) n = -n;
             float diffuse = MathF.Max(0, Vector3.Dot(n, Light));

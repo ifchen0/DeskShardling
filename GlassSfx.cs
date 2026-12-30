@@ -107,6 +107,15 @@ internal static class GlassSfx
                        tinkles: 0, length: 0.25), at.X);
     }
 
+    /// <summary>A red husk going off: a single short glass crack, a little lower than a husk's break, no pieces after it.</summary>
+    public static void Pop(float x)
+    {
+        if (!Enabled) return;
+        var rng = new Random(HashCode.Combine((int)x, Environment.TickCount64));
+        Play(MakeBreak(rng, pitch: 1.0 + (rng.NextDouble() - 0.5) * 0.08, volume: 0.11,
+                       tinkles: 0, length: 0.14), x);
+    }
+
     private static int Seed(Vector2 at, Vector2 push) =>
         HashCode.Combine((int)at.X, (int)at.Y, (int)push.X, (int)push.Y, Environment.TickCount64 / 100);
 

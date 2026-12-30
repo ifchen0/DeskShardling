@@ -411,7 +411,7 @@ public sealed partial class ToyScene
             var push = new Vector2(_flyer.V.X, _flyer.V.Z * DepthToScreen);
             if (LogTouches) TossTouchLog.AddRange(touches);
             foreach (var p in touches)
-                foreach (var hit in _husks.Where(k => k.Revealed && k.Contains(p)).ToList()) Crumble(hit, p, push);
+                foreach (var hit in _husks.Where(k => k.Revealed && k.Contains(p)).ToList()) Break(hit, p, push);
             touches.Clear();
         }
         if (_flyer.Knocked > 0) { GlassSfx.Knock(_flyer.Knocked * 2, _flyer.X.X); _flyer.Knocked = 0; }   // a small piece: a light tap
@@ -420,7 +420,7 @@ public sealed partial class ToyScene
         if (_flyer.Junk)
         {
             var at = SeenOf(_flyer.X);
-            foreach (var under in _husks.Where(k => k.Revealed && k.Contains(at)).ToList()) Crumble(under, at, Vector2.Zero);
+            foreach (var under in _husks.Where(k => k.Revealed && k.Contains(at)).ToList()) Break(under, at, Vector2.Zero);
         }
         var h = _flyerHusk;
         _flyer = null;

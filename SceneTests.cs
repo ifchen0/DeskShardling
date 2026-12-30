@@ -966,6 +966,57 @@ internal static class SceneTests
         }
     }
 
+    /// <summary>
+    /// Red husks going off: a sheet per layout (R red, p plain, the cube left of the row), a frame per row, the cursor
+    /// touching the last one. Then many blasts by a screen edge, counting the cube's breaks (should be none).
+    /// Run with <c>--hot-test &lt;dir&gt;</c>.
+    /// </summary>
+    public static void RunHot(string dir)
+    {
+        const int W = 900, H = 220;
+        Directory.CreateDirectory(dir);
+        using var cam = new Camera();
+        foreach (var row in new[] { "Rpp", "ppRpp", "pRpRp" })
+        {
+            var s = NewScene(stir: false);
+            s.OpaqueWater = false; s.HideEyes = false;
+            for (double t = 0; t < WarmUp; t += Dt) s.Step(Dt);
+            var home = s.P;
+            float gap = 2.2f * s.BodyRadius;
+            for (int i = 0; i < row.Length; i++) s.TestPlaceHusk(home + new Vector2(gap * (i + 1.2f), 0), row[i] == 'R');
+            var view = home + new Vector2(120, 0);
+            var px = new List<byte>(cam.Shoot(s, view, 2, W, H, null));
+            int red = row.LastIndexOf('R');
+            s.Cursor = home + new Vector2(gap * (red + 1.2f), 60); s.Step(Dt);
+            s.Cursor = home + new Vector2(gap * (red + 1.2f), 0); s.Step(Dt);
+            float top = 0;
+            for (int f = 0; f < 60; f++)
+            {
+                if (f is 1 or 3 or 5 or 7 or 10 or 14) px.AddRange(cam.Shoot(s, view, 2, W, H, null));
+                s.Step(Dt);
+                top = MathF.Max(top, s.Vel.Length());
+            }
+            File.WriteAllBytes(Path.Combine(dir, $"hot_{row}.png"), IconExport.EncodePng(W, H * 7, px.ToArray()));
+            Console.WriteLine(FormattableString.Invariant($"{row}: left {s.Husks.Count}, cube moved {s.P.X - home.X:0},{s.P.Y - home.Y:0}, husks at {string.Join(" ", s.Husks.Select(k => $"{(k.Center.X - home.X) / gap - 0.2f:0.00}"))}, top speed {top:0}, {s.State}"));
+        }
+
+        int broke = 0;
+        for (int seed = 0; seed < 100; seed++)
+        {
+            var s = NewScene(stir: false);
+            s.Reseed(seed);
+            s.P = new Vector2(25, 300);
+            for (int k = 0; k < 6; k++)
+            {
+                for (int i = 0; i < 5; i++) s.TestPlaceHusk(s.P + new Vector2(45 * (i + 1), 0), hot: true);
+                s.Cursor = s.P + new Vector2(45, 0);
+                for (double t = 0; t < 1; t += Dt) { s.Step(Dt); s.Cursor = null; if (s.State != ToyState.Intact) { broke++; break; } }
+                if (s.State != ToyState.Intact) break;
+            }
+        }
+        Console.WriteLine($"by the edge: {broke} of 100 broke");
+    }
+
     // ---------------------------------------------------------------- husk gif
 
     /// <summary>
