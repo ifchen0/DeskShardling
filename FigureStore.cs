@@ -198,6 +198,9 @@ internal static class FigureStore
     /// <summary>A built-in one for a weather line's tag (rain, hot, cold).</summary>
     internal static Figure? ForWeather(string tag) => OneOf(Moments.First(m => m.Tag == tag).Words.Split(' '));
 
+    /// <summary>Any built-in one, fitting or not.</summary>
+    internal static Figure? Any() => OneOf(BuiltIn.Value.Select(g => g.Key).ToArray());
+
     private static Figure? Fitting(DateTime now) => OneOf(WordsAt(now));
 
     private static Figure? OneOf(string[] fitting)

@@ -188,6 +188,59 @@ internal static class SceneTests
     }
 
     /// <summary>
+    /// Every trick the menu can ask for, from rest with the cursor on the cube, and while it is on its way or in
+    /// pieces: does it start, how soon, and is the cube whole again after; then how often each is picked.
+    /// </summary>
+    public static void RunDeeds()
+    {
+        foreach (var act in ToyScene.DeedNames)
+            foreach (var from in new[] { "rest", "trip", "pieces" })
+            {
+                var scene = NewScene(stir: false);
+                scene.SampleBackdrop = (_, _) => new Rgb(40, 60, 80);
+                for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+                var home = scene.P;
+                if (from == "rest") scene.Cursor = home + new Vector2(5, 5);
+                if (from == "trip") scene.TestGlide(home + new Vector2(200, 0));
+                if (from == "pieces") scene.TestAct("Morph");
+                for (int i = 0; i < 30; i++) scene.Step(Dt);
+                scene.Perform(new ToyScene.Deed(act, act == ToyScene.PictureDeed ? FigureStore.Any() : null));
+                double began = -1, picture = -1;
+                string did = "";
+                for (double t = 0; t < 40; t += Dt)
+                {
+                    scene.Step(Dt);
+                    if (began < 0 && !scene.DeedWaiting) { began = t; did = scene.ActName; }
+                    if (began >= 0 && picture < 0 && scene.Husks.Any(h => h.Drawing != null)) picture = t;
+                    if (began >= 0 && t > began + 3) scene.Cursor = null;
+                }
+                Console.WriteLine($"{act} from {from}: begins at {began:0.00} s as {did}{(act == ToyScene.PictureDeed ? $", picture at {picture:0.00} s" : "")}, after 40 s whole={scene.State == ToyState.Intact}");
+            }
+        for (int run = 0; run < 5; run++)
+        {
+            // Asked for with the cursor on the cube: it stands there under a still cursor, then a moving one, until that comes back.
+            var scene = NewScene(stir: false);
+            for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
+            var home = scene.P;
+            void For(double seconds, Func<double, Vector2> at) { for (double t = 0; t < seconds; t += Dt) { scene.Cursor = home + at(t); scene.Step(Dt); } }
+            scene.Cursor = home;
+            scene.Perform(new ToyScene.Deed(ToyScene.PictureDeed, FigureStore.Any()));
+            For(5, _ => Vector2.Zero);
+            int still = scene.Husks.Count;
+            float side = scene.P.X > home.X ? -1 : 1;       // away from the cube
+            For(0.5, t => new Vector2(side * (float)t * 300, 0));
+            int left = scene.Husks.Count;
+            For(0.5, t => new Vector2(side * (150 - (float)t * 300), 0));
+            Console.WriteLine($"picture under the cursor: {still} while it rests, {left} once it left, {scene.Husks.Count} after it came back");
+        }
+        ToyScene.Deed? last = null;
+        var picks = new List<string>();
+        for (int i = 0; i < 1900; i++) picks.Add((last = ToyScene.PickDeed(last, FigureStore.Any)).Act);
+        Console.WriteLine(string.Join(", ", picks.GroupBy(p => p).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}")) +
+                          $"; same twice in a row: {picks.Zip(picks.Skip(1)).Count(p => p.First == p.Second)}");
+    }
+
+    /// <summary>
     /// A month of winter days, a line every 20 minutes for 9 hours a day: how often a weather line comes, and how far
     /// apart; then a picture left for each kind of weather, with chance poses due meanwhile.
     /// </summary>
@@ -211,14 +264,22 @@ internal static class SceneTests
                 for (double t = 0; t < WarmUp; t += Dt) scene.Step(Dt);
                 var home = scene.P;
                 var f = FigureStore.ForWeather(tag)!;
-                scene.LeaveFigure(f);
+                int told = 0;
+                scene.LeaveFigure(f, () => told++);
                 for (int i = 0; i < 60; i++) { scene.TestHuskDue(); scene.Step(Dt); }
                 bool early = scene.Husks.Count > 0;
                 scene.TestGlide(home + new Vector2(200, 0));
                 double shown = -1;
                 for (double t = 0; t < 15 && shown < 0; t += Dt) { scene.Step(Dt); if (scene.Husks.Count > 0) shown = t; }
                 bool right = scene.Husks.Count == 1 && scene.Husks[0].Drawing == f && Vector2.Distance(scene.Husks[0].Center, home) < 5;
-                Console.WriteLine($"{tag}: shows at {shown:0.00} s, the right picture where it stood={right}, early={early}");
+                Console.WriteLine($"{tag}: shows at {shown:0.00} s, the right picture where it stood={right}, early={early}, told on a touch={Touch()}");
+
+                // The cursor sweeps over it once: broken, and told once.
+                bool Touch()
+                {
+                    for (double t = 0; t < 1.5; t += Dt) { scene.Cursor = home + new Vector2(-150 + (float)t * 200, 0); scene.Step(Dt); }
+                    return told == 1 && scene.Husks.Count == 0;
+                }
             }
     }
 

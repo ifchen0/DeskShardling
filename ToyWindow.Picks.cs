@@ -8,14 +8,14 @@ namespace DeskShardling;
 /// installed; the notes go along only while they are quoted (that is the user's leave to send them).
 ///
 /// The picks are a stock, kept between runs: filled when the option is turned on, refilled in the
-/// background once the last one is said, so Say something rarely finds it empty. When the user comes
+/// background once the last one is said, so Do something rarely finds it empty. When the user comes
 /// back to the computer (the toy starting, or input after a long absence) the stock, fresh or refilled
 /// for the occasion, is offered without being pushed: coming back is when the user is busiest, and a
 /// timed bubble is easily missed. Instead the toy peeks at the cursor more while it has something to
 /// say, and says the next pick when the cursor comes near enough that it watches it, until the stock
 /// runs out; never over another bubble, only a while after the last one is gone, and at least
 /// <see cref="PickGap"/> after the last pick it said by itself. A refill made after
-/// that is kept for Say something only.
+/// that is kept for Do something only.
 /// </summary>
 internal sealed partial class ToyWindow
 {
@@ -107,7 +107,7 @@ internal sealed partial class ToyWindow
 
     /// <summary>
     /// Every frame: it has watched the nearby cursor for a moment, so it says the next pick. Never over a
-    /// bubble that is up (a Say something, a quote, a Claude line), and only once <see cref="PickCooldown"/>
+    /// bubble that is up (one asked for, a quote, a Claude line), and only once <see cref="PickCooldown"/>
     /// has passed since the last one went, so nothing follows straight on from another bubble, and
     /// <see cref="PickGap"/> since the last pick it said this way.
     /// </summary>

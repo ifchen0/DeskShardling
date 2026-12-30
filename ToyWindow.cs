@@ -78,6 +78,11 @@ internal static class Program
             SceneTests.RunFigures(args[1]);
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "--deed-test")
+        {
+            SceneTests.RunDeeds();
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "--weather-test")
         {
             SceneTests.RunWeather();
@@ -744,9 +749,9 @@ internal sealed partial class ToyWindow : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        // Say something: one of Claude's picks if one is waiting, else a built-in line or a quote.
-        AppendMenu(menu, MF_STRING, MenuSay, "Say something");
-        AppendMenu(menu, MF_STRING | (_said == null ? MF_GRAYED : 0), MenuSayAgain, "Say that again");
+        // Do something: say a line (see SayNow) or do a trick.
+        AppendMenu(menu, MF_STRING, MenuDo, "Do something");
+        AppendMenu(menu, MF_STRING | (_said == null && _lastDeed == null ? MF_GRAYED : 0), MenuDoAgain, "Do that again");
         if (ChatEnabled) AppendMenu(menu, MF_STRING, MenuChatOpen, "Chat with Claude");
         // Every setting in one flat submenu, grouped: quotes, Claude activity, water, the app itself.
         var settings = CreatePopupMenu();

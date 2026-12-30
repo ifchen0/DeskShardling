@@ -7,7 +7,7 @@ namespace DeskShardling;
 
 /// <summary>
 /// Things to say in a speech bubble above the shape: the toy's own built-in lines (<see cref="LinePack"/>) and,
-/// when the user lets it, quotes from their notes, about half and half. On request (Say something), or by
+/// when the user lets it, quotes from their notes, about half and half. On request (Do something), or by
 /// itself now and then when that is on; never by itself while the user is typing, away, presenting or in Do
 /// Not Disturb, or while the shape is busy.
 /// </summary>
@@ -127,8 +127,32 @@ internal sealed partial class ToyWindow
         _lastInputTick != 0 && UserInput.SecondsSince(_lastInputTick) < 120 &&
         SHQueryUserNotificationState(out int state) == 0 && state == QUNS_ACCEPTS_NOTIFICATIONS;
 
+    private const double SpeakShare = 0.5;              // "Do something": how often that is saying something
+    private ToyScene.Deed? _lastDeed;                   // the trick last asked for, unless it said something since
+
+    /// <summary>"Do something" from the menu: say something or do a trick, about half and half.</summary>
+    private void DoNow(double t)
+    {
+        bool speak = Random.Shared.NextDouble() < SpeakShare || !_scene.TakesDeeds;
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("DS_LINE") is { Length: > 0 }) speak = true;
+        if (Environment.GetEnvironmentVariable("DS_ACT") is { Length: > 0 }) speak = false;
+#endif
+        if (speak) { SayNow(t); return; }
+        var deed = ToyScene.PickDeed(_lastDeed, () => _scene.NextFigure?.Invoke() ?? FigureStore.Any());
+        _scene.Perform(deed);
+        _lastDeed = deed;
+    }
+
+    /// <summary>"Do that again": the last line, or the trick if one was asked for since. Its idle acts don't count, or the line would soon be out of reach.</summary>
+    private void DoAgain(double t)
+    {
+        if (_lastDeed is { } deed) _scene.Perform(deed);
+        else SayAgain(t);
+    }
+
     /// <summary>
-    /// "Say something" from the menu: Claude's next pick if one is waiting, else a line (<see cref="NextLine"/>),
+    /// Say something now: Claude's next pick if one is waiting, else a line (<see cref="NextLine"/>),
     /// never a wait (an empty stock is refilled in the background, once the gap since the last try is
     /// over).
     /// </summary>
@@ -159,12 +183,25 @@ internal sealed partial class ToyWindow
         if (q.Shown && _lines.Nod() is { } nod) q = q.With(nod);
         if (!ShowQuote(q, t)) return false;
         _said = q;
-        // Said about the weather, it leaves a picture of it where it stood: easy to miss otherwise.
-        if (q.Weather is { } w && FigureStore.ForWeather(w) is { } f) _scene.LeaveFigure(f);
+        _lastDeed = null;
+        // Said about the weather, it leaves a picture of it where it stood: easy to miss otherwise. Broken by the cursor, that has it say the line again.
+        if (q.Weather is { } w && FigureStore.ForWeather(w) is { } f) _scene.LeaveFigure(f, () => _retell = q);
         return true;
     }
 
-    /// <summary>"Say that again" from the menu: the last line once more, with its panel if it had one.</summary>
+    private Quote? _retell;                             // its picture was just broken: to be said again
+
+    /// <summary>Every frame: say the line of a broken picture again, once it is free to; no new picture this time.</summary>
+    private void Retell(double t)
+    {
+        if (_retell is not { } q || Showing || _pressed || _scene.Dragging || _scene.State != ToyState.Intact) return;
+        _retell = null;
+        if (!ShowQuote(q, t)) return;
+        _said = q;
+        _lastDeed = null;
+    }
+
+    /// <summary>The last line once more, with its panel if it had one.</summary>
     private void SayAgain(double t)
     {
         if (_said is not { } q) return;
@@ -261,6 +298,7 @@ internal sealed partial class ToyWindow
     /// <summary>Every frame while shown: follow the shape, fade in and out. True while it is still changing.</summary>
     private bool UpdateBubble(double t)
     {
+        Retell(t);
         RecallBubble(t);
         _scene.Talking = Showing;
         if (_bubble == null || _gfx == null) return false;
@@ -372,8 +410,8 @@ internal sealed partial class ToyWindow
 
     // ------------------------------------------------------------ menu
 
-    private const int MenuExit = 2, MenuSay = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
-                      MenuQuotesToggle = 14, MenuNotesToggle = 18, MenuSayAgain = 15;
+    private const int MenuExit = 2, MenuDo = 3, MenuFolder = 4, MenuSettings = 5, MenuHelp = 6, MenuClaude = 9, MenuFrequency = 10,
+                      MenuQuotesToggle = 14, MenuNotesToggle = 18, MenuDoAgain = 15;
 
     /// <summary>
     /// The talking group of Settings, two ticks (on when ticked), each with what belongs to it indented and
@@ -452,11 +490,11 @@ internal sealed partial class ToyWindow
         double t = _clock.Elapsed.TotalSeconds;
         switch (cmd)
         {
-            case MenuSay:
-                SayNow(t);
+            case MenuDo:
+                DoNow(t);
                 return true;
-            case MenuSayAgain:
-                SayAgain(t);
+            case MenuDoAgain:
+                DoAgain(t);
                 return true;
             case MenuFolder:
                 PickNotesFolder(t);

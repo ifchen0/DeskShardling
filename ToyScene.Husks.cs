@@ -19,7 +19,9 @@ public sealed class Husk
     internal bool Revealed => Opacity >= 1;
     internal bool Cleared;                              // the toy has been off it since it showed
     internal bool Hot;                                  // red: goes off when touched, instead of just breaking
-    internal bool Meant;                                // left on purpose: a chance pose doesn't take its place
+    internal bool Meant;                                // left on purpose: a chance pose doesn't take its place,
+    internal Action? Touched;                           // ...what to do when the cursor breaks it
+    internal bool CursorOff;                            // ...and a cursor it shows under breaks it only by coming back
     internal Figure? Drawing;                           // a drawing instead of the cube (see ToyScene.Figure)
     internal Quaternion Turn;                           // ...how it stands, and its size
     internal float Size;
@@ -373,8 +375,14 @@ public sealed partial class ToyScene
             bool bumped = State == ToyState.Intact && Vector2.Distance(DisplayP, k.Center) < HuskBumpReach(k);
             if (k.Vel != Vector2.Zero) k.Cleared = false;   // pushed up against the toy: not its doing either
             else if (!bumped) k.Cleared = true;
-            if (cursor is { } p && k.Contains(p)) Break(k, p, cursorVel);
-            else if (bumped && k.Cleared) Break(k, DisplayP, Vel);
+            bool touched = cursor is { } on && k.Contains(on);
+            if (!touched) k.CursorOff = true;
+            if (touched && (k.CursorOff || !k.Meant))
+            {
+                Break(k, cursor!.Value, cursorVel);
+                k.Touched?.Invoke();
+            }
+            else if (!touched && bumped && k.Cleared) Break(k, DisplayP, Vel);
         }
         if (cursor is { } q && _flyerHusk is { } fh && fh.Contains(q)) BreakFlyer(q, cursorVel);   // caught in the air
     }

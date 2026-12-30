@@ -1328,6 +1328,7 @@ public sealed partial class ToyScene
             _drowsy = MathF.Max(0, _drowsy - (float)dt / 0.35f);
         if (_act != IdleAct.Shrink && _travel != Travel.Vanish && _pop == Pop.None && _shrink != 1)
             _shrink = _shrink < 1 ? MathF.Min(1, _shrink + (float)dt / 0.25f) : MathF.Max(1, _shrink - (float)dt / 0.25f);
+        UpdateDeed();
         if (_act == IdleAct.None)
         {
             if (!Calm) { _idleWait = Math.Max(_idleWait, 10); return; }
@@ -1364,7 +1365,8 @@ public sealed partial class ToyScene
                 UpdateRecolour();
                 break;
             case IdleAct.Blend:
-                if (_cursorInside)
+                if (!_cursorInside) _blendUnseen = false;
+                else if (!_blendUnseen)
                 {
                     // Spotted: give up; the colour fades back quickly once the act is over.
                     _wide = MathF.Max(_wide, 0.6f);
@@ -1577,6 +1579,7 @@ public sealed partial class ToyScene
                 _actDur = _variant == RollFail ? Rand(0.9f, 1.2f) : Rand(0.6f, 0.9f);
                 break;
             case IdleAct.Blend:
+                _blendUnseen = false;
                 _blendHold = Rand(20, 60);       // a real attempt at hiding, not a passing trick
                 _actDur = BlendIn + _blendHold + BlendOut;
                 break;

@@ -67,13 +67,14 @@ public sealed partial class ToyScene
         return _rng.NextDouble() < FigureChance ? NextFigure() : null;
     }
 
-    /// <summary>Leave this drawing here once the toy steps off, in place of any pose waiting to be left.</summary>
-    internal void LeaveFigure(Figure f)
+    /// <summary>Leave this drawing here once the toy steps off, in place of any pose waiting to be left; <paramref name="touched"/> is called when the cursor breaks it.</summary>
+    internal void LeaveFigure(Figure f, Action? touched = null)
     {
         if (!HuskRoom || State != ToyState.Intact || _morph || _trailLeft > 0) return;
         _pendingHusks.Clear();
         var h = FigureHusk(f, false);
         h.Meant = true;
+        h.Touched = touched;
         _pendingHusks.Add(h);
     }
 

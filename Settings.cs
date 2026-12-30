@@ -16,7 +16,7 @@ public sealed class Settings
     public string? NotesFolder { get; set; }
 
     /// <summary>
-    /// Quote the notes folder (Say something, the timed bubbles, Claude's remarks); off, nothing is read
+    /// Quote the notes folder (Do something, the timed bubbles, Claude's remarks); off, nothing is read
     /// from it. Files from before it existed take it from <see cref="Quotes"/>, which used to mean both.
     /// </summary>
     public bool UseNotes { get; set; } = true;
