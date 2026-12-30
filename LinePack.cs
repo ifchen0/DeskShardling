@@ -96,16 +96,21 @@ internal sealed class LinePack
         return nod;
     }
 
-    private List<string>? _cutoffs;
+    private List<string>? _cutoffs, _refusals;
 
     /// <summary>
     /// What it says when its panel is broken before it had its say ("I wasn't done."); null if they couldn't
     /// be read.
     /// </summary>
-    public string? Cutoff()
+    public string? Cutoff() => AnyOf(ref _cutoffs, "cutoffs");
+
+    /// <summary>What it says when asked to do something once too often ("Enough."); null if they couldn't be read.</summary>
+    public string? Refusal() => AnyOf(ref _refusals, "refusals");
+
+    private static string? AnyOf(ref List<string>? lines, string kind)
     {
-        _cutoffs ??= Parse(Read(PackName(CultureInfo.CurrentUICulture), "cutoffs") ?? "").Select(l => l.Text).ToList();
-        return _cutoffs.Count == 0 ? null : _cutoffs[Random.Shared.Next(_cutoffs.Count)];
+        lines ??= Parse(Read(PackName(CultureInfo.CurrentUICulture), kind) ?? "").Select(l => l.Text).ToList();
+        return lines.Count == 0 ? null : lines[Random.Shared.Next(lines.Count)];
     }
 
     /// <summary>Whether a line's tag holds at <paramref name="now"/> (seasons as north of the equator).</summary>

@@ -133,6 +133,7 @@ internal sealed partial class ToyWindow
     /// <summary>"Do something" from the menu: say something or do a trick, about half and half.</summary>
     private void DoNow(double t)
     {
+        if (HadEnough(t)) return;
         bool speak = Random.Shared.NextDouble() < SpeakShare || !_scene.TakesDeeds;
 #if DEBUG
         if (Environment.GetEnvironmentVariable("DS_LINE") is { Length: > 0 }) speak = true;
@@ -147,8 +148,32 @@ internal sealed partial class ToyWindow
     /// <summary>"Do that again": the last line, or the trick if one was asked for since. Its idle acts don't count, or the line would soon be out of reach.</summary>
     private void DoAgain(double t)
     {
-        if (_lastDeed is { } deed) _scene.Perform(deed);
-        else SayAgain(t);
+        if (_lastDeed is not { } deed) SayAgain(t);
+        else if (!HadEnough(t)) _scene.Perform(deed);
+    }
+
+    private const int MaxAsks = 5;                      // asked this often within the window, it refuses the next one
+    private const double AskWindow = 60, SulkTime = 120;    // seconds
+    private readonly Queue<double> _asks = new();
+    private double _sulkUntil = double.NegativeInfinity;
+
+    /// <summary>It refused a moment ago: the menu offers neither anything new nor the last again meanwhile.</summary>
+    private bool Sulking => _clock.Elapsed.TotalSeconds < _sulkUntil;
+
+    /// <summary>Counts a request; true if that was one too many in a short while: it says so, crossly, and turns away.</summary>
+    private bool HadEnough(double t)
+    {
+        while (_asks.Count > 0 && t - _asks.Peek() > AskWindow) _asks.Dequeue();
+        if (_asks.Count < MaxAsks) { _asks.Enqueue(t); return false; }
+        if (_lines.Refusal() is not { } line || !ShowQuote(new Quote(line, "DeskShardling", Face: "Cross"), t)) return false;
+        _scene.TurnAway(_bubbleEnd - t);
+        _asks.Clear();
+        _sulkUntil = t + SulkTime;
+#if DEBUG
+        // Debug aid: DS_SULK=<seconds> until it is over it.
+        if (double.TryParse(Environment.GetEnvironmentVariable("DS_SULK"), out double sulk)) _sulkUntil = t + sulk;
+#endif
+        return true;
     }
 
     /// <summary>

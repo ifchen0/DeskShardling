@@ -750,8 +750,8 @@ internal sealed partial class ToyWindow : IDisposable
     {
         var menu = CreatePopupMenu();
         // Do something: say a line (see SayNow) or do a trick.
-        AppendMenu(menu, MF_STRING, MenuDo, "Do something");
-        AppendMenu(menu, MF_STRING | (_said == null && _lastDeed == null ? MF_GRAYED : 0), MenuDoAgain, "Do that again");
+        AppendMenu(menu, MF_STRING | (Sulking ? MF_GRAYED : 0), MenuDo, Sulking ? "Do something (not in the mood)" : "Do something");
+        AppendMenu(menu, MF_STRING | (Sulking || _said == null && _lastDeed == null ? MF_GRAYED : 0), MenuDoAgain, "Do that again");
         if (ChatEnabled) AppendMenu(menu, MF_STRING, MenuChatOpen, "Chat with Claude");
         // Every setting in one flat submenu, grouped: quotes, Claude activity, water, the app itself.
         var settings = CreatePopupMenu();

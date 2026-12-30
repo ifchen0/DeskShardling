@@ -1,0 +1,7 @@
+# What the toy says when it has been asked to do something too many times in a row and won't: one line each, written by hand.
+够了啊。
+不要。
+我要休息。
+换你表演。
+今天就先这样。
+等会儿再说。

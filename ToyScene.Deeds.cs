@@ -91,6 +91,13 @@ public sealed partial class ToyScene
         }
     }
 
+    /// <summary>Turn its face to the side the cursor isn't on for a while.</summary>
+    internal void TurnAway(double seconds)
+    {
+        float side = Cursor is { } c && c.X > P.X ? -1 : 1;
+        LookToward(P + new Vector2(side * LookRange * 1.3f, -0.2f * LookRange), seconds);
+    }
+
     internal bool DeedWaiting => _deed != null;
     internal string ActName => _morph ? nameof(IdleAct.Morph) : _act.ToString();
 }

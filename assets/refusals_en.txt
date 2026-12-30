@@ -1,0 +1,7 @@
+# What the toy says when it has been asked to do something too many times in a row and won't: one line each, written by hand.
+Enough.
+No.
+I'm on a break.
+Do it yourself.
+That's all for now.
+Ask me later.
