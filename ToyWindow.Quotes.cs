@@ -242,7 +242,6 @@ internal sealed partial class ToyWindow
         if (Environment.GetEnvironmentVariable("DS_LINE") is { Length: > 0 }) notes = false;
 #endif
         if (notes && Random.Shared.NextDouble() < NoteShare && _quotes.Next() is { } q) return q;
-        if (_settings.CheckWeather) Weather.Refresh();
         if (_settings.CheckHealth) SystemHealth.Refresh();
         return _lines.Next(DateTime.Now) ??(notes ? _quotes.Next() : null);
     }

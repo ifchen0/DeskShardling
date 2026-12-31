@@ -332,6 +332,10 @@ internal static class SceneTests
                     return told == 1 && scene.Husks.Count == 0;
                 }
             }
+        // Last the lookup, as the month above goes by the season: a dead HTTPS_PROXY shows what a failure does.
+        Weather.Refresh();
+        while (!Weather.State.Idle) Thread.Sleep(50);
+        Console.WriteLine($"lookup: {(Weather.Reading != null ? "answered" : "failed")}, next try in {Weather.State.Next.TotalMinutes:0} min");
     }
 
     /// <summary>Husks that are drawings: the cube glides off one, then the cursor passes over it. A row each; even rows light, the last red.</summary>
