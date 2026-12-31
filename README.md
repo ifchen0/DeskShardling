@@ -250,7 +250,8 @@ dotnet publish -c Release     # one self-contained exe in bin\Release\net8.0-win
 
 Requires the .NET 8 SDK. Drawing uses Direct2D and DirectComposition through
 [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (NuGet); the chat window uses
-Microsoft.Web.WebView2 (Core only) and [Markdig](https://github.com/xoofx/markdig).
+Microsoft.Web.WebView2 (Core only) and [Markdig](https://github.com/xoofx/markdig). Their licences, and the .NET
+runtime's, are in `THIRD-PARTY-LICENSES.txt`; go over it when a package is added or updated.
 
 Resident and purely decorative, so it is built to stay light: no WPF, no layered-window copy-back,
 nothing drawn while still, and in-place idle changes drawn at 30 fps.
