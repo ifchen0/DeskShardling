@@ -106,8 +106,10 @@ out, and nobody has looked them over. `FigureHusks` in the settings.
 The built-in shapes (`assets/figures.txt`, sources listed there) are made from open icon sets:
 [Material Design Icons](https://github.com/Templarian/MaterialDesign) and
 [MingCute](https://github.com/Richard9394/MingCute) (Apache 2.0),
-[Phosphor](https://github.com/phosphor-icons/core), [Fluent](https://github.com/microsoft/fluentui-system-icons)
-and Iconoven (MIT); their lines were straightened and cut into facets.
+[Phosphor](https://github.com/phosphor-icons/core), [Fluent](https://github.com/microsoft/fluentui-system-icons),
+[Iconaut](https://github.com/iconaut-design/icons), [UIX](https://github.com/mdrakibshekh/uix-icons) and
+[with icons](https://github.com/withevergrow/withicons) (MIT); their lines were straightened and cut into facets.
+The licence texts are in `THIRD-PARTY-LICENSES.txt`, in the zip and inside the exe.
 
 ## Weather
 
@@ -120,7 +122,7 @@ Having said one, it leaves a matching stained-glass picture where it stood once 
 missed it (break the picture with the cursor and it says the line again): an umbrella or a cloud for rain, a sun or an ice cream for heat, a snowman or a glove for cold.
 Turn it off with `"CheckWeather": false` in the settings.
 
-To release: bump `<Version>` in `DeskShardling.csproj`, `dotnet publish -c Release`, zip the exe, and
+To release: bump `<Version>` in `DeskShardling.csproj`, `dotnet publish -c Release`, zip the exe with `THIRD-PARTY-LICENSES.txt`, and
 create a GitHub release tagged `vX.Y.Z` (matching the version) with the zip attached.
 
 ## Claude Code activity

@@ -29,6 +29,8 @@
     <!-- Built-in lines (tools\linepack); named by LogicalName so the language suffix is not read as a culture. -->
     <EmbeddedResource Include="assets\lines_*.txt" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets\figures.txt" LogicalName="figures.txt" />
+    <!-- Licences of the icons figures.txt is made from; in the exe too, as an update takes only that from the zip. -->
+    <EmbeddedResource Include="THIRD-PARTY-LICENSES.txt" LogicalName="THIRD-PARTY-LICENSES.txt" />
     <EmbeddedResource Include="assets\nods_*.txt" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets\cutoffs_*.txt" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets\refusals_*.txt" LogicalName="%(Filename)%(Extension)" />
